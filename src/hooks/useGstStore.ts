@@ -36,9 +36,9 @@ export function useGstStore() {
   const [shops, setShops] = useState<ShopClient[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.SHOPS);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed.map((s) => ({
             ...s,
             monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
@@ -56,7 +56,7 @@ export function useGstStore() {
   const [invoices, setInvoices] = useState<GstInvoice[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.INVOICES);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed;
       }
@@ -69,7 +69,7 @@ export function useGstStore() {
   const [challans, setChallans] = useState<GstChallanCredit[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.CHALLANS);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed;
       }
@@ -82,7 +82,7 @@ export function useGstStore() {
   const [firmSettings, setFirmSettings] = useState<FirmSettings>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.FIRM_SETTINGS);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           return { ...DEFAULT_FIRM_SETTINGS, ...parsed };
@@ -97,7 +97,7 @@ export function useGstStore() {
   const [feeRecords, setFeeRecords] = useState<ClientMonthlyFeeRecord[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.FEE_RECORDS);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed;
       }
@@ -110,7 +110,7 @@ export function useGstStore() {
   const [activeShopId, setActiveShopId] = useState<string>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_SHOP);
-      if (raw) return raw;
+      if (raw !== null) return raw;
     } catch {
       // ignore
     }
