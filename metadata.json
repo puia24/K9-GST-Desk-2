@@ -1,0 +1,6 @@
+{
+  "name": "TaxDesk GST",
+  "description": "Multi-client GST accounting, billing, GSTR-1 & GSTR-3B return preparation, and printable tax invoice workspace for Indian tax consultants.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

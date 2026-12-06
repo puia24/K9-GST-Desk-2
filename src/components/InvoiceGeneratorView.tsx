@@ -1,0 +1,562 @@
+import { Download, Plus, Printer, Save, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  formatINR,
+  getStateByCode,
+  INDIAN_STATES,
+  validateGstin,
+} from '../data/indianStates';
+import {
+  GstInvoice,
+  GstRate,
+  InvoiceLineItem,
+  ShopClient,
+} from '../types/gst';
+import { exportTaxInvoicePdf } from '../utils/exports';
+import { calculateTaxSplit, round2 } from '../utils/gstCalculations';
+import { TaxInvoiceSheet } from './TaxInvoiceSheet';
+
+interface InvoiceGeneratorViewProps {
+  shop: ShopClient | null;
+  invoices: GstInvoice[];
+  onSaveToSalesLedger: (invoice: Omit<GstInvoice, 'id' | 'createdAt'>) => GstInvoice;
+  onGoToClients: () => void;
+}
+
+const RATES: GstRate[] = [5, 12, 18, 28, 0];
+
+function createEmptyItem(): InvoiceLineItem {
+  return {
+    id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    description: 'Hardware / Electrical Supply',
+    hsnSac: '8536',
+    quantity: 1,
+    unit: 'Nos',
+    ratePerUnit: 1000,
+    taxableValue: 1000,
+    gstRate: 18,
+  };
+}
+
+export function InvoiceGeneratorView({
+  shop,
+  invoices,
+  onSaveToSalesLedger,
+  onGoToClients,
+}: InvoiceGeneratorViewProps) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [invoiceNo, setInvoiceNo] = useState(
+    `INV/26-27/${String(Math.floor(100 + Math.random() * 899))}`
+  );
+  const [date, setDate] = useState(today);
+  const [supplyMode, setSupplyMode] = useState<'SALES_B2B' | 'SALES_B2C'>('SALES_B2B');
+  const [buyerName, setBuyerName] = useState('Aizawl Civil Works Co.');
+  const [buyerGstin, setBuyerGstin] = useState('15AAFCA2291L1Z6');
+  const [buyerStateCode, setBuyerStateCode] = useState(shop?.stateCode ?? '15');
+  const [notes, setNotes] = useState(
+    'Goods once sold will not be taken back. Payment due within 15 days.'
+  );
+  const [items, setItems] = useState<InvoiceLineItem[]>([createEmptyItem()]);
+  const [savedMessage, setSavedMessage] = useState('');
+
+  const shopInvoices = useMemo(
+    () =>
+      shop
+        ? invoices
+            .filter((i) => i.shopId === shop.id && i.category !== 'PURCHASE_B2B')
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [invoices, shop]
+  );
+
+  const loadExistingInvoice = (invId: string) => {
+    const found = shopInvoices.find((i) => i.id === invId);
+    if (!found) return;
+    setInvoiceNo(found.invoiceNo);
+    setDate(found.date);
+    setSupplyMode(found.category === 'SALES_B2C' ? 'SALES_B2C' : 'SALES_B2B');
+    setBuyerName(found.partyName);
+    setBuyerGstin(found.partyGstin);
+    setBuyerStateCode(found.partyStateCode);
+    setNotes(found.notes || '');
+    if (found.lineItems && found.lineItems.length > 0) {
+      setItems(found.lineItems);
+    } else {
+      setItems([
+        {
+          id: 'loaded-1',
+          description: found.description,
+          hsnSac: found.hsnCode,
+          quantity: 1,
+          unit: 'Unit',
+          ratePerUnit: found.taxableValue,
+          taxableValue: found.taxableValue,
+          gstRate: found.gstRate,
+        },
+      ]);
+    }
+    setSavedMessage(`Loaded invoice ${found.invoiceNo} into editor.`);
+  };
+
+  const updateItem = (id: string, patch: Partial<InvoiceLineItem>) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const next = { ...item, ...patch };
+        next.taxableValue = round2(
+          (Number(next.quantity) || 0) * (Number(next.ratePerUnit) || 0)
+        );
+        return next;
+      })
+    );
+  };
+
+  const handleBuyerGstinChange = (val: string) => {
+    const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+    setBuyerGstin(upper);
+    if (upper.length >= 2) {
+      const matched = getStateByCode(upper.slice(0, 2));
+      if (matched) setBuyerStateCode(matched.code);
+    }
+  };
+
+  const shopStateCode = shop?.stateCode ?? '15';
+  const buyerState = getStateByCode(buyerStateCode) ?? {
+    code: shopStateCode,
+    name: shop?.stateName ?? 'Mizoram',
+  };
+
+  const isComposition = shop?.registrationType === 'COMPOSITION';
+
+  const aggregated = useMemo(() => {
+    let totalTaxable = 0;
+    let totalCgst = 0;
+    let totalSgst = 0;
+    let totalIgst = 0;
+
+    for (const item of items) {
+      totalTaxable = round2(totalTaxable + item.taxableValue);
+      if (!isComposition) {
+        const split = calculateTaxSplit(
+          item.taxableValue,
+          item.gstRate,
+          shopStateCode,
+          buyerStateCode
+        );
+        totalCgst = round2(totalCgst + split.cgst);
+        totalSgst = round2(totalSgst + split.sgst);
+        totalIgst = round2(totalIgst + split.igst);
+      }
+    }
+    const totalTax = isComposition ? 0 : round2(totalCgst + totalSgst + totalIgst);
+    const totalAmount = round2(totalTaxable + totalTax);
+    const primaryRate = isComposition ? 0 : (items[0]?.gstRate ?? 18);
+    const isInterState = buyerStateCode !== shopStateCode;
+
+    return {
+      totalTaxable,
+      totalCgst,
+      totalSgst,
+      totalIgst,
+      totalTax,
+      totalAmount,
+      primaryRate,
+      isInterState,
+    };
+  }, [items, shopStateCode, buyerStateCode, isComposition]);
+
+  if (!shop) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg p-10 text-center max-w-xl mx-auto mt-10">
+        <h2 className="text-lg font-semibold text-slate-900">
+          No Client Shop Selected
+        </h2>
+        <p className="text-sm text-slate-600 mt-2">
+          Select or create a client shop to generate printable GST Tax Invoices.
+        </p>
+        <button
+          type="button"
+          onClick={onGoToClients}
+          className="mt-5 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+        >
+          Manage Client Shops
+        </button>
+      </div>
+    );
+  }
+
+  const effectiveCategory = isComposition ? 'SALES_B2C' : supplyMode;
+
+  const previewInvoice: GstInvoice = {
+    id: 'preview-draft',
+    shopId: shop.id,
+    category: effectiveCategory,
+    invoiceNo: invoiceNo || 'DRAFT',
+    date,
+    partyName: buyerName || 'Walk-in Customer',
+    partyGstin: effectiveCategory === 'SALES_B2C' ? '' : buyerGstin,
+    partyStateCode: buyerState.code,
+    partyStateName: buyerState.name,
+    hsnCode: items[0]?.hsnSac || '9997',
+    description: items.map((i) => i.description).join(', '),
+    taxableValue: aggregated.totalTaxable,
+    gstRate: aggregated.primaryRate,
+    isInterState: aggregated.isInterState,
+    cgst: aggregated.totalCgst,
+    sgst: aggregated.totalSgst,
+    igst: aggregated.totalIgst,
+    totalTax: aggregated.totalTax,
+    totalAmount: aggregated.totalAmount,
+    lineItems: isComposition
+      ? items.map((item) => ({ ...item, gstRate: 0 }))
+      : items,
+    notes,
+    createdAt: new Date().toISOString(),
+  };
+
+  const handleSaveLedger = () => {
+    setSavedMessage('');
+    if (!isComposition && supplyMode === 'SALES_B2B') {
+      const check = validateGstin(buyerGstin);
+      if (!check.valid) {
+        setSavedMessage(`Cannot save B2B invoice: ${check.error}`);
+        return;
+      }
+    }
+    if (aggregated.totalTaxable <= 0) {
+      setSavedMessage('Total Taxable Value must be greater than ₹0.');
+      return;
+    }
+    const { id: _id, createdAt: _createdAt, ...payload } = previewInvoice;
+    onSaveToSalesLedger(payload);
+    setSavedMessage(`Saved ${previewInvoice.invoiceNo} to ${shop.shopName} Sales Ledger.`);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Toolbar */}
+      <div className="no-print flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-200">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            {isComposition
+              ? 'Printable Bill of Supply Generator'
+              : 'Printable GST Invoice Generator'}
+          </h1>
+          <div className="mt-1 text-xs text-slate-600">
+            {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
+            {shop.stateName} ({shop.stateCode}) ·{' '}
+            {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {shopInvoices.length > 0 && (
+            <select
+              defaultValue=""
+              onChange={(e) => e.target.value && loadExistingInvoice(e.target.value)}
+              className="px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-700 cursor-pointer"
+            >
+              <option value="" disabled>
+                Load Existing Sales Invoice...
+              </option>
+              {shopInvoices.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.invoiceNo} · {inv.partyName} ({formatINR(inv.totalAmount)})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSaveLedger}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Save className="w-3.5 h-3.5" />
+            Save to Sales Ledger
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportTaxInvoicePdf(shop, previewInvoice)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Download PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            {isComposition ? 'Print Bill of Supply' : 'Print Invoice'}
+          </button>
+        </div>
+      </div>
+
+      {isComposition && (
+        <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-amber-50 border-amber-200 text-amber-900">
+          Composition Taxable Person, not eligible to collect tax on supplies — GST % fields are hidden and bill format is set to Bill of Supply.
+        </div>
+      )}
+
+      {savedMessage && (
+        <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-slate-50 border-slate-300 text-slate-800">
+          {savedMessage}
+        </div>
+      )}
+
+      {/* Builder Controls */}
+      <div className="no-print bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900">
+            {isComposition
+              ? 'Bill of Supply Details & Line Items'
+              : 'Invoice Details & Line Items'}
+          </h2>
+          {!isComposition && (
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+              <button
+                type="button"
+                onClick={() => setSupplyMode('SALES_B2B')}
+                className={`px-3 py-1 text-xs font-semibold rounded cursor-pointer ${
+                  supplyMode === 'SALES_B2B'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                B2B Tax Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSupplyMode('SALES_B2C');
+                  setBuyerGstin('');
+                }}
+                className={`px-3 py-1 text-xs font-semibold rounded cursor-pointer ${
+                  supplyMode === 'SALES_B2C'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                B2C Retail Invoice
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            isComposition ? 'lg:grid-cols-4' : 'lg:grid-cols-5'
+          } gap-3`}
+        >
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {isComposition ? 'Bill No' : 'Invoice No'}
+            </label>
+            <input
+              type="text"
+              value={invoiceNo}
+              onChange={(e) => setInvoiceNo(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {isComposition ? 'Bill Date' : 'Invoice Date'}
+            </label>
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Buyer / Customer Name
+            </label>
+            <input
+              type="text"
+              value={buyerName}
+              onChange={(e) => setBuyerName(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+            />
+          </div>
+          {!isComposition && (
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Buyer GSTIN
+              </label>
+              <input
+                type="text"
+                disabled={supplyMode === 'SALES_B2C'}
+                value={buyerGstin}
+                onChange={(e) => handleBuyerGstinChange(e.target.value)}
+                placeholder={supplyMode === 'SALES_B2C' ? 'Unregistered' : '15-char GSTIN'}
+                className="w-full px-2.5 py-1.5 text-xs font-mono uppercase border border-slate-300 rounded-md disabled:bg-slate-100"
+              />
+            </div>
+          )}
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              Place of Supply
+            </label>
+            <select
+              value={buyerStateCode}
+              onChange={(e) => setBuyerStateCode(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md cursor-pointer"
+            >
+              {INDIAN_STATES.map((st) => (
+                <option key={st.code} value={st.code}>
+                  {st.code} — {st.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Editable Line Items */}
+        <div className="overflow-x-auto border border-slate-200 rounded-md">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="px-3 py-2 text-left font-semibold">Item Description</th>
+                <th className="px-3 py-2 text-left font-semibold w-24">HSN/SAC</th>
+                <th className="px-3 py-2 text-right font-semibold w-20">Qty</th>
+                <th className="px-3 py-2 text-left font-semibold w-20">Unit</th>
+                <th className="px-3 py-2 text-right font-semibold w-28">Rate (₹)</th>
+                {!isComposition && (
+                  <th className="px-3 py-2 text-center font-semibold w-24">GST %</th>
+                )}
+                <th className="px-3 py-2 text-right font-semibold w-28">
+                  {isComposition ? 'Amount (₹)' : 'Taxable (₹)'}
+                </th>
+                <th className="px-3 py-2 w-10" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td className="px-2 py-1.5">
+                    <input
+                      type="text"
+                      value={item.description}
+                      onChange={(e) =>
+                        updateItem(item.id, { description: e.target.value })
+                      }
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                    />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <input
+                      type="text"
+                      value={item.hsnSac}
+                      onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
+                    />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <input
+                      type="number"
+                      min="1"
+                      value={item.quantity}
+                      onChange={(e) =>
+                        updateItem(item.id, { quantity: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right"
+                    />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <input
+                      type="text"
+                      value={item.unit}
+                      onChange={(e) => updateItem(item.id, { unit: e.target.value })}
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                    />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={item.ratePerUnit}
+                      onChange={(e) =>
+                        updateItem(item.id, { ratePerUnit: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right"
+                    />
+                  </td>
+                  {!isComposition && (
+                    <td className="px-2 py-1.5">
+                      <select
+                        value={item.gstRate}
+                        onChange={(e) =>
+                          updateItem(item.id, {
+                            gstRate: Number(e.target.value) as GstRate,
+                          })
+                        }
+                        className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs font-mono cursor-pointer"
+                      >
+                        {RATES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}%
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  )}
+                  <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium">
+                    {formatINR(item.taxableValue)}
+                  </td>
+                  <td className="px-2 py-1.5 text-center">
+                    <button
+                      type="button"
+                      disabled={items.length <= 1}
+                      onClick={() =>
+                        setItems((prev) => prev.filter((i) => i.id !== item.id))
+                      }
+                      className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setItems((prev) => [...prev, createEmptyItem()])}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Line Item
+          </button>
+
+          <div className="flex items-center gap-2 flex-1 max-w-md">
+            <label className="text-xs font-medium text-slate-500 whitespace-nowrap">
+              Terms:
+            </label>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Live Printable A4 Preview */}
+      <div className="pb-10">
+        <TaxInvoiceSheet shop={shop} invoice={previewInvoice} />
+      </div>
+    </div>
+  );
+}

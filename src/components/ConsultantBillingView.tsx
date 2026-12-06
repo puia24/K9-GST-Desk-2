@@ -1,0 +1,685 @@
+import {
+  CheckCircle2,
+  Clock,
+  FileText,
+  QrCode,
+  Settings,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
+import { formatINR } from '../data/indianStates';
+import {
+  ClientMonthlyFeeRecord,
+  FeePaymentStatus,
+  FilingStatus,
+  FirmSettings,
+  GstInvoice,
+  ShopClient,
+} from '../types/gst';
+import { formatMonthLabel } from '../utils/feeBillExport';
+import { FeeBillModal } from './FeeBillModal';
+
+interface ConsultantBillingViewProps {
+  shops: ShopClient[];
+  invoices: GstInvoice[];
+  firmSettings: FirmSettings;
+  feeRecords: ClientMonthlyFeeRecord[];
+  selectedMonth: string;
+  onChangeMonth: (month: string) => void;
+  onUpdateFirmSettings: (patch: Partial<FirmSettings>) => void;
+  onUpdateShop: (
+    id: string,
+    patch: Partial<Omit<ShopClient, 'id' | 'createdAt'>>
+  ) => void;
+  onUpsertFeeRecord: (
+    shopId: string,
+    month: string,
+    patch: Partial<Omit<ClientMonthlyFeeRecord, 'id' | 'shopId' | 'month'>>
+  ) => void;
+  onGoToClients: () => void;
+}
+
+export function ConsultantBillingView({
+  shops,
+  invoices,
+  firmSettings,
+  feeRecords,
+  selectedMonth,
+  onChangeMonth,
+  onUpdateFirmSettings,
+  onUpdateShop,
+  onUpsertFeeRecord,
+  onGoToClients,
+}: ConsultantBillingViewProps) {
+  const [subTab, setSubTab] = useState<'dashboard' | 'settings'>('dashboard');
+
+  // Firm Settings Form State
+  const [firmName, setFirmName] = useState(firmSettings.firmName);
+  const [firmAddress, setFirmAddress] = useState(firmSettings.address);
+  const [firmPhone, setFirmPhone] = useState(firmSettings.phone);
+  const [firmUpiId, setFirmUpiId] = useState(firmSettings.upiId);
+  const [qrDataUrl, setQrDataUrl] = useState(firmSettings.qrCodeDataUrl);
+  const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
+  const [qrError, setQrError] = useState('');
+
+  // Fee Bill Modal State
+  const [billShopId, setBillShopId] = useState<string | null>(null);
+
+  const invoiceCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const inv of invoices) {
+      if (inv.date.startsWith(selectedMonth)) {
+        map.set(inv.shopId, (map.get(inv.shopId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [invoices, selectedMonth]);
+
+  const recordMap = useMemo(() => {
+    const map = new Map<string, ClientMonthlyFeeRecord>();
+    for (const rec of feeRecords) {
+      if (rec.month === selectedMonth) {
+        map.set(rec.shopId, rec);
+      }
+    }
+    return map;
+  }, [feeRecords, selectedMonth]);
+
+  const rows = useMemo(() => {
+    return shops.map((shop) => {
+      const rec = recordMap.get(shop.id);
+      const feeAmount =
+        typeof rec?.feeAmount === 'number' ? rec.feeAmount : shop.monthlyFee ?? 1500;
+      const gstr1Status: FilingStatus = rec?.gstr1Status ?? 'Pending';
+      const gstr3bStatus: FilingStatus = rec?.gstr3bStatus ?? 'Pending';
+      const paymentStatus: FeePaymentStatus = rec?.paymentStatus ?? 'Unpaid';
+      const monthInvoices = invoiceCountMap.get(shop.id) ?? 0;
+
+      return {
+        shop,
+        feeAmount,
+        gstr1Status,
+        gstr3bStatus,
+        paymentStatus,
+        paidDate: rec?.paidDate,
+        monthInvoices,
+      };
+    });
+  }, [shops, recordMap, invoiceCountMap]);
+
+  const totals = useMemo(() => {
+    let totalBilling = 0;
+    let collected = 0;
+    let pending = 0;
+    let gstr1Filed = 0;
+    let gstr3bFiled = 0;
+    let paidCount = 0;
+
+    for (const r of rows) {
+      totalBilling += r.feeAmount;
+      if (r.paymentStatus === 'Paid') {
+        collected += r.feeAmount;
+        paidCount += 1;
+      } else {
+        pending += r.feeAmount;
+      }
+      if (r.gstr1Status === 'Filed') gstr1Filed += 1;
+      if (r.gstr3bStatus === 'Filed') gstr3bFiled += 1;
+    }
+
+    return {
+      totalBilling,
+      collected,
+      pending,
+      gstr1Filed,
+      gstr3bFiled,
+      paidCount,
+    };
+  }, [rows]);
+
+  const handleQrUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    setQrError('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setQrError('Please upload a PNG, JPG, or WEBP QR code image.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        // Resize cleanly to max 520px to keep localStorage lightweight & PDF/PNG sharp
+        const maxDim = 520;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = canvas.toDataURL('image/png');
+          setQrDataUrl(compressed);
+          onUpdateFirmSettings({ qrCodeDataUrl: compressed });
+          setSettingsSavedMsg('QR Code uploaded and saved.');
+        } else {
+          setQrDataUrl(rawUrl);
+          onUpdateFirmSettings({ qrCodeDataUrl: rawUrl });
+          setSettingsSavedMsg('QR Code uploaded and saved.');
+        }
+      };
+      img.onerror = () => {
+        setQrError('Could not read the selected image file.');
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveFirmSettings = (e: FormEvent) => {
+    e.preventDefault();
+    onUpdateFirmSettings({
+      firmName: firmName.trim() || 'Tax Consultancy Firm',
+      address: firmAddress.trim(),
+      phone: firmPhone.trim(),
+      upiId: firmUpiId.trim(),
+      qrCodeDataUrl: qrDataUrl,
+    });
+    setSettingsSavedMsg('Firm settings & UPI details saved automatically.');
+  };
+
+  const activeBillRow = rows.find((r) => r.shop.id === billShopId) ?? null;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-200">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Consultant Billing &amp; Fee Tracker
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+            <span className="font-medium text-slate-900">{firmSettings.firmName}</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              UPI: <span className="font-mono">{firmSettings.upiId || 'Not set'}</span>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {firmSettings.qrCodeDataUrl ? 'QR Ready' : 'No QR Uploaded'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-3 py-1.5">
+            <label
+              htmlFor="fee-month-picker"
+              className="text-xs font-medium text-slate-500 whitespace-nowrap"
+            >
+              Billing Month
+            </label>
+            <input
+              id="fee-month-picker"
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => e.target.value && onChangeMonth(e.target.value)}
+              className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
+            />
+          </div>
+
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setSubTab('dashboard')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                subTab === 'dashboard'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Monthly Fee Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsSavedMsg('');
+                setSubTab('settings');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                subTab === 'settings'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              Firm &amp; UPI QR Settings
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {subTab === 'settings' ? (
+        <form
+          onSubmit={handleSaveFirmSettings}
+          className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-6 max-w-4xl"
+        >
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Consultancy Firm Profile &amp; UPI QR Code
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              These details appear on all Service Fee Bills (PDF &amp; WhatsApp Image)
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Consultancy / Firm Name *
+              </label>
+              <input
+                type="text"
+                value={firmName}
+                onChange={(e) => setFirmName(e.target.value)}
+                placeholder="e.g. Zoram Tax & Accounting Consultancy"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Phone / WhatsApp Number
+              </label>
+              <input
+                type="text"
+                value={firmPhone}
+                onChange={(e) => setFirmPhone(e.target.value)}
+                placeholder="+91 98620 ..."
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Office Address
+              </label>
+              <input
+                type="text"
+                value={firmAddress}
+                onChange={(e) => setFirmAddress(e.target.value)}
+                placeholder="e.g. Dawrpui Veng, Aizawl, Mizoram - 796001"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                UPI ID (GPay / PhonePe / Paytm)
+              </label>
+              <input
+                type="text"
+                value={firmUpiId}
+                onChange={(e) => setFirmUpiId(e.target.value)}
+                placeholder="e.g. yourname@okicici"
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+          </div>
+
+          {/* QR Code Upload Area */}
+          <div className="pt-4 border-t border-slate-200">
+            <label className="block text-xs font-semibold text-slate-700 mb-2">
+              GPay / PhonePe QR Code Image
+            </label>
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+              {qrDataUrl ? (
+                <div className="relative bg-white border border-slate-300 rounded-lg p-2.5">
+                  <img
+                    src={qrDataUrl}
+                    alt="Uploaded UPI QR Code"
+                    referrerPolicy="no-referrer"
+                    className="w-40 h-40 object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="w-40 h-40 border border-dashed border-slate-300 rounded-lg bg-slate-50 flex flex-col items-center justify-center text-xs text-slate-500 p-3 text-center">
+                  <QrCode className="w-7 h-7 text-slate-400 mb-1.5" />
+                  <span>No QR uploaded</span>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {qrDataUrl ? 'Replace QR Image' : 'Upload QR Image'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleQrUpload}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {qrDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQrDataUrl('');
+                        onUpdateFirmSettings({ qrCodeDataUrl: '' });
+                        setSettingsSavedMsg('QR Code removed.');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-600 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remove QR
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 max-w-sm">
+                  Upload a cropped screenshot of your GPay, PhonePe, or BharatPe QR code. It
+                  saves locally in your browser and embeds directly into Fee Bills.
+                </p>
+                {qrError && <p className="text-xs text-red-600">{qrError}</p>}
+              </div>
+            </div>
+          </div>
+
+          {settingsSavedMsg && (
+            <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3.5 py-2.5">
+              {settingsSavedMsg}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setSubTab('dashboard')}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Back to Fee Dashboard
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+            >
+              Save Firm Settings
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {/* Prompt if QR not uploaded yet */}
+          {!firmSettings.qrCodeDataUrl && (
+            <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-700">
+                Upload your GPay / PhonePe QR Code in Firm Settings so every Fee Bill is
+                ready for instant WhatsApp payment collection.
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('settings')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-md hover:bg-teal-100 whitespace-nowrap cursor-pointer"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                Upload QR Code
+              </button>
+            </div>
+          )}
+
+          {/* 4-Column Monthly Earnings Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="text-xs font-medium text-slate-500">
+                Total Monthly Billing ({formatMonthLabel(selectedMonth)})
+              </div>
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+                {formatINR(totals.totalBilling)}
+              </div>
+              <div className="mt-2 text-xs text-slate-500">
+                Across {shops.length} active {shops.length === 1 ? 'client' : 'clients'}
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="text-xs font-medium text-slate-500">
+                Earnings Collected (Paid)
+              </div>
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700">
+                {formatINR(totals.collected)}
+              </div>
+              <div className="mt-2 text-xs text-slate-600">
+                {totals.paidCount} of {shops.length} clients paid
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="text-xs font-medium text-slate-500">
+                Pending Receivables (Unpaid)
+              </div>
+              <div
+                className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
+                  totals.pending > 0 ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              >
+                {formatINR(totals.pending)}
+              </div>
+              <div className="mt-2 text-xs text-slate-600">
+                {shops.length - totals.paidCount} clients pending payment
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="text-xs font-medium text-slate-500">
+                GST Return Filing Progress
+              </div>
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+                {totals.gstr3bFiled} / {shops.length}
+              </div>
+              <div className="mt-2 text-xs text-slate-600 font-mono tabular-nums">
+                GSTR-1: {totals.gstr1Filed}/{shops.length} · GSTR-3B: {totals.gstr3bFiled}/
+                {shops.length}
+              </div>
+            </div>
+          </div>
+
+          {/* Client Fee & Filing Status Table */}
+          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Client Fee &amp; Filing Tracker — {formatMonthLabel(selectedMonth)}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Click any filing or payment status to toggle, edit monthly fees inline, or
+                  generate a WhatsApp-ready Fee Bill
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2.5 text-left font-semibold">Client Shop</th>
+                    <th className="px-4 py-2.5 text-center font-semibold">GSTR-1</th>
+                    <th className="px-4 py-2.5 text-center font-semibold">GSTR-3B</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">
+                      Monthly Fee (Rs.)
+                    </th>
+                    <th className="px-4 py-2.5 text-center font-semibold">
+                      Payment Status
+                    </th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Fee Bill</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                        <div>No client shops registered yet.</div>
+                        <button
+                          type="button"
+                          onClick={onGoToClients}
+                          className="mt-3 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+                        >
+                          Add Client Shop
+                        </button>
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.map((row) => {
+                      const nextG1: FilingStatus =
+                        row.gstr1Status === 'Filed' ? 'Pending' : 'Filed';
+                      const nextG3b: FilingStatus =
+                        row.gstr3bStatus === 'Filed' ? 'Pending' : 'Filed';
+                      const nextPay: FeePaymentStatus =
+                        row.paymentStatus === 'Paid' ? 'Unpaid' : 'Paid';
+
+                      return (
+                        <tr key={row.shop.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-slate-900">
+                              {row.shop.shopName}
+                            </div>
+                            <div className="text-slate-500 mt-0.5">
+                              {row.shop.ownerName} ·{' '}
+                              <span className="font-mono">{row.shop.gstin}</span> ·{' '}
+                              {row.shop.registrationType === 'COMPOSITION'
+                                ? 'Composition (CMP-08)'
+                                : 'Regular GST'}{' '}
+                              · {row.monthInvoices} bills in {formatMonthLabel(selectedMonth)}
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpsertFeeRecord(row.shop.id, selectedMonth, {
+                                  gstr1Status: nextG1,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                                row.gstr1Status === 'Filed'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {row.gstr1Status === 'Filed' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              ) : (
+                                <Clock className="w-3.5 h-3.5" />
+                              )}
+                              {row.gstr1Status}
+                            </button>
+                          </td>
+
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpsertFeeRecord(row.shop.id, selectedMonth, {
+                                  gstr3bStatus: nextG3b,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                                row.gstr3bStatus === 'Filed'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {row.gstr3bStatus === 'Filed' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              ) : (
+                                <Clock className="w-3.5 h-3.5" />
+                              )}
+                              {row.gstr3bStatus}
+                            </button>
+                          </td>
+
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <span className="text-slate-400 font-mono">₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="100"
+                                aria-label={`Monthly fee for ${row.shop.shopName}`}
+                                value={row.feeAmount}
+                                onChange={(e) => {
+                                  const val = Math.max(0, Number(e.target.value) || 0);
+                                  onUpdateShop(row.shop.id, { monthlyFee: val });
+                                  onUpsertFeeRecord(row.shop.id, selectedMonth, {
+                                    feeAmount: val,
+                                  });
+                                }}
+                                className="w-24 px-2 py-1 text-right font-mono tabular-nums font-semibold text-slate-900 bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                              />
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpsertFeeRecord(row.shop.id, selectedMonth, {
+                                  paymentStatus: nextPay,
+                                  paidDate:
+                                    nextPay === 'Paid'
+                                      ? new Date().toISOString().slice(0, 10)
+                                      : undefined,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1 px-3 py-1 rounded text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                                row.paymentStatus === 'Paid'
+                                  ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
+                                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                              }`}
+                            >
+                              {row.paymentStatus}
+                            </button>
+                          </td>
+
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setBillShopId(row.shop.id)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              Fee Bill (PDF/Img)
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      <FeeBillModal
+        isOpen={Boolean(activeBillRow)}
+        firm={firmSettings}
+        shop={activeBillRow?.shop ?? null}
+        month={selectedMonth}
+        initialAmount={activeBillRow?.feeAmount ?? 1500}
+        paymentStatus={activeBillRow?.paymentStatus ?? 'Unpaid'}
+        onClose={() => setBillShopId(null)}
+        onOpenFirmSettings={() => setSubTab('settings')}
+      />
+    </div>
+  );
+}

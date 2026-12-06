@@ -1,0 +1,1210 @@
+import { Edit3, Plus, Printer, Search, Trash2 } from 'lucide-react';
+import { FormEvent, useMemo, useState } from 'react';
+import {
+  formatINR,
+  getStateByCode,
+  INDIAN_STATES,
+  validateGstin,
+} from '../data/indianStates';
+import {
+  EntryCategory,
+  GstChallanCredit,
+  GstInvoice,
+  GstRate,
+  InvoiceTaxSlab,
+  ShopClient,
+} from '../types/gst';
+import {
+  calculateTaxSplit,
+  formatInvoiceRatesSummary,
+  getInvoiceTaxSlabs,
+  round2,
+} from '../utils/gstCalculations';
+import { SmartUploadImportPanel } from './SmartUploadImportPanel';
+
+interface LedgerEntryViewProps {
+  shop: ShopClient | null;
+  invoices: GstInvoice[];
+  challans: GstChallanCredit[];
+  selectedMonth: string;
+  onChangeMonth: (month: string) => void;
+  onAddInvoice: (invoice: Omit<GstInvoice, 'id' | 'createdAt'>) => void;
+  onAddInvoicesBulk: (invoices: Omit<GstInvoice, 'id' | 'createdAt'>[]) => void;
+  onUpdateInvoice: (
+    id: string,
+    patch: Partial<Omit<GstInvoice, 'id' | 'createdAt'>>
+  ) => void;
+  onDeleteInvoice: (id: string) => void;
+  onAddChallansBulk: (
+    challans: Omit<GstChallanCredit, 'id' | 'createdAt'>[]
+  ) => void;
+  onDeleteChallan: (id: string) => void;
+  onPreviewInvoice: (invoice: GstInvoice) => void;
+  onGoToClients: () => void;
+}
+
+interface SlabDraftRow {
+  id: string;
+  gstRate: GstRate;
+  hsnCode: string;
+  description: string;
+  taxableValueStr: string;
+}
+
+const GST_RATES: GstRate[] = [0, 5, 12, 18, 28];
+
+function createEmptySlabRow(gstRate: GstRate = 18): SlabDraftRow {
+  return {
+    id: `slab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    gstRate,
+    hsnCode: '',
+    description: '',
+    taxableValueStr: '',
+  };
+}
+
+export function LedgerEntryView({
+  shop,
+  invoices,
+  challans,
+  selectedMonth,
+  onChangeMonth,
+  onAddInvoice,
+  onAddInvoicesBulk,
+  onUpdateInvoice,
+  onDeleteInvoice,
+  onAddChallansBulk,
+  onDeleteChallan,
+  onPreviewInvoice,
+  onGoToClients,
+}: LedgerEntryViewProps) {
+  const isComposition = shop?.registrationType === 'COMPOSITION';
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [category, setCategory] = useState<EntryCategory>(
+    isComposition ? 'SALES_B2C' : 'SALES_B2B'
+  );
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [date, setDate] = useState(`${selectedMonth}-15`);
+  const [partyName, setPartyName] = useState('');
+  const [partyGstin, setPartyGstin] = useState('');
+  const [partyStateCode, setPartyStateCode] = useState(shop?.stateCode ?? '15');
+  const [description, setDescription] = useState('');
+  const [slabRows, setSlabRows] = useState<SlabDraftRow[]>([
+    createEmptySlabRow(isComposition ? 0 : 18),
+  ]);
+  const [formError, setFormError] = useState('');
+  const [formSuccess, setFormSuccess] = useState('');
+
+  // Table Filters
+  const [filterCategory, setFilterCategory] = useState<'ALL' | EntryCategory>('ALL');
+  const [periodScope, setPeriodScope] = useState<'MONTH' | 'ALL'>('MONTH');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const shopStateCode = shop?.stateCode ?? '15';
+  const isCompositionSale = isComposition && category !== 'PURCHASE_B2B';
+  const isInterState = partyStateCode !== shopStateCode;
+
+  const computedSlabs = useMemo<InvoiceTaxSlab[]>(() => {
+    return slabRows.map((row) => {
+      const taxableVal = Math.max(0, round2(parseFloat(row.taxableValueStr) || 0));
+      const effectiveRate: GstRate = isCompositionSale ? 0 : row.gstRate;
+      const split = calculateTaxSplit(
+        taxableVal,
+        effectiveRate,
+        shopStateCode,
+        partyStateCode
+      );
+      return {
+        id: row.id,
+        gstRate: effectiveRate,
+        hsnCode: row.hsnCode.trim() || '9997',
+        description: row.description.trim() || undefined,
+        taxableValue: taxableVal,
+        cgst: split.cgst,
+        sgst: split.sgst,
+        igst: split.igst,
+        totalTax: split.totalTax,
+        totalAmount: split.totalAmount,
+      };
+    });
+  }, [slabRows, isCompositionSale, shopStateCode, partyStateCode]);
+
+  const taxPreview = useMemo(() => {
+    let taxableValue = 0;
+    let cgst = 0;
+    let sgst = 0;
+    let igst = 0;
+    let totalTax = 0;
+    let totalAmount = 0;
+
+    for (const s of computedSlabs) {
+      taxableValue = round2(taxableValue + s.taxableValue);
+      cgst = round2(cgst + s.cgst);
+      sgst = round2(sgst + s.sgst);
+      igst = round2(igst + s.igst);
+      totalTax = round2(totalTax + s.totalTax);
+      totalAmount = round2(totalAmount + s.totalAmount);
+    }
+
+    return {
+      isInterState,
+      taxableValue,
+      cgst,
+      sgst,
+      igst,
+      totalTax,
+      totalAmount,
+    };
+  }, [computedSlabs, isInterState]);
+
+  const gstinValidation = useMemo(() => {
+    if (!partyGstin.trim()) return null;
+    return validateGstin(partyGstin);
+  }, [partyGstin]);
+
+  const handleGstinChange = (val: string) => {
+    const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+    setPartyGstin(upper);
+    if (upper.length >= 2) {
+      const code = upper.slice(0, 2);
+      const matched = getStateByCode(code);
+      if (matched) {
+        setPartyStateCode(matched.code);
+      }
+    }
+  };
+
+  const updateSlabRow = (id: string, patch: Partial<SlabDraftRow>) => {
+    setSlabRows((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, ...patch } : row))
+    );
+  };
+
+  const addSlabRow = () => {
+    const usedRates = new Set(slabRows.map((r) => r.gstRate));
+    const nextSuggestedRate =
+      GST_RATES.find((r) => r !== 0 && !usedRates.has(r)) ?? 18;
+    setSlabRows((prev) => [
+      ...prev,
+      createEmptySlabRow(isCompositionSale ? 0 : nextSuggestedRate),
+    ]);
+  };
+
+  const removeSlabRow = (id: string) => {
+    if (slabRows.length <= 1) return;
+    setSlabRows((prev) => prev.filter((row) => row.id !== id));
+  };
+
+  const resetForm = (nextCategory: EntryCategory = category) => {
+    const nextIsCompSale = isComposition && nextCategory !== 'PURCHASE_B2B';
+    setEditingId(null);
+    setCategory(nextCategory);
+    setInvoiceNo('');
+    setDate(`${selectedMonth}-15`);
+    setPartyName('');
+    setPartyGstin('');
+    setPartyStateCode(shopStateCode);
+    setDescription('');
+    setSlabRows([createEmptySlabRow(nextIsCompSale ? 0 : 18)]);
+    setFormError('');
+  };
+
+  const startEdit = (inv: GstInvoice) => {
+    setEditingId(inv.id);
+    setCategory(inv.category);
+    setInvoiceNo(inv.invoiceNo);
+    setDate(inv.date);
+    setPartyName(inv.partyName);
+    setPartyGstin(inv.partyGstin);
+    setPartyStateCode(inv.partyStateCode);
+    setDescription(inv.description);
+    const existingSlabs = getInvoiceTaxSlabs(inv);
+    setSlabRows(
+      existingSlabs.map((slab, idx) => ({
+        id: slab.id || `edit-${idx}-${Date.now()}`,
+        gstRate: slab.gstRate,
+        hsnCode: slab.hsnCode || '',
+        description: slab.description || '',
+        taxableValueStr: String(slab.taxableValue),
+      }))
+    );
+    setFormError('');
+    setFormSuccess('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!shop) return;
+    setFormError('');
+    setFormSuccess('');
+
+    const cleanInvNo = invoiceNo.trim();
+    if (!cleanInvNo) {
+      setFormError('Please enter an Invoice Number.');
+      return;
+    }
+    if (!date) {
+      setFormError('Please select an Invoice Date.');
+      return;
+    }
+
+    const isB2B = category === 'SALES_B2B' || category === 'PURCHASE_B2B';
+    if (isB2B) {
+      const check = validateGstin(partyGstin);
+      if (!check.valid) {
+        setFormError(check.error || 'Valid 15-character Party GSTIN is required for B2B.');
+        return;
+      }
+    }
+
+    const hasInvalidSlab = computedSlabs.some((s) => s.taxableValue <= 0);
+    if (computedSlabs.length === 0 || taxPreview.taxableValue <= 0 || hasInvalidSlab) {
+      setFormError(
+        'Each tax slab row must have a Taxable Value greater than ₹0 (remove unused rows).'
+      );
+      return;
+    }
+
+    const stateObj = getStateByCode(partyStateCode) ?? {
+      code: shop.stateCode,
+      name: shop.stateName,
+    };
+
+    const uniqueHsns = Array.from(
+      new Set(computedSlabs.map((s) => s.hsnCode).filter(Boolean))
+    );
+    const slabDescriptions = Array.from(
+      new Set(
+        computedSlabs
+          .map((s) => s.description)
+          .filter((d): d is string => Boolean(d && d.trim()))
+      )
+    );
+    const finalDescription =
+      description.trim() ||
+      (slabDescriptions.length > 0
+        ? slabDescriptions.join(', ')
+        : isCompositionSale
+          ? 'Supply of Goods / Services'
+          : 'Taxable Goods / Services');
+
+    const normalizedSlabs: InvoiceTaxSlab[] = computedSlabs.map((s) => ({
+      ...s,
+      description: s.description || finalDescription,
+    }));
+
+    const payload: Omit<GstInvoice, 'id' | 'createdAt'> = {
+      shopId: shop.id,
+      category,
+      invoiceNo: cleanInvNo,
+      date,
+      partyName:
+        partyName.trim() ||
+        (category === 'SALES_B2C' ? 'Walk-in Retail Customer' : 'Registered Party'),
+      partyGstin: category === 'SALES_B2C' ? '' : partyGstin.trim().toUpperCase(),
+      partyStateCode: stateObj.code,
+      partyStateName: stateObj.name,
+      hsnCode: uniqueHsns.join(', ') || '9997',
+      description: finalDescription,
+      taxableValue: taxPreview.taxableValue,
+      gstRate: normalizedSlabs[0].gstRate,
+      isInterState: taxPreview.isInterState,
+      cgst: taxPreview.cgst,
+      sgst: taxPreview.sgst,
+      igst: taxPreview.igst,
+      totalTax: taxPreview.totalTax,
+      totalAmount: taxPreview.totalAmount,
+      taxSlabs: normalizedSlabs,
+    };
+
+    if (editingId) {
+      onUpdateInvoice(editingId, payload);
+      setFormSuccess(`Updated invoice ${cleanInvNo}.`);
+      resetForm(category);
+    } else {
+      onAddInvoice(payload);
+      setFormSuccess(`Saved invoice ${cleanInvNo} to ${shop.shopName} ledger.`);
+      // Keep selected month synced if user entered an invoice in a different month
+      const entryMonth = date.slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(entryMonth) && entryMonth !== selectedMonth) {
+        onChangeMonth(entryMonth);
+      }
+      resetForm(category);
+    }
+  };
+
+  const shopInvoices = useMemo(() => {
+    if (!shop) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return invoices
+      .filter((inv) => inv.shopId === shop.id)
+      .filter((inv) =>
+        periodScope === 'MONTH' ? inv.date.startsWith(selectedMonth) : true
+      )
+      .filter((inv) =>
+        filterCategory === 'ALL' ? true : inv.category === filterCategory
+      )
+      .filter((inv) => {
+        if (!q) return true;
+        return (
+          inv.invoiceNo.toLowerCase().includes(q) ||
+          inv.partyName.toLowerCase().includes(q) ||
+          inv.partyGstin.toLowerCase().includes(q) ||
+          inv.description.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [shop, invoices, periodScope, selectedMonth, filterCategory, searchQuery]);
+
+  const shopChallans = useMemo(() => {
+    if (!shop) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return challans
+      .filter((ch) => ch.shopId === shop.id)
+      .filter((ch) =>
+        periodScope === 'MONTH' ? ch.date.startsWith(selectedMonth) : true
+      )
+      .filter((ch) => {
+        if (!q) return true;
+        return (
+          ch.challanNo.toLowerCase().includes(q) ||
+          ch.partyOrBank.toLowerCase().includes(q) ||
+          (ch.notes ?? '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [shop, challans, periodScope, selectedMonth, searchQuery]);
+
+  const ledgerBalances = useMemo(() => {
+    if (!shop) {
+      return { purchaseItc: 0, cashCredit: 0, outputTax: 0 };
+    }
+    let purchaseItc = 0;
+    let outputTax = 0;
+    for (const inv of invoices) {
+      if (inv.shopId !== shop.id || !inv.date.startsWith(selectedMonth)) continue;
+      if (inv.category === 'PURCHASE_B2B') {
+        purchaseItc = round2(purchaseItc + inv.totalTax);
+      } else {
+        outputTax = round2(outputTax + inv.totalTax);
+      }
+    }
+    let cashCredit = 0;
+    for (const ch of challans) {
+      if (ch.shopId !== shop.id || !ch.date.startsWith(selectedMonth)) continue;
+      cashCredit = round2(cashCredit + ch.totalAmount);
+    }
+    return { purchaseItc, cashCredit, outputTax };
+  }, [shop, invoices, challans, selectedMonth]);
+
+  if (!shop) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg p-10 text-center max-w-xl mx-auto mt-10">
+        <h2 className="text-lg font-semibold text-slate-900">
+          No Client Shop Selected
+        </h2>
+        <p className="text-sm text-slate-600 mt-2">
+          Add a client shop first before recording Purchase or Sales invoices.
+        </p>
+        <button
+          type="button"
+          onClick={onGoToClients}
+          className="mt-5 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+        >
+          Go to Client Shops
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Purchase &amp; Sales Entry
+          </h1>
+          <div className="mt-1 text-xs text-slate-600">
+            {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
+            {shop.stateName} (Code {shop.stateCode}) ·{' '}
+            {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-3 py-1.5 self-start">
+          <label
+            htmlFor="ledger-month-picker"
+            className="text-xs font-medium text-slate-500"
+          >
+            Period
+          </label>
+          <input
+            id="ledger-month-picker"
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => {
+              if (e.target.value) {
+                onChangeMonth(e.target.value);
+                if (!editingId) setDate(`${e.target.value}-15`);
+              }
+            }}
+            className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
+          />
+        </div>
+      </div>
+
+      {/* Period ITC & Cash Ledger Live Balance Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
+          <div className="text-xs font-medium text-slate-500">
+            Purchase ITC Credit ({selectedMonth})
+          </div>
+          <div className="mt-1 text-lg font-bold font-mono tabular-nums text-emerald-700">
+            {isComposition ? '₹0.00 (Not Eligible)' : formatINR(ledgerBalances.purchaseItc)}
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
+          <div className="text-xs font-medium text-slate-500">
+            Electronic Cash Ledger / PMT-06 ({selectedMonth})
+          </div>
+          <div className="mt-1 text-lg font-bold font-mono tabular-nums text-teal-800">
+            {formatINR(ledgerBalances.cashCredit)}
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
+          <div className="text-xs font-medium text-slate-500">
+            Sales Output Tax ({selectedMonth})
+          </div>
+          <div className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900">
+            {formatINR(ledgerBalances.outputTax)}
+          </div>
+        </div>
+      </div>
+
+      {/* Smart File Upload (Excel / CSV / PDF / Image) */}
+      <SmartUploadImportPanel
+        shop={shop}
+        selectedMonth={selectedMonth}
+        onSaveImported={(purchaseInvoices, importedChallans) => {
+          if (purchaseInvoices.length > 0) {
+            onAddInvoicesBulk(purchaseInvoices);
+          }
+          if (importedChallans.length > 0) {
+            onAddChallansBulk(importedChallans);
+          }
+        }}
+      />
+
+      {/* Invoice Entry Form */}
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              {editingId
+                ? 'Edit Entry'
+                : isCompositionSale
+                  ? 'Record Bill of Supply (Composition Sales)'
+                  : 'Record New GST Invoice'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {isComposition
+                ? 'Composition Taxable Person — Sales collect 0% GST (Bill of Supply); 1% tax is computed quarterly on CMP-08'
+                : `Auto-calculates CGST + SGST for ${shop.stateName} (Code ${shop.stateCode}) or IGST for outside ${shop.stateName}`}
+            </p>
+          </div>
+
+          {/* Entry Category Segmented Selector */}
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            {(isComposition
+              ? ([
+                  { id: 'SALES_B2C', label: 'Sales (Bill of Supply)' },
+                  { id: 'PURCHASE_B2B', label: 'Purchase (Inward)' },
+                ] as const)
+              : ([
+                  { id: 'SALES_B2B', label: 'Sales (B2B)' },
+                  { id: 'SALES_B2C', label: 'Sales (B2C)' },
+                  { id: 'PURCHASE_B2B', label: 'Purchase (B2B)' },
+                ] as const)
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setCategory(opt.id);
+                  if (opt.id === 'SALES_B2C') setPartyGstin('');
+                  setFormError('');
+                }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  category === opt.id
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Invoice No *
+            </label>
+            <input
+              type="text"
+              value={invoiceNo}
+              onChange={(e) => setInvoiceNo(e.target.value)}
+              placeholder={
+                category === 'PURCHASE_B2B' ? 'e.g. SUP/26-27/104' : 'e.g. INV/26-27/105'
+              }
+              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Invoice Date *
+            </label>
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              {category === 'PURCHASE_B2B'
+                ? 'Supplier Name'
+                : category === 'SALES_B2B'
+                  ? 'Buyer / Business Name'
+                  : 'Customer / Counter Label'}
+            </label>
+            <input
+              type="text"
+              value={partyName}
+              onChange={(e) => setPartyName(e.target.value)}
+              placeholder={
+                category === 'SALES_B2C'
+                  ? 'Walk-in Retail Customer'
+                  : 'e.g. Aizawl Traders Pvt Ltd'
+              }
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Party GSTIN {category === 'SALES_B2C' ? '(Not Required for B2C)' : '*'}
+            </label>
+            <input
+              type="text"
+              value={partyGstin}
+              disabled={category === 'SALES_B2C'}
+              onChange={(e) => handleGstinChange(e.target.value)}
+              placeholder={
+                category === 'SALES_B2C' ? 'Unregistered (B2C)' : '15-char GSTIN e.g. 15...'
+              }
+              className={`w-full px-3 py-2 text-sm font-mono uppercase border rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 ${
+                category === 'SALES_B2C'
+                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                  : 'bg-white border-slate-300 text-slate-900'
+              }`}
+            />
+            {category !== 'SALES_B2C' && gstinValidation && !gstinValidation.valid && (
+              <p className="mt-1 text-xs text-red-600">{gstinValidation.error}</p>
+            )}
+            {category !== 'SALES_B2C' && gstinValidation?.valid && (
+              <p className="mt-1 text-xs text-emerald-700">
+                Valid GSTIN · {gstinValidation.stateCode} ({gstinValidation.stateName})
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Place of Supply / Party State *
+            </label>
+            <select
+              value={partyStateCode}
+              onChange={(e) => setPartyStateCode(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+            >
+              {INDIAN_STATES.map((st) => (
+                <option key={st.code} value={st.code}>
+                  {st.code} — {st.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-1 lg:col-span-3">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Invoice Description / Remarks (Optional)
+            </label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="e.g. Mixed Hardware, Electrical & Plumbing Supplies"
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+        </div>
+
+        {/* Multi-Rate Tax Slab Breakdown */}
+        <div className="border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-900">
+                {isCompositionSale
+                  ? 'Bill of Supply Items Breakdown'
+                  : 'Multi-Rate GST Breakdown (Tax Slabs)'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isCompositionSale
+                  ? 'Add line items / HSN codes under this Bill of Supply'
+                  : 'Add one row per GST slab (0%, 5%, 12%, 18%, 28%) under this single Invoice No'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={addSlabRow}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-white border border-teal-300 rounded-md hover:bg-teal-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {isCompositionSale ? 'Add Item Row' : 'Add Tax Slab'}
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-white text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="px-3 py-2 text-center font-semibold w-10">#</th>
+                  {!isCompositionSale && (
+                    <th className="px-3 py-2 text-left font-semibold w-32">
+                      GST Rate (%) *
+                    </th>
+                  )}
+                  <th className="px-3 py-2 text-left font-semibold w-28">
+                    HSN / SAC
+                  </th>
+                  <th className="px-3 py-2 text-left font-semibold min-w-[160px]">
+                    Item / Slab Particulars
+                  </th>
+                  <th className="px-3 py-2 text-right font-semibold w-36">
+                    {isCompositionSale ? 'Amount (₹) *' : 'Taxable Value (₹) *'}
+                  </th>
+                  {!isCompositionSale && (
+                    <>
+                      {isInterState ? (
+                        <th className="px-3 py-2 text-right font-semibold w-28">
+                          IGST
+                        </th>
+                      ) : (
+                        <>
+                          <th className="px-3 py-2 text-right font-semibold w-24">
+                            CGST
+                          </th>
+                          <th className="px-3 py-2 text-right font-semibold w-24">
+                            SGST
+                          </th>
+                        </>
+                      )}
+                      <th className="px-3 py-2 text-right font-semibold w-28">
+                        Row Total
+                      </th>
+                    </>
+                  )}
+                  <th className="px-2 py-2 w-10" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 bg-white">
+                {slabRows.map((row, idx) => {
+                  const calc = computedSlabs[idx];
+                  return (
+                    <tr key={row.id}>
+                      <td className="px-3 py-2 text-center font-mono tabular-nums text-slate-500">
+                        {idx + 1}
+                      </td>
+                      {!isCompositionSale && (
+                        <td className="px-2 py-2">
+                          <select
+                            aria-label={`GST Rate for slab ${idx + 1}`}
+                            value={row.gstRate}
+                            onChange={(e) =>
+                              updateSlabRow(row.id, {
+                                gstRate: Number(e.target.value) as GstRate,
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+                          >
+                            {GST_RATES.map((rate) => (
+                              <option key={rate} value={rate}>
+                                {rate}% GST
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      )}
+                      <td className="px-2 py-2">
+                        <input
+                          type="text"
+                          value={row.hsnCode}
+                          onChange={(e) =>
+                            updateSlabRow(row.id, { hsnCode: e.target.value })
+                          }
+                          placeholder="e.g. 8536"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          type="text"
+                          value={row.description}
+                          onChange={(e) =>
+                            updateSlabRow(row.id, { description: e.target.value })
+                          }
+                          placeholder={
+                            isCompositionSale
+                              ? 'Item description'
+                              : `Items under ${row.gstRate}% slab (optional)`
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          aria-label={`Taxable value for slab ${idx + 1}`}
+                          value={row.taxableValueStr}
+                          onChange={(e) =>
+                            updateSlabRow(row.id, {
+                              taxableValueStr: e.target.value,
+                            })
+                          }
+                          placeholder="0.00"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                        />
+                      </td>
+                      {!isCompositionSale && calc && (
+                        <>
+                          {isInterState ? (
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                              {formatINR(calc.igst)}
+                            </td>
+                          ) : (
+                            <>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                                {formatINR(calc.cgst)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                                {formatINR(calc.sgst)}
+                              </td>
+                            </>
+                          )}
+                          <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                            {formatINR(calc.totalAmount)}
+                          </td>
+                        </>
+                      )}
+                      <td className="px-2 py-2 text-center">
+                        <button
+                          type="button"
+                          disabled={slabRows.length <= 1}
+                          title="Remove Tax Slab"
+                          onClick={() => removeSlabRow(row.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-30 disabled:cursor-not-allowed rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Live GST Auto-Calculation Strip */}
+        <div className="bg-slate-50 border border-slate-200 rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+          {isCompositionSale ? (
+            <>
+              <div className="text-xs text-slate-700">
+                <span className="font-semibold text-slate-900">
+                  Bill of Supply (Composition Scheme)
+                </span>
+                <span className="mx-2 text-slate-400">·</span>
+                <span>
+                  Composition Taxable Person, not eligible to collect tax on supplies
+                </span>
+              </div>
+              <div className="text-xs font-mono tabular-nums">
+                <span className="text-slate-500">Total Bill Value: </span>
+                <span className="text-sm font-bold text-teal-800">
+                  {formatINR(taxPreview.totalAmount)}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-xs text-slate-600">
+                <span className="font-semibold text-slate-900">
+                  {taxPreview.isInterState
+                    ? `Inter-State Supply (Outside ${shop.stateName})`
+                    : `Intra-State Supply (Within ${shop.stateName} · Code ${shop.stateCode})`}
+                </span>
+                <span className="mx-2 text-slate-400">·</span>
+                <span>
+                  {computedSlabs.length}{' '}
+                  {computedSlabs.length === 1 ? 'Tax Slab' : 'Tax Slabs'} ·{' '}
+                  {taxPreview.isInterState ? 'IGST applied' : 'CGST + SGST applied'}
+                </span>
+                {isComposition && category === 'PURCHASE_B2B' && (
+                  <span className="ml-2 text-amber-700 font-medium">
+                    · Note: No ITC eligible under Composition Scheme
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-5 text-xs font-mono tabular-nums">
+                <div>
+                  <span className="text-slate-500">Taxable: </span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(taxPreview.taxableValue)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500">CGST: </span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(taxPreview.cgst)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500">SGST: </span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(taxPreview.sgst)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500">IGST: </span>
+                  <span className="font-semibold text-slate-900">
+                    {formatINR(taxPreview.igst)}
+                  </span>
+                </div>
+                <div className="pl-3 border-l border-slate-300">
+                  <span className="text-slate-500">Grand Invoice Total: </span>
+                  <span className="text-sm font-bold text-teal-800">
+                    {formatINR(taxPreview.totalAmount)}
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {formError && (
+          <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
+            {formError}
+          </div>
+        )}
+        {formSuccess && (
+          <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3.5 py-2.5">
+            {formSuccess}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-3">
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => resetForm()}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Cancel Edit
+            </button>
+          )}
+          <button
+            type="submit"
+            className="px-5 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            {editingId ? 'Update Invoice' : 'Save Invoice to Ledger'}
+          </button>
+        </div>
+      </form>
+
+      {/* Recorded Invoices Ledger Table */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+              {(
+                [
+                  { id: 'ALL', label: 'All' },
+                  { id: 'SALES_B2B', label: 'Sales B2B' },
+                  { id: 'SALES_B2C', label: 'Sales B2C' },
+                  { id: 'PURCHASE_B2B', label: 'Purchase B2B' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterCategory(tab.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
+                    filterCategory === tab.id
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+              <button
+                type="button"
+                onClick={() => setPeriodScope('MONTH')}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                  periodScope === 'MONTH'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {selectedMonth}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeriodScope('ALL')}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                  periodScope === 'ALL'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All Months
+              </button>
+            </div>
+          </div>
+
+          <div className="relative w-full lg:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search invoice, party, GSTIN..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-2.5 text-left font-semibold">Date</th>
+                <th className="px-4 py-2.5 text-left font-semibold">Type</th>
+                <th className="px-4 py-2.5 text-left font-semibold">Invoice No</th>
+                <th className="px-4 py-2.5 text-left font-semibold">Party &amp; GSTIN</th>
+                <th className="px-4 py-2.5 text-left font-semibold">State</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Taxable</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Rate</th>
+                <th className="px-4 py-2.5 text-right font-semibold">CGST</th>
+                <th className="px-4 py-2.5 text-right font-semibold">SGST</th>
+                <th className="px-4 py-2.5 text-right font-semibold">IGST</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Total</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {shopInvoices.length === 0 ? (
+                <tr>
+                  <td colSpan={12} className="px-4 py-8 text-center text-slate-500">
+                    No matching invoices found. Use the form above to record a Purchase or
+                    Sales invoice.
+                  </td>
+                </tr>
+              ) : (
+                shopInvoices.map((inv) => {
+                  const typeLabel =
+                    inv.category === 'PURCHASE_B2B'
+                      ? 'Purchase B2B'
+                      : inv.category === 'SALES_B2B'
+                        ? 'Sales B2B'
+                        : 'Sales B2C';
+                  const typeTone =
+                    inv.category === 'PURCHASE_B2B'
+                      ? 'text-emerald-700'
+                      : 'text-slate-900';
+
+                  return (
+                    <tr key={inv.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                        {inv.date}
+                      </td>
+                      <td className={`px-4 py-2.5 font-semibold whitespace-nowrap ${typeTone}`}>
+                        {typeLabel}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono font-medium text-slate-900 whitespace-nowrap">
+                        {inv.invoiceNo}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <div className="font-medium text-slate-900">{inv.partyName}</div>
+                        <div className="font-mono text-slate-500">
+                          {inv.partyGstin || 'Unregistered'}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        {inv.partyStateCode}-{inv.partyStateName}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {formatINR(inv.taxableValue)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatInvoiceRatesSummary(inv)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {formatINR(inv.cgst)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {formatINR(inv.sgst)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                        {formatINR(inv.igst)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-900">
+                        {formatINR(inv.totalAmount)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            title="Print / Download Tax Invoice"
+                            onClick={() => onPreviewInvoice(inv)}
+                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Edit Invoice"
+                            onClick={() => startEdit(inv)}
+                            className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-slate-100 rounded cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete Invoice"
+                            onClick={() => onDeleteInvoice(inv.id)}
+                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Electronic Cash Ledger (PMT-06 Challan Credits) */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Electronic Cash Ledger Credits (PMT-06 Challans)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tax deposits imported from PMT-06 PDFs or spreadsheets for{' '}
+              {periodScope === 'MONTH' ? selectedMonth : 'all periods'}
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-600">
+            {shopChallans.length} {shopChallans.length === 1 ? 'Challan' : 'Challans'}
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-2.5 text-left font-semibold">Date</th>
+                <th className="px-4 py-2.5 text-left font-semibold">CPIN / Challan No</th>
+                <th className="px-4 py-2.5 text-left font-semibold">Payment Details</th>
+                <th className="px-4 py-2.5 text-right font-semibold">IGST Cash</th>
+                <th className="px-4 py-2.5 text-right font-semibold">CGST Cash</th>
+                <th className="px-4 py-2.5 text-right font-semibold">SGST Cash</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Total Credit</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {shopChallans.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
+                    No PMT-06 Challan credits recorded yet. Upload a PMT-06 PDF or image above to credit the Electronic Cash Ledger.
+                  </td>
+                </tr>
+              ) : (
+                shopChallans.map((ch) => (
+                  <tr key={ch.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                      {ch.date}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono font-medium text-slate-900 whitespace-nowrap">
+                      {ch.challanNo}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-slate-900">{ch.partyOrBank}</div>
+                      {ch.notes && <div className="text-slate-500">{ch.notes}</div>}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                      {formatINR(ch.igst)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                      {formatINR(ch.cgst)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                      {formatINR(ch.sgst)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-teal-800">
+                      {formatINR(ch.totalAmount)}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <button
+                        type="button"
+                        title="Delete Challan Credit"
+                        onClick={() => onDeleteChallan(ch.id)}
+                        className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
