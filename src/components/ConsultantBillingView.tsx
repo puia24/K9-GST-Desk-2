@@ -7,7 +7,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { ChangeEvent, FormEvent, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { formatINR } from '../data/indianStates';
 import {
   ClientMonthlyFeeRecord,
@@ -18,6 +18,7 @@ import {
   ShopClient,
 } from '../types/gst';
 import { formatMonthLabel } from '../utils/feeBillExport';
+import { generateUpiQrDataUrl, isValidUpiId } from '../utils/upiQr';
 import { FeeBillModal } from './FeeBillModal';
 
 interface ConsultantBillingViewProps {
@@ -62,9 +63,44 @@ export function ConsultantBillingView({
   const [qrDataUrl, setQrDataUrl] = useState(firmSettings.qrCodeDataUrl);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
   const [qrError, setQrError] = useState('');
+  const lastGeneratedUpiRef = useRef<string>(
+    firmSettings.qrCodeDataUrl ? firmSettings.upiId.trim() : ''
+  );
 
   // Fee Bill Modal State
   const [billShopId, setBillShopId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const cleanUpi = firmUpiId.trim();
+    if (!isValidUpiId(cleanUpi)) return;
+    if (cleanUpi === lastGeneratedUpiRef.current && qrDataUrl) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void generateUpiQrDataUrl(cleanUpi, firmName)
+        .then((dataUrl) => {
+          if (cancelled) return;
+          lastGeneratedUpiRef.current = cleanUpi;
+          setQrDataUrl(dataUrl);
+          setQrError('');
+          onUpdateFirmSettings({
+            upiId: cleanUpi,
+            qrCodeDataUrl: dataUrl,
+          });
+          setSettingsSavedMsg(
+            `Generated UPI QR code for ${cleanUpi}.`
+          );
+        })
+        .catch(() => {
+          // ignore live debounce errors; user can save or upload manually
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [firmUpiId, firmName, qrDataUrl, onUpdateFirmSettings]);
 
   const invoiceCountMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -166,10 +202,12 @@ export function ConsultantBillingView({
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
           const compressed = canvas.toDataURL('image/png');
+          lastGeneratedUpiRef.current = firmUpiId.trim();
           setQrDataUrl(compressed);
           onUpdateFirmSettings({ qrCodeDataUrl: compressed });
           setSettingsSavedMsg('QR Code uploaded and saved.');
         } else {
+          lastGeneratedUpiRef.current = firmUpiId.trim();
           setQrDataUrl(rawUrl);
           onUpdateFirmSettings({ qrCodeDataUrl: rawUrl });
           setSettingsSavedMsg('QR Code uploaded and saved.');
@@ -183,16 +221,58 @@ export function ConsultantBillingView({
     reader.readAsDataURL(file);
   };
 
-  const handleSaveFirmSettings = (e: FormEvent) => {
+  const handleGenerateQrFromUpi = async () => {
+    setQrError('');
+    const cleanUpi = firmUpiId.trim();
+    if (!isValidUpiId(cleanUpi)) {
+      setQrError('Please enter a valid UPI ID (e.g. yourname@okicici) to generate QR.');
+      return;
+    }
+    try {
+      const generated = await generateUpiQrDataUrl(cleanUpi, firmName);
+      lastGeneratedUpiRef.current = cleanUpi;
+      setQrDataUrl(generated);
+      onUpdateFirmSettings({
+        upiId: cleanUpi,
+        qrCodeDataUrl: generated,
+      });
+      setSettingsSavedMsg(`Generated and saved UPI QR code for ${cleanUpi}.`);
+    } catch (err: unknown) {
+      setQrError(
+        err instanceof Error ? err.message : 'Failed to generate UPI QR code.'
+      );
+    }
+  };
+
+  const handleSaveFirmSettings = async (e: FormEvent) => {
     e.preventDefault();
+    setQrError('');
+    const cleanUpi = firmUpiId.trim();
+    const cleanFirmName = firmName.trim() || 'Tax Consultancy Firm';
+    let nextQr = qrDataUrl;
+
+    if (isValidUpiId(cleanUpi) && (cleanUpi !== lastGeneratedUpiRef.current || !nextQr)) {
+      try {
+        nextQr = await generateUpiQrDataUrl(cleanUpi, cleanFirmName);
+        lastGeneratedUpiRef.current = cleanUpi;
+        setQrDataUrl(nextQr);
+      } catch {
+        // keep existing qrDataUrl if generation fails
+      }
+    }
+
     onUpdateFirmSettings({
-      firmName: firmName.trim() || 'Tax Consultancy Firm',
+      firmName: cleanFirmName,
       address: firmAddress.trim(),
       phone: firmPhone.trim(),
-      upiId: firmUpiId.trim(),
-      qrCodeDataUrl: qrDataUrl,
+      upiId: cleanUpi,
+      qrCodeDataUrl: nextQr,
     });
-    setSettingsSavedMsg('Firm settings & UPI details saved automatically.');
+    setSettingsSavedMsg(
+      isValidUpiId(cleanUpi)
+        ? `Firm settings & UPI QR code saved for ${cleanUpi}.`
+        : 'Firm settings & UPI details saved automatically.'
+    );
   };
 
   const activeBillRow = rows.find((r) => r.shop.id === billShopId) ?? null;
@@ -268,7 +348,7 @@ export function ConsultantBillingView({
 
       {subTab === 'settings' ? (
         <form
-          onSubmit={handleSaveFirmSettings}
+          onSubmit={(e) => void handleSaveFirmSettings(e)}
           className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-6 max-w-4xl"
         >
           <div>
@@ -358,6 +438,15 @@ export function ConsultantBillingView({
 
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateQrFromUpi()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    Generate QR from UPI ID
+                  </button>
+
                   <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
                     {qrDataUrl ? 'Replace QR Image' : 'Upload QR Image'}
@@ -374,6 +463,7 @@ export function ConsultantBillingView({
                       type="button"
                       onClick={() => {
                         setQrDataUrl('');
+                        lastGeneratedUpiRef.current = '';
                         onUpdateFirmSettings({ qrCodeDataUrl: '' });
                         setSettingsSavedMsg('QR Code removed.');
                       }}
@@ -384,9 +474,8 @@ export function ConsultantBillingView({
                     </button>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 max-w-sm">
-                  Upload a cropped screenshot of your GPay, PhonePe, or BharatPe QR code. It
-                  saves locally in your browser and embeds directly into Fee Bills.
+                <p className="text-xs text-slate-500 max-w-md">
+                  Updating your UPI ID automatically generates a scannable GPay/PhonePe/Paytm QR code, or you can upload your own cropped QR screenshot. It embeds directly into every Fee Bill.
                 </p>
                 {qrError && <p className="text-xs text-red-600">{qrError}</p>}
               </div>
