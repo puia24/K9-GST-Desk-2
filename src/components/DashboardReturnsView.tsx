@@ -8,7 +8,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { formatINR } from '../data/indianStates';
-import { Cmp08Quarter, GstChallanCredit, GstInvoice, ShopClient } from '../types/gst';
+import {
+  ClientMonthlyFeeRecord,
+  Cmp08Quarter,
+  GstChallanCredit,
+  GstInvoice,
+  ShopClient,
+} from '../types/gst';
 import {
   exportMonthlyGstrCsv,
   exportMonthlyGstrExcel,
@@ -23,13 +29,20 @@ import {
   getInvoiceRateBuckets,
   round2,
 } from '../utils/gstCalculations';
+import { GstPortalFilingBar } from './GstPortalFilingBar';
 
 interface DashboardReturnsViewProps {
   shop: ShopClient | null;
   invoices: GstInvoice[];
   challans: GstChallanCredit[];
+  feeRecords: ClientMonthlyFeeRecord[];
   selectedMonth: string;
   onChangeMonth: (month: string) => void;
+  onUpsertFeeRecord: (
+    shopId: string,
+    month: string,
+    patch: Partial<Omit<ClientMonthlyFeeRecord, 'id' | 'shopId' | 'month'>>
+  ) => void;
   onGoToEntry: () => void;
   onGoToClients: () => void;
   onPreviewInvoice: (invoice: GstInvoice) => void;
@@ -46,8 +59,10 @@ export function DashboardReturnsView({
   shop,
   invoices,
   challans,
+  feeRecords,
   selectedMonth,
   onChangeMonth,
+  onUpsertFeeRecord,
   onGoToEntry,
   onGoToClients,
   onPreviewInvoice,
@@ -250,6 +265,26 @@ export function DashboardReturnsView({
             </button>
           </div>
         </div>
+
+        {/* Direct GST Portal Filing & Credentials Bar */}
+        <GstPortalFilingBar
+          shop={shop}
+          periodKey={`${cmpFyStart}-${cmpQuarter}`}
+          periodLabel={`${cmp08Summary.fiscalYearLabel} ${cmp08Summary.quarter}`}
+          feeRecord={feeRecords.find(
+            (r) =>
+              r.shopId === shop.id &&
+              r.month === `${cmpFyStart}-${cmpQuarter}`
+          )}
+          onUpdateFilingRecord={(patch) =>
+            onUpsertFeeRecord(
+              shop.id,
+              `${cmpFyStart}-${cmpQuarter}`,
+              patch
+            )
+          }
+          onGoToClients={onGoToClients}
+        />
 
         {/* 4-Column Composition Tax Summary Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -733,6 +768,20 @@ export function DashboardReturnsView({
           </button>
         </div>
       </div>
+
+      {/* Direct GST Portal Filing & Credentials Bar */}
+      <GstPortalFilingBar
+        shop={shop}
+        periodKey={selectedMonth}
+        periodLabel={selectedMonth}
+        feeRecord={feeRecords.find(
+          (r) => r.shopId === shop.id && r.month === selectedMonth
+        )}
+        onUpdateFilingRecord={(patch) =>
+          onUpsertFeeRecord(shop.id, selectedMonth, patch)
+        }
+        onGoToClients={onGoToClients}
+      />
 
       {/* 4-Column Tax Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

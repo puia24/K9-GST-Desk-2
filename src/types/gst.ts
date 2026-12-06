@@ -20,6 +20,8 @@ export interface ShopClient {
   phone: string;
   monthlyFee: number;
   registrationType: GstRegistrationType;
+  gstPortalUsername?: string;
+  gstPortalPassword?: string;
   createdAt: string;
 }
 
@@ -51,13 +53,16 @@ export interface FirmSettings {
 
 export type FilingStatus = 'Pending' | 'Filed';
 export type FeePaymentStatus = 'Paid' | 'Unpaid';
+export type PortalFilingStage = 'PENDING' | 'GSTR1_FILED' | 'GSTR3B_PAID_FILED';
 
 export interface ClientMonthlyFeeRecord {
   id: string;
   shopId: string;
-  month: string; // YYYY-MM
+  month: string; // YYYY-MM or YYYY-Q#
   gstr1Status: FilingStatus;
   gstr3bStatus: FilingStatus;
+  portalStage?: PortalFilingStage;
+  arn?: string;
   feeAmount?: number;
   paymentStatus: FeePaymentStatus;
   paidDate?: string;

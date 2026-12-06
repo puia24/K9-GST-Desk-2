@@ -566,6 +566,12 @@ export function ConsultantBillingView({
                               onClick={() =>
                                 onUpsertFeeRecord(row.shop.id, selectedMonth, {
                                   gstr1Status: nextG1,
+                                  portalStage:
+                                    nextG1 === 'Pending'
+                                      ? 'PENDING'
+                                      : row.gstr3bStatus === 'Filed'
+                                        ? 'GSTR3B_PAID_FILED'
+                                        : 'GSTR1_FILED',
                                 })
                               }
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
@@ -589,6 +595,12 @@ export function ConsultantBillingView({
                               onClick={() =>
                                 onUpsertFeeRecord(row.shop.id, selectedMonth, {
                                   gstr3bStatus: nextG3b,
+                                  portalStage:
+                                    nextG3b === 'Filed'
+                                      ? 'GSTR3B_PAID_FILED'
+                                      : row.gstr1Status === 'Filed'
+                                        ? 'GSTR1_FILED'
+                                        : 'PENDING',
                                 })
                               }
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${

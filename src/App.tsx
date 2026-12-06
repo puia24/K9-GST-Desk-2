@@ -56,8 +56,10 @@ export default function App() {
             shop={activeShop}
             invoices={invoices}
             challans={challans}
+            feeRecords={feeRecords}
             selectedMonth={selectedMonth}
             onChangeMonth={setSelectedMonth}
+            onUpsertFeeRecord={upsertFeeRecord}
             onGoToEntry={() => setActiveTab('ledger')}
             onGoToClients={() => setActiveTab('clients')}
             onPreviewInvoice={setPreviewInvoice}

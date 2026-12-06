@@ -1,4 +1,4 @@
-import { Check, Edit3, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Edit3, Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
 import {
   DEFAULT_STATE_CODE,
@@ -43,6 +43,9 @@ export function ClientShopsView({
   const [monthlyFeeStr, setMonthlyFeeStr] = useState('1500');
   const [registrationType, setRegistrationType] =
     useState<GstRegistrationType>('REGULAR');
+  const [gstPortalUsername, setGstPortalUsername] = useState('');
+  const [gstPortalPassword, setGstPortalPassword] = useState('');
+  const [showPortalPassword, setShowPortalPassword] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -70,6 +73,9 @@ export function ClientShopsView({
     setPhone('');
     setMonthlyFeeStr('1500');
     setRegistrationType('REGULAR');
+    setGstPortalUsername('');
+    setGstPortalPassword('');
+    setShowPortalPassword(false);
     setError('');
   };
 
@@ -94,6 +100,9 @@ export function ClientShopsView({
     setPhone(shop.phone);
     setMonthlyFeeStr(String(shop.monthlyFee ?? 1500));
     setRegistrationType(shop.registrationType ?? 'REGULAR');
+    setGstPortalUsername(shop.gstPortalUsername ?? '');
+    setGstPortalPassword(shop.gstPortalPassword ?? '');
+    setShowPortalPassword(false);
     setError('');
     setNotice('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -136,6 +145,8 @@ export function ClientShopsView({
       phone: phone.trim(),
       monthlyFee: Math.max(0, Number(monthlyFeeStr) || 0),
       registrationType,
+      gstPortalUsername: gstPortalUsername.trim(),
+      gstPortalPassword,
     };
 
     if (editingShopId) {
@@ -308,6 +319,55 @@ export function ClientShopsView({
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              GST Portal Username (Optional · gst.gov.in)
+            </label>
+            <input
+              type="text"
+              autoComplete="off"
+              value={gstPortalUsername}
+              onChange={(e) => setGstPortalUsername(e.target.value)}
+              placeholder="e.g. rfpharmacy_15"
+              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              GST Portal Password (Optional)
+            </label>
+            <div className="relative">
+              <input
+                type={showPortalPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={gstPortalPassword}
+                onChange={(e) => setGstPortalPassword(e.target.value)}
+                placeholder="Stored locally for quick portal login"
+                className="w-full pl-3 pr-10 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPortalPassword((prev) => !prev)}
+                aria-label={
+                  showPortalPassword
+                    ? 'Hide GST Portal Password'
+                    : 'Show GST Portal Password'
+                }
+                title={
+                  showPortalPassword ? 'Hide password' : 'Show password'
+                }
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                {showPortalPassword ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          </div>
         </div>
 
         {error && (
@@ -383,6 +443,11 @@ export function ClientShopsView({
                         <div className="font-semibold text-slate-900">{shop.shopName}</div>
                         {shop.address && (
                           <div className="text-slate-500 mt-0.5">{shop.address}</div>
+                        )}
+                        {shop.gstPortalUsername && (
+                          <div className="text-[11px] font-mono text-teal-800 mt-0.5">
+                            Portal ID: {shop.gstPortalUsername}
+                          </div>
                         )}
                       </td>
                       <td className="px-4 py-3 font-mono font-medium text-slate-900 whitespace-nowrap">
