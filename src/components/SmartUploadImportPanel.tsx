@@ -8,13 +8,20 @@ import {
   Upload,
 } from 'lucide-react';
 import { ChangeEvent, DragEvent, useMemo, useRef, useState } from 'react';
-import { formatINR, getStateByCode } from '../data/indianStates';
 import {
+  formatINR,
+  getStateByCode,
+  INDIAN_STATES,
+  validateGstin,
+} from '../data/indianStates';
+import {
+  EntryCategory,
   GstChallanCredit,
   GstInvoice,
   GstRate,
   ShopClient,
   SmartImportDocType,
+  SmartImportMode,
   SmartImportRow,
 } from '../types/gst';
 import { round2 } from '../utils/gstCalculations';
@@ -28,7 +35,7 @@ interface SmartUploadImportPanelProps {
   shop: ShopClient;
   selectedMonth: string;
   onSaveImported: (
-    purchaseInvoices: Omit<GstInvoice, 'id' | 'createdAt'>[],
+    invoices: Omit<GstInvoice, 'id' | 'createdAt'>[],
     challans: Omit<GstChallanCredit, 'id' | 'createdAt'>[]
   ) => void;
 }
@@ -41,12 +48,42 @@ function getFileExtension(name: string): string {
   return idx >= 0 ? name.slice(idx).toLowerCase() : '';
 }
 
+function getTypeBadgeMeta(docType: SmartImportDocType): {
+  label: string;
+  classes: string;
+} {
+  switch (docType) {
+    case 'SALES_B2B':
+      return {
+        label: 'B2B',
+        classes: 'bg-blue-50 text-blue-700 border-blue-200',
+      };
+    case 'SALES_B2C':
+      return {
+        label: 'B2C',
+        classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      };
+    case 'CHALLAN_CREDIT':
+      return {
+        label: 'PMT-06',
+        classes: 'bg-teal-50 text-teal-800 border-teal-200',
+      };
+    case 'PURCHASE_INVOICE':
+    default:
+      return {
+        label: 'Purchase',
+        classes: 'bg-amber-50 text-amber-800 border-amber-200',
+      };
+  }
+}
+
 export function SmartUploadImportPanel({
   shop,
   selectedMonth,
   onSaveImported,
 }: SmartUploadImportPanelProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [importMode, setImportMode] = useState<SmartImportMode>('PURCHASE');
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingLabel, setProcessingLabel] = useState('');
@@ -79,7 +116,8 @@ export function SmartUploadImportPanel({
           const parsed = await parseSpreadsheetImportFile(
             file,
             shop,
-            defaultDate
+            defaultDate,
+            importMode
           );
           newRows.push(...parsed);
         } else if (
@@ -87,8 +125,13 @@ export function SmartUploadImportPanel({
           file.type === 'application/pdf' ||
           file.type.startsWith('image/')
         ) {
-          const aiRow = await extractDocumentWithGemini(file, shop, defaultDate);
-          newRows.push(aiRow);
+          const aiRows = await extractDocumentWithGemini(
+            file,
+            shop,
+            defaultDate,
+            importMode
+          );
+          newRows.push(...aiRows);
         } else {
           errors.push(
             `Unsupported file "${file.name}". Allowed: .xlsx, .xls, .csv, .pdf, .jpg, .png.`
@@ -143,21 +186,62 @@ export function SmartUploadImportPanel({
     setReviewRows((prev) =>
       prev.map((row) => {
         if (row.id !== id) return row;
-        const next = { ...row, ...patch };
+        const next: SmartImportRow = { ...row, ...patch };
+        let stateChanged = false;
+
+        if (patch.documentType === 'SALES_B2C') {
+          next.partyGstin = '';
+        }
+
         if (patch.partyGstin !== undefined) {
           const clean = patch.partyGstin
             .toUpperCase()
             .replace(/[^A-Z0-9]/g, '')
             .slice(0, 15);
           next.partyGstin = clean;
+
           if (clean.length >= 2) {
             const matched = getStateByCode(clean.slice(0, 2));
-            if (matched) {
+            if (matched && matched.code !== next.stateCode) {
               next.stateCode = matched.code;
               next.stateName = matched.name;
+              stateChanged = true;
+            }
+          }
+
+          if (next.documentType === 'SALES_B2B' || next.documentType === 'SALES_B2C') {
+            if (!clean) {
+              next.documentType = 'SALES_B2C';
+            } else if (validateGstin(clean).valid && clean !== shop.gstin.toUpperCase()) {
+              next.documentType = 'SALES_B2B';
+              next.flagReason = undefined;
             }
           }
         }
+
+        if (patch.stateCode !== undefined) {
+          const matchedState = getStateByCode(patch.stateCode);
+          if (matchedState) {
+            next.stateCode = matchedState.code;
+            next.stateName = matchedState.name;
+            stateChanged = true;
+          }
+        }
+
+        // Re-split tax into CGST+SGST (intra-state) or IGST (inter-state) when Place of Supply changes
+        if (stateChanged && next.documentType !== 'CHALLAN_CREDIT') {
+          const totalTax = round2(next.igst + next.cgst + next.sgst);
+          if (next.stateCode === shop.stateCode) {
+            next.igst = 0;
+            next.cgst = round2(totalTax / 2);
+            next.sgst = round2(totalTax - next.cgst);
+          } else {
+            next.igst = totalTax;
+            next.cgst = 0;
+            next.sgst = 0;
+          }
+        }
+
         const taxSum = round2(next.igst + next.cgst + next.sgst);
         if (next.documentType === 'CHALLAN_CREDIT') {
           next.taxableValue = 0;
@@ -178,6 +262,9 @@ export function SmartUploadImportPanel({
 
   const summary = useMemo(() => {
     let selectedCount = 0;
+    let salesB2bCount = 0;
+    let salesB2cCount = 0;
+    let salesTotal = 0;
     let purchaseCount = 0;
     let purchaseItc = 0;
     let challanCount = 0;
@@ -190,6 +277,12 @@ export function SmartUploadImportPanel({
       if (row.documentType === 'CHALLAN_CREDIT') {
         challanCount += 1;
         challanTotal = round2(challanTotal + taxSum);
+      } else if (row.documentType === 'SALES_B2B') {
+        salesB2bCount += 1;
+        salesTotal = round2(salesTotal + row.totalAmount);
+      } else if (row.documentType === 'SALES_B2C') {
+        salesB2cCount += 1;
+        salesTotal = round2(salesTotal + row.totalAmount);
       } else {
         purchaseCount += 1;
         purchaseItc = round2(purchaseItc + taxSum);
@@ -198,6 +291,10 @@ export function SmartUploadImportPanel({
 
     return {
       selectedCount,
+      salesB2bCount,
+      salesB2cCount,
+      salesCount: salesB2bCount + salesB2cCount,
+      salesTotal,
       purchaseCount,
       purchaseItc,
       challanCount,
@@ -217,8 +314,8 @@ export function SmartUploadImportPanel({
     const selectedRows = reviewRows.filter((r) => r.selected);
     if (selectedRows.length === 0) return;
 
-    const purchaseInvoices: Omit<GstInvoice, 'id' | 'createdAt'>[] = [];
-    const challans: Omit<GstChallanCredit, 'id' | 'createdAt'>[] = [];
+    const invoicesToSave: Omit<GstInvoice, 'id' | 'createdAt'>[] = [];
+    const challansToSave: Omit<GstChallanCredit, 'id' | 'createdAt'>[] = [];
 
     for (const row of selectedRows) {
       const igst = round2(row.igst);
@@ -227,7 +324,7 @@ export function SmartUploadImportPanel({
       const totalTax = round2(igst + cgst + sgst);
 
       if (row.documentType === 'CHALLAN_CREDIT') {
-        challans.push({
+        challansToSave.push({
           shopId: shop.id,
           challanNo: row.referenceNumber || 'PMT-06',
           date: row.date,
@@ -247,17 +344,39 @@ export function SmartUploadImportPanel({
             : row.stateCode !== shop.stateCode;
         const gstRate: GstRate = row.gstRate;
 
-        purchaseInvoices.push({
+        const category: EntryCategory =
+          row.documentType === 'SALES_B2B'
+            ? 'SALES_B2B'
+            : row.documentType === 'SALES_B2C'
+              ? 'SALES_B2C'
+              : 'PURCHASE_B2B';
+
+        const defaultDesc =
+          category === 'SALES_B2B'
+            ? 'Imported Sales B2B Invoice'
+            : category === 'SALES_B2C'
+              ? 'Imported Sales B2C Supply'
+              : 'Imported Purchase ITC';
+
+        invoicesToSave.push({
           shopId: shop.id,
-          category: 'PURCHASE_B2B',
-          invoiceNo: row.referenceNumber || 'PUR-IMP',
+          category,
+          invoiceNo:
+            row.referenceNumber ||
+            (category === 'PURCHASE_B2B' ? 'PUR-IMP' : 'SAL-IMP'),
           date: row.date,
-          partyName: row.partyName || 'Registered Supplier',
-          partyGstin: row.partyGstin,
+          partyName:
+            row.partyName ||
+            (category === 'SALES_B2C'
+              ? 'Walk-in Retail Customer'
+              : category === 'SALES_B2B'
+                ? 'Registered Customer'
+                : 'Registered Supplier'),
+          partyGstin: category === 'SALES_B2C' ? '' : row.partyGstin,
           partyStateCode: row.stateCode,
           partyStateName: row.stateName,
           hsnCode: row.hsnCode || '9997',
-          description: row.description || 'Imported Purchase ITC',
+          description: row.description || defaultDesc,
           taxableValue,
           gstRate,
           isInterState,
@@ -271,7 +390,7 @@ export function SmartUploadImportPanel({
               id: `slab-${row.id}`,
               gstRate,
               hsnCode: row.hsnCode || '9997',
-              description: row.description || 'Imported Purchase ITC',
+              description: row.description || defaultDesc,
               taxableValue,
               cgst,
               sgst,
@@ -284,36 +403,102 @@ export function SmartUploadImportPanel({
       }
     }
 
-    onSaveImported(purchaseInvoices, challans);
+    onSaveImported(invoicesToSave, challansToSave);
     setReviewRows((prev) => prev.filter((r) => !r.selected));
 
     const parts: string[] = [];
-    if (purchaseInvoices.length > 0) {
+    if (summary.salesB2bCount > 0) {
       parts.push(
-        `${purchaseInvoices.length} Purchase ITC ${purchaseInvoices.length === 1 ? 'bill' : 'bills'} (${formatINR(summary.purchaseItc)} ITC)`
+        `${summary.salesB2bCount} Sales B2B ${summary.salesB2bCount === 1 ? 'invoice' : 'invoices'}`
       );
     }
-    if (challans.length > 0) {
+    if (summary.salesB2cCount > 0) {
       parts.push(
-        `${challans.length} PMT-06 Challan ${challans.length === 1 ? 'credit' : 'credits'} (${formatINR(summary.challanTotal)} Cash)`
+        `${summary.salesB2cCount} Sales B2C ${summary.salesB2cCount === 1 ? 'bill' : 'bills'}`
       );
     }
-    setSaveNotice(`Saved ${parts.join(' and ')} to ${shop.shopName} ledger.`);
+    if (summary.purchaseCount > 0) {
+      parts.push(
+        `${summary.purchaseCount} Purchase ITC ${summary.purchaseCount === 1 ? 'bill' : 'bills'} (${formatINR(summary.purchaseItc)} ITC)`
+      );
+    }
+    if (summary.challanCount > 0) {
+      parts.push(
+        `${summary.challanCount} PMT-06 Challan ${summary.challanCount === 1 ? 'credit' : 'credits'} (${formatINR(summary.challanTotal)} Cash)`
+      );
+    }
+    setSaveNotice(`Saved ${parts.join(', ')} to ${shop.shopName} ledger.`);
   };
+
+  const saveButtonLabel = useMemo(() => {
+    if (
+      summary.salesCount > 0 &&
+      summary.purchaseCount === 0 &&
+      summary.challanCount === 0
+    ) {
+      return `Save All Sales to Ledger (${summary.selectedCount})`;
+    }
+    if (summary.salesCount > 0) {
+      return `Save All Sales & Purchases (${summary.selectedCount})`;
+    }
+    return `Save All to Ledger (${summary.selectedCount})`;
+  }, [summary]);
 
   return (
     <section className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
             Smart File Upload (Excel / CSV / PDF / Image)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Drop GSTR-2B Excel/CSV exports, GST Challan PDFs (PMT-06), or Purchase Invoice photos to auto-import ITC and Cash Ledger credits
+            {importMode === 'SALES'
+              ? `Auto-tags Sales B2B (with valid 15-char GSTIN) vs Sales B2C (empty/N/A/Unregistered) and splits CGST+SGST (${shop.stateCode}-${shop.stateName}) vs IGST.`
+              : importMode === 'PURCHASE'
+                ? 'Drop GSTR-2B Excel/CSV exports, GST Challan PDFs (PMT-06), or Purchase Invoice photos to auto-import ITC and Cash Ledger credits.'
+                : 'Automatically detects Sales (B2B & B2C), Purchase ITC bills, and PMT-06 Cash Ledger challans from your uploaded files.'}
           </p>
         </div>
-        <div className="text-xs text-slate-500 whitespace-nowrap">
-          .xlsx · .xls · .csv · .pdf · .jpg · .png
+
+        {/* Transaction Type Toggle */}
+        <div
+          role="group"
+          aria-label="Transaction import mode"
+          className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg self-start"
+        >
+          <button
+            type="button"
+            onClick={() => setImportMode('PURCHASE')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              importMode === 'PURCHASE'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Upload Purchase Bills (ITC)
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportMode('SALES')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              importMode === 'SALES'
+                ? 'bg-teal-700 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Upload Sales Bills (Outward B2B &amp; B2C)
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportMode('AUTO')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              importMode === 'AUTO'
+                ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Auto-Detect
+          </button>
         </div>
       </div>
 
@@ -334,7 +519,9 @@ export function SmartUploadImportPanel({
         className={`border border-dashed rounded-lg px-5 py-6 text-center transition-colors cursor-pointer ${
           isDragging
             ? 'border-teal-700 bg-teal-50/50'
-            : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 hover:bg-slate-50'
+            : importMode === 'SALES'
+              ? 'border-teal-300 bg-teal-50/25 hover:border-teal-500 hover:bg-teal-50/40'
+              : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 hover:bg-slate-50'
         }`}
       >
         <input
@@ -353,7 +540,7 @@ export function SmartUploadImportPanel({
               {processingLabel || 'Extracting document details...'}
             </div>
             <div className="text-xs text-slate-500">
-              Reading tax amounts, GSTIN, state code, and document type
+              Detecting B2B / B2C classification, Place of Supply, and CGST / SGST / IGST split
             </div>
           </div>
         ) : (
@@ -363,18 +550,28 @@ export function SmartUploadImportPanel({
             </div>
             <div className="text-left">
               <div className="text-sm font-semibold text-slate-900">
-                Drag and drop GST files here, or click to browse
+                {importMode === 'SALES'
+                  ? 'Drop Sales Register Excel/CSV, GSTR-1 Sheets, or Sales Invoice PDFs/Photos'
+                  : importMode === 'PURCHASE'
+                    ? 'Drop GSTR-2B Excel/CSV, Purchase Bills, or PMT-06 Challan PDFs'
+                    : 'Drag and drop Sales or Purchase GST files here, or click to browse'}
               </div>
               <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="inline-flex items-center gap-1">
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                  Excel / CSV (GSTR-2B &amp; Purchase Sheets)
+                  {importMode === 'SALES'
+                    ? 'Excel / CSV (Sales Registers & GSTR-1 Sheets)'
+                    : 'Excel / CSV (GSTR-2B, GSTR-1 & Tally/POS Sheets)'}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1">
                   <FileText className="w-3.5 h-3.5 text-teal-700" />
-                  PDF / Photo (PMT-06 Challan &amp; Purchase Bills via Gemini AI)
+                  {importMode === 'SALES'
+                    ? 'PDF / Photo (B2B & B2C Sales Bills via Gemini AI)'
+                    : 'PDF / Photo (Invoices & PMT-06 via Gemini AI)'}
                 </span>
+                <span aria-hidden="true">·</span>
+                <span className="text-slate-400">.xlsx · .xls · .csv · .pdf · .jpg · .png</span>
               </div>
             </div>
           </div>
@@ -395,19 +592,34 @@ export function SmartUploadImportPanel({
         </div>
       )}
 
-      {/* One-Click Review & Confirm Table */}
+      {/* One-Click Preview & Verification Table */}
       {reviewRows.length > 0 && (
         <div className="border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-xs font-semibold text-slate-900">
-                Extracted Rows Preview ({summary.selectedCount} of {reviewRows.length}{' '}
-                selected)
+                Preview &amp; Verification Table ({summary.selectedCount} of{' '}
+                {reviewRows.length} selected)
               </h3>
-              <div className="text-xs text-slate-600 mt-0.5 font-mono tabular-nums">
-                Purchase ITC: {formatINR(summary.purchaseItc)} ({summary.purchaseCount}{' '}
-                bills) · Challan Cash Credit: {formatINR(summary.challanTotal)} (
-                {summary.challanCount} challans)
+              <div className="text-xs text-slate-600 mt-0.5 font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                {summary.salesCount > 0 && (
+                  <span>
+                    Sales: {summary.salesB2bCount} B2B · {summary.salesB2cCount} B2C (
+                    {formatINR(summary.salesTotal)})
+                  </span>
+                )}
+                {summary.purchaseCount > 0 && (
+                  <span>
+                    Purchase ITC: {formatINR(summary.purchaseItc)} ({summary.purchaseCount}{' '}
+                    bills)
+                  </span>
+                )}
+                {summary.challanCount > 0 && (
+                  <span>
+                    Challan Cash: {formatINR(summary.challanTotal)} ({summary.challanCount}{' '}
+                    challans)
+                  </span>
+                )}
               </div>
             </div>
 
@@ -425,7 +637,7 @@ export function SmartUploadImportPanel({
                 onClick={handleSaveAll}
                 className="px-4 py-1.5 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Save All to Ledger ({summary.selectedCount})
+                {saveButtonLabel}
               </button>
             </div>
           </div>
@@ -443,23 +655,20 @@ export function SmartUploadImportPanel({
                       className="rounded border-slate-300 text-teal-700 focus:ring-teal-700 cursor-pointer"
                     />
                   </th>
-                  <th className="px-2.5 py-2.5 text-left font-semibold w-36">
-                    Entry Type
+                  <th className="px-2.5 py-2.5 text-left font-semibold w-40">
+                    Classification
+                  </th>
+                  <th className="px-2.5 py-2.5 text-left font-semibold w-32">
+                    Invoice No
                   </th>
                   <th className="px-2.5 py-2.5 text-left font-semibold w-32">
                     Date
                   </th>
-                  <th className="px-2.5 py-2.5 text-left font-semibold w-32">
-                    Ref / Inv No
-                  </th>
-                  <th className="px-2.5 py-2.5 text-left font-semibold min-w-[210px]">
-                    Party / GSTIN / State
+                  <th className="px-2.5 py-2.5 text-left font-semibold min-w-[230px]">
+                    Customer / Party, GSTIN &amp; Place of Supply
                   </th>
                   <th className="px-2.5 py-2.5 text-right font-semibold w-28">
                     Taxable (₹)
-                  </th>
-                  <th className="px-2.5 py-2.5 text-right font-semibold w-24">
-                    IGST (₹)
                   </th>
                   <th className="px-2.5 py-2.5 text-right font-semibold w-24">
                     CGST (₹)
@@ -467,174 +676,224 @@ export function SmartUploadImportPanel({
                   <th className="px-2.5 py-2.5 text-right font-semibold w-24">
                     SGST (₹)
                   </th>
+                  <th className="px-2.5 py-2.5 text-right font-semibold w-24">
+                    IGST (₹)
+                  </th>
                   <th className="px-2.5 py-2.5 text-right font-semibold w-28">
-                    Total (₹)
+                    Total Value
                   </th>
                   <th className="px-2 py-2.5 w-9" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white">
-                {reviewRows.map((row) => (
-                  <tr
-                    key={row.id}
-                    className={row.selected ? 'hover:bg-slate-50/70' : 'bg-slate-50/60 opacity-70'}
-                  >
-                    <td className="px-3 py-2 text-center align-top pt-2.5">
-                      <input
-                        type="checkbox"
-                        checked={row.selected}
-                        onChange={(e) =>
-                          updateRow(row.id, { selected: e.target.checked })
-                        }
-                        aria-label={`Include ${row.referenceNumber}`}
-                        className="rounded border-slate-300 text-teal-700 focus:ring-teal-700 cursor-pointer"
-                      />
-                    </td>
-                    <td className="px-2 py-2 align-top">
-                      <select
-                        value={row.documentType}
-                        onChange={(e) =>
-                          updateRow(row.id, {
-                            documentType: e.target.value as SmartImportDocType,
-                          })
-                        }
-                        className="w-full px-2 py-1 text-xs font-medium bg-white border border-slate-300 rounded cursor-pointer"
-                      >
-                        <option value="PURCHASE_INVOICE">Purchase ITC</option>
-                        <option value="CHALLAN_CREDIT">Challan Credit</option>
-                      </select>
-                      <div className="text-[11px] text-slate-400 mt-1 truncate max-w-[130px]">
-                        {row.sourceFile}
-                      </div>
-                    </td>
-                    <td className="px-2 py-2 align-top">
-                      <input
-                        type="date"
-                        value={row.date}
-                        onChange={(e) =>
-                          updateRow(row.id, { date: e.target.value })
-                        }
-                        className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded"
-                      />
-                    </td>
-                    <td className="px-2 py-2 align-top">
-                      <input
-                        type="text"
-                        value={row.referenceNumber}
-                        onChange={(e) =>
-                          updateRow(row.id, { referenceNumber: e.target.value })
-                        }
-                        className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded"
-                      />
-                    </td>
-                    <td className="px-2 py-2 align-top space-y-1">
-                      <input
-                        type="text"
-                        value={row.partyName}
-                        onChange={(e) =>
-                          updateRow(row.id, { partyName: e.target.value })
-                        }
-                        className="w-full px-2 py-1 text-xs font-medium bg-white border border-slate-300 rounded"
-                      />
-                      <div className="flex items-center gap-1.5">
-                        {row.documentType === 'PURCHASE_INVOICE' && (
-                          <input
-                            type="text"
-                            value={row.partyGstin}
+                {reviewRows.map((row) => {
+                  const badge = getTypeBadgeMeta(row.documentType);
+                  const isInter = row.stateCode !== shop.stateCode;
+                  return (
+                    <tr
+                      key={row.id}
+                      className={
+                        row.selected ? 'hover:bg-slate-50/70' : 'bg-slate-50/60 opacity-70'
+                      }
+                    >
+                      <td className="px-3 py-2 text-center align-top pt-2.5">
+                        <input
+                          type="checkbox"
+                          checked={row.selected}
+                          onChange={(e) =>
+                            updateRow(row.id, { selected: e.target.checked })
+                          }
+                          aria-label={`Include ${row.referenceNumber}`}
+                          className="rounded border-slate-300 text-teal-700 focus:ring-teal-700 cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-2 py-2 align-top space-y-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 text-[11px] font-bold border rounded ${badge.classes}`}
+                          >
+                            {badge.label}
+                          </span>
+                          <select
+                            aria-label={`Classification for ${row.referenceNumber}`}
+                            value={row.documentType}
                             onChange={(e) =>
-                              updateRow(row.id, { partyGstin: e.target.value })
+                              updateRow(row.id, {
+                                documentType: e.target.value as SmartImportDocType,
+                              })
                             }
-                            placeholder="15-char GSTIN"
-                            className="w-36 px-2 py-0.5 text-[11px] font-mono uppercase bg-white border border-slate-200 rounded"
+                            className="w-full px-1.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded cursor-pointer"
+                          >
+                            <option value="SALES_B2B">Sales (B2B)</option>
+                            <option value="SALES_B2C">Sales (B2C)</option>
+                            <option value="PURCHASE_INVOICE">Purchase ITC</option>
+                            <option value="CHALLAN_CREDIT">Challan Credit</option>
+                          </select>
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate max-w-[150px]">
+                          {row.sourceFile}
+                        </div>
+                      </td>
+                      <td className="px-2 py-2 align-top">
+                        <input
+                          type="text"
+                          value={row.referenceNumber}
+                          onChange={(e) =>
+                            updateRow(row.id, { referenceNumber: e.target.value })
+                          }
+                          className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded"
+                        />
+                      </td>
+                      <td className="px-2 py-2 align-top">
+                        <input
+                          type="date"
+                          value={row.date}
+                          onChange={(e) =>
+                            updateRow(row.id, { date: e.target.value })
+                          }
+                          className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded"
+                        />
+                      </td>
+                      <td className="px-2 py-2 align-top space-y-1">
+                        <input
+                          type="text"
+                          value={row.partyName}
+                          onChange={(e) =>
+                            updateRow(row.id, { partyName: e.target.value })
+                          }
+                          placeholder="Customer / Party Name"
+                          className="w-full px-2 py-1 text-xs font-medium bg-white border border-slate-300 rounded"
+                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {row.documentType !== 'CHALLAN_CREDIT' && (
+                            <input
+                              type="text"
+                              value={row.partyGstin}
+                              onChange={(e) =>
+                                updateRow(row.id, { partyGstin: e.target.value })
+                              }
+                              placeholder={
+                                row.documentType === 'SALES_B2C'
+                                  ? 'Unregistered (B2C)'
+                                  : '15-char GSTIN'
+                              }
+                              className="w-36 px-2 py-0.5 text-[11px] font-mono uppercase bg-white border border-slate-200 rounded"
+                            />
+                          )}
+                          {row.documentType !== 'CHALLAN_CREDIT' && (
+                            <select
+                              aria-label={`Place of supply for ${row.referenceNumber}`}
+                              value={row.stateCode}
+                              onChange={(e) =>
+                                updateRow(row.id, { stateCode: e.target.value })
+                              }
+                              className="px-1.5 py-0.5 text-[11px] bg-white border border-slate-200 rounded text-slate-700 cursor-pointer"
+                            >
+                              {INDIAN_STATES.map((st) => (
+                                <option key={st.code} value={st.code}>
+                                  {st.code}-{st.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                              isInter
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {row.documentType === 'CHALLAN_CREDIT'
+                              ? 'Cash'
+                              : isInter
+                                ? 'Inter (IGST)'
+                                : 'Intra (CGST+SGST)'}
+                          </span>
+                        </div>
+                        {row.flagReason && (
+                          <div className="text-[11px] font-medium text-amber-700">
+                            Note: {row.flagReason}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-2 py-2 align-top">
+                        {row.documentType === 'CHALLAN_CREDIT' ? (
+                          <div className="px-2 py-1 text-right font-mono text-slate-400">
+                            —
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={row.taxableValue}
+                            onChange={(e) =>
+                              updateRow(row.id, {
+                                taxableValue: round2(Number(e.target.value) || 0),
+                              })
+                            }
+                            className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
                           />
                         )}
-                        <span className="text-[11px] text-slate-500 whitespace-nowrap">
-                          {row.stateCode} · {row.stateName}
-                        </span>
-                      </div>
-                      {row.flagReason && (
-                        <div className="text-[11px] font-medium text-amber-700">
-                          Flagged: {row.flagReason}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-2 py-2 align-top">
-                      {row.documentType === 'CHALLAN_CREDIT' ? (
-                        <div className="px-2 py-1 text-right font-mono text-slate-400">
-                          —
-                        </div>
-                      ) : (
+                      </td>
+                      <td className="px-2 py-2 align-top">
                         <input
                           type="number"
                           min="0"
                           step="0.01"
-                          value={row.taxableValue}
+                          value={row.cgst}
                           onChange={(e) =>
                             updateRow(row.id, {
-                              taxableValue: round2(Number(e.target.value) || 0),
+                              cgst: round2(Number(e.target.value) || 0),
                             })
                           }
                           className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
                         />
-                      )}
-                    </td>
-                    <td className="px-2 py-2 align-top">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={row.igst}
-                        onChange={(e) =>
-                          updateRow(row.id, {
-                            igst: round2(Number(e.target.value) || 0),
-                          })
-                        }
-                        className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
-                      />
-                    </td>
-                    <td className="px-2 py-2 align-top">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={row.cgst}
-                        onChange={(e) =>
-                          updateRow(row.id, {
-                            cgst: round2(Number(e.target.value) || 0),
-                          })
-                        }
-                        className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
-                      />
-                    </td>
-                    <td className="px-2 py-2 align-top">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={row.sgst}
-                        onChange={(e) =>
-                          updateRow(row.id, {
-                            sgst: round2(Number(e.target.value) || 0),
-                          })
-                        }
-                        className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-slate-900 align-top pt-3 whitespace-nowrap">
-                      {formatINR(row.totalAmount)}
-                    </td>
-                    <td className="px-2 py-2 text-center align-top pt-2">
-                      <button
-                        type="button"
-                        onClick={() => removeRow(row.id)}
-                        title="Remove row"
-                        className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-2 py-2 align-top">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={row.sgst}
+                          onChange={(e) =>
+                            updateRow(row.id, {
+                              sgst: round2(Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
+                        />
+                      </td>
+                      <td className="px-2 py-2 align-top">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={row.igst}
+                          onChange={(e) =>
+                            updateRow(row.id, {
+                              igst: round2(Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
+                        />
+                      </td>
+                      <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-slate-900 align-top pt-3 whitespace-nowrap">
+                        {formatINR(row.totalAmount)}
+                      </td>
+                      <td className="px-2 py-2 text-center align-top pt-2">
+                        <button
+                          type="button"
+                          onClick={() => removeRow(row.id)}
+                          title="Remove row"
+                          className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

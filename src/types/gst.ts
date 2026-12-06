@@ -132,7 +132,13 @@ export interface GstChallanCredit {
   createdAt: string;
 }
 
-export type SmartImportDocType = 'PURCHASE_INVOICE' | 'CHALLAN_CREDIT';
+export type SmartImportMode = 'PURCHASE' | 'SALES' | 'AUTO';
+
+export type SmartImportDocType =
+  | 'PURCHASE_INVOICE'
+  | 'CHALLAN_CREDIT'
+  | 'SALES_B2B'
+  | 'SALES_B2C';
 
 export interface SmartImportRow {
   id: string;
