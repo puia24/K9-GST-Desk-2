@@ -413,15 +413,81 @@ interface GeminiExtractedPayload {
   ineligibleReason?: string;
 }
 
+function compressImageIfLarge(
+  file: File,
+  fallbackMime: string
+): Promise<{ base64: string; mimeType: string }> {
+  if (!fallbackMime.startsWith('image/') || file.size <= 900 * 1024) {
+    return readFileAsBase64(file).then((base64) => ({
+      base64,
+      mimeType: fallbackMime,
+    }));
+  }
+
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1800;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          void readFileAsBase64(file).then(
+            (base64) => resolve({ base64, mimeType: fallbackMime }),
+            reject
+          );
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        URL.revokeObjectURL(objectUrl);
+        const commaIdx = dataUrl.indexOf(',');
+        resolve({
+          base64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl,
+          mimeType: 'image/jpeg',
+        });
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        void readFileAsBase64(file).then(
+          (base64) => resolve({ base64, mimeType: fallbackMime }),
+          reject
+        );
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      void readFileAsBase64(file).then(
+        (base64) => resolve({ base64, mimeType: fallbackMime }),
+        reject
+      );
+    };
+    img.src = objectUrl;
+  });
+}
+
 export async function extractDocumentWithGemini(
   file: File,
   shop: ShopClient,
   defaultDate: string
 ): Promise<SmartImportRow> {
-  const fileBase64 = await readFileAsBase64(file);
-  const mimeType =
+  const initialMime =
     file.type ||
     (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
+
+  const { base64: fileBase64, mimeType } = await compressImageIfLarge(
+    file,
+    initialMime
+  );
 
   const response = await fetch('/api/extract-gst-document', {
     method: 'POST',
@@ -441,6 +507,16 @@ export async function extractDocumentWithGemini(
   };
 
   if (!response.ok || !payload.extracted) {
+    if (response.status === 413) {
+      throw new Error(
+        `"${file.name}" is too large (HTTP 413). Please upload a PDF under 3 MB or a smaller image.`
+      );
+    }
+    if (response.status === 404 && !payload.error) {
+      throw new Error(
+        `Document extractor endpoint not found (HTTP 404). Make sure /api/extract-gst-document is deployed and GEMINI_API_KEY is configured.`
+      );
+    }
     throw new Error(
       payload.error ||
         `Gemini API could not extract data from "${file.name}" (HTTP ${response.status}).`
