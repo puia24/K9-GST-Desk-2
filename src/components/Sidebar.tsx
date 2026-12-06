@@ -51,9 +51,7 @@ export function Sidebar({
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             TaxDesk GST
           </span>
-          <div className="lg:hidden">
-            <PWAInstallButton compact />
-          </div>
+          <PWAInstallButton compact />
         </div>
 
         {/* Active Client Shop Switcher */}
