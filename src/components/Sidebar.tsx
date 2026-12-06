@@ -9,6 +9,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { ShopClient } from '../types/gst';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type WorkspaceTab =
   | 'dashboard'
@@ -46,10 +47,13 @@ export function Sidebar({
     <aside className="no-print w-full lg:w-64 lg:shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between">
       <div>
         {/* Brand Wordmark */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             TaxDesk GST
           </span>
+          <div className="lg:hidden">
+            <PWAInstallButton compact />
+          </div>
         </div>
 
         {/* Active Client Shop Switcher */}
@@ -130,13 +134,16 @@ export function Sidebar({
         </nav>
       </div>
 
-      {/* Footer Info */}
-      <div className="hidden lg:block px-5 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
-        <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-          <FileText className="w-3.5 h-3.5 text-teal-700" />
-          <span>{shops.length} Registered {shops.length === 1 ? 'Client' : 'Clients'}</span>
+      {/* Footer Info & Desktop App Install */}
+      <div className="hidden lg:block px-5 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-3">
+        <PWAInstallButton />
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 text-slate-700 font-medium">
+            <FileText className="w-3.5 h-3.5 text-teal-700" />
+            <span>{shops.length} Registered {shops.length === 1 ? 'Client' : 'Clients'}</span>
+          </div>
+          <div>Auto-saved locally in browser</div>
         </div>
-        <div>Auto-saved locally in browser</div>
       </div>
     </aside>
   );

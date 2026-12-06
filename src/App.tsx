@@ -5,6 +5,7 @@ import { DashboardReturnsView } from './components/DashboardReturnsView';
 import { InvoiceGeneratorView } from './components/InvoiceGeneratorView';
 import { LedgerEntryView } from './components/LedgerEntryView';
 import { PrintableInvoiceModal } from './components/PrintableInvoiceModal';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { Sidebar, WorkspaceTab } from './components/Sidebar';
 import { useGstStore } from './hooks/useGstStore';
 import { GstInvoice } from './types/gst';
@@ -128,6 +129,8 @@ export default function App() {
           onClose={() => setPreviewInvoice(null)}
         />
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }
