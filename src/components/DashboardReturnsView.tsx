@@ -79,6 +79,52 @@ export function DashboardReturnsView({
     setCmpFyStart(derived.fiscalYearStart);
   }, [selectedMonth]);
 
+  const activeMonthFeeRecord = useMemo(
+    () =>
+      shop
+        ? feeRecords.find((r) => r.shopId === shop.id && r.month === selectedMonth)
+        : undefined,
+    [feeRecords, shop, selectedMonth]
+  );
+
+  const persistedTdsCgst = round2(Math.max(0, activeMonthFeeRecord?.tdsCgst ?? 0));
+  const persistedTdsSgst = round2(Math.max(0, activeMonthFeeRecord?.tdsSgst ?? 0));
+
+  const [tdsCgstInput, setTdsCgstInput] = useState<string>(
+    persistedTdsCgst > 0 ? String(persistedTdsCgst) : ''
+  );
+  const [tdsSgstInput, setTdsSgstInput] = useState<string>(
+    persistedTdsSgst > 0 ? String(persistedTdsSgst) : ''
+  );
+
+  useEffect(() => {
+    setTdsCgstInput(persistedTdsCgst > 0 ? String(persistedTdsCgst) : '');
+    setTdsSgstInput(persistedTdsSgst > 0 ? String(persistedTdsSgst) : '');
+  }, [shop?.id, selectedMonth, persistedTdsCgst, persistedTdsSgst]);
+
+  const parseTdsAmount = (raw: string): number => {
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    return Math.min(1000000000, round2(num));
+  };
+
+  const draftTdsCgst = parseTdsAmount(tdsCgstInput);
+  const draftTdsSgst = parseTdsAmount(tdsSgstInput);
+  const draftTdsTotal = round2(draftTdsCgst + draftTdsSgst);
+  const tdsHasUnsavedChanges =
+    draftTdsCgst !== persistedTdsCgst || draftTdsSgst !== persistedTdsSgst;
+
+  const commitTdsCredit = (nextCgst: number, nextSgst: number) => {
+    if (!shop) return;
+    const cleanCgst = round2(Math.max(0, nextCgst));
+    const cleanSgst = round2(Math.max(0, nextSgst));
+    if (cleanCgst === persistedTdsCgst && cleanSgst === persistedTdsSgst) return;
+    onUpsertFeeRecord(shop.id, selectedMonth, {
+      tdsCgst: cleanCgst,
+      tdsSgst: cleanSgst,
+    });
+  };
+
   const shopInvoices = useMemo(
     () => (shop ? invoices.filter((i) => i.shopId === shop.id) : []),
     [invoices, shop]
@@ -685,13 +731,54 @@ export function DashboardReturnsView({
     salesB2B.length > 0 ||
     salesB2C.length > 0 ||
     purchasesB2B.length > 0 ||
-    monthChallans.length > 0;
-  const netBalanceAfterChallans = {
-    igst: Math.max(0, round2(settlement.netCashPayable.igst - monthChallanTotals.igst)),
-    cgst: Math.max(0, round2(settlement.netCashPayable.cgst - monthChallanTotals.cgst)),
-    sgst: Math.max(0, round2(settlement.netCashPayable.sgst - monthChallanTotals.sgst)),
-    total: Math.max(0, round2(settlement.netCashPayable.total - monthChallanTotals.total)),
+    monthChallans.length > 0 ||
+    draftTdsTotal > 0;
+
+  const netCashAfterTds = {
+    igst: settlement.netCashPayable.igst,
+    cgst: Math.max(0, round2(settlement.netCashPayable.cgst - draftTdsCgst)),
+    sgst: Math.max(0, round2(settlement.netCashPayable.sgst - draftTdsSgst)),
+    total: 0,
   };
+  netCashAfterTds.total = round2(
+    netCashAfterTds.igst + netCashAfterTds.cgst + netCashAfterTds.sgst
+  );
+
+  const netBalanceAfterCashAndTds = {
+    igst: Math.max(0, round2(settlement.netCashPayable.igst - monthChallanTotals.igst)),
+    cgst: Math.max(
+      0,
+      round2(settlement.netCashPayable.cgst - monthChallanTotals.cgst - draftTdsCgst)
+    ),
+    sgst: Math.max(
+      0,
+      round2(settlement.netCashPayable.sgst - monthChallanTotals.sgst - draftTdsSgst)
+    ),
+    total: 0,
+  };
+  netBalanceAfterCashAndTds.total = round2(
+    netBalanceAfterCashAndTds.igst +
+      netBalanceAfterCashAndTds.cgst +
+      netBalanceAfterCashAndTds.sgst
+  );
+
+  const excessCashLedgerBalance = {
+    igst: Math.max(0, round2(monthChallanTotals.igst - settlement.netCashPayable.igst)),
+    cgst: Math.max(
+      0,
+      round2(monthChallanTotals.cgst + draftTdsCgst - settlement.netCashPayable.cgst)
+    ),
+    sgst: Math.max(
+      0,
+      round2(monthChallanTotals.sgst + draftTdsSgst - settlement.netCashPayable.sgst)
+    ),
+    total: 0,
+  };
+  excessCashLedgerBalance.total = round2(
+    excessCashLedgerBalance.igst +
+      excessCashLedgerBalance.cgst +
+      excessCashLedgerBalance.sgst
+  );
 
   return (
     <div className="space-y-6">
@@ -733,7 +820,12 @@ export function DashboardReturnsView({
 
           <button
             type="button"
-            onClick={() => exportMonthlyGstrCsv(shop, selectedMonth, summary)}
+            onClick={() =>
+              exportMonthlyGstrCsv(shop, selectedMonth, summary, {
+                cgst: draftTdsCgst,
+                sgst: draftTdsSgst,
+              })
+            }
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FileDown className="w-3.5 h-3.5" />
@@ -742,7 +834,12 @@ export function DashboardReturnsView({
 
           <button
             type="button"
-            onClick={() => exportMonthlyGstrExcel(shop, selectedMonth, summary)}
+            onClick={() =>
+              exportMonthlyGstrExcel(shop, selectedMonth, summary, {
+                cgst: draftTdsCgst,
+                sgst: draftTdsSgst,
+              })
+            }
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -751,7 +848,12 @@ export function DashboardReturnsView({
 
           <button
             type="button"
-            onClick={() => exportMonthlyGstrPdf(shop, selectedMonth, summary)}
+            onClick={() =>
+              exportMonthlyGstrPdf(shop, selectedMonth, summary, {
+                cgst: draftTdsCgst,
+                sgst: draftTdsSgst,
+              })
+            }
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -823,25 +925,33 @@ export function DashboardReturnsView({
           </div>
           <div
             className={`mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${
-              settlement.netCashPayable.total > 0 ? 'text-amber-700' : 'text-emerald-700'
+              netCashAfterTds.total > 0 ? 'text-amber-700' : 'text-emerald-700'
             }`}
           >
-            {formatINR(settlement.netCashPayable.total)}
+            {formatINR(netCashAfterTds.total)}
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
-            {settlement.netCashPayable.total > 0
+            {netCashAfterTds.total > 0
               ? 'Payable on GST portal via Electronic Cash Ledger'
-              : 'Nil Cash Payable · Fully settled by ITC'}
+              : draftTdsTotal > 0 && settlement.netCashPayable.total > 0
+                ? 'Nil Cash Payable · Settled by ITC & GST TDS (2%)'
+                : 'Nil Cash Payable · Fully settled by ITC'}
           </div>
           <div className="mt-0.5 text-xs text-slate-500 font-mono tabular-nums">
-            IGST {formatINR(settlement.netCashPayable.igst)} · CGST{' '}
-            {formatINR(settlement.netCashPayable.cgst)} · SGST{' '}
-            {formatINR(settlement.netCashPayable.sgst)}
+            IGST {formatINR(netCashAfterTds.igst)} · CGST{' '}
+            {formatINR(netCashAfterTds.cgst)} · SGST{' '}
+            {formatINR(netCashAfterTds.sgst)}
           </div>
+          {draftTdsTotal > 0 && (
+            <div className="mt-1 text-xs font-mono tabular-nums text-sky-800">
+              GST TDS (2%): -{formatINR(draftTdsTotal)} (Gross{' '}
+              {formatINR(settlement.netCashPayable.total)})
+            </div>
+          )}
           {monthChallanTotals.total > 0 && (
             <div className="mt-1 text-xs font-mono tabular-nums text-teal-800">
               Cash Ledger (PMT-06): {formatINR(monthChallanTotals.total)} · Bal:{' '}
-              {formatINR(netBalanceAfterChallans.total)}
+              {formatINR(netBalanceAfterCashAndTds.total)}
             </div>
           )}
         </div>
@@ -1105,6 +1215,22 @@ export function DashboardReturnsView({
                           {formatINR(settlement.excessItcCarriedForward.total)}
                         </td>
                       </tr>
+                      {draftTdsTotal > 0 && (
+                        <tr className="bg-sky-50/70 font-medium text-sky-950">
+                          <td colSpan={5} className="px-4 py-2.5">
+                            Less: GST TDS Credit Received (2%)
+                            <span className="ml-2 text-[11px] font-mono text-sky-800">
+                              (CGST {formatINR(draftTdsCgst)} + SGST {formatINR(draftTdsSgst)})
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-sky-900">
+                            -{formatINR(draftTdsTotal)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-sky-900">
+                            After TDS: {formatINR(netCashAfterTds.total)}
+                          </td>
+                        </tr>
+                      )}
                       {monthChallanTotals.total > 0 && (
                         <tr className="bg-teal-50/70 font-medium text-teal-900">
                           <td colSpan={5} className="px-4 py-2.5">
@@ -1115,12 +1241,151 @@ export function DashboardReturnsView({
                             -{formatINR(monthChallanTotals.total)}
                           </td>
                           <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                            Bal: {formatINR(netBalanceAfterChallans.total)}
+                            Bal: {formatINR(netBalanceAfterCashAndTds.total)}
+                          </td>
+                        </tr>
+                      )}
+                      {(draftTdsTotal > 0 || monthChallanTotals.total > 0) && (
+                        <tr className="bg-slate-900 text-white font-semibold">
+                          <td colSpan={5} className="px-4 py-3">
+                            Final Net Cash Payable (After Cash Ledger &amp; GST TDS)
+                            <span className="ml-2 text-[11px] font-mono font-normal text-slate-300">
+                              IGST {formatINR(netBalanceAfterCashAndTds.igst)} · CGST{' '}
+                              {formatINR(netBalanceAfterCashAndTds.cgst)} · SGST{' '}
+                              {formatINR(netBalanceAfterCashAndTds.sgst)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-amber-300">
+                            {formatINR(netBalanceAfterCashAndTds.total)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-300">
+                            {excessCashLedgerBalance.total > 0
+                              ? `Cash Bal: ${formatINR(excessCashLedgerBalance.total)}`
+                              : '—'}
                           </td>
                         </tr>
                       )}
                     </tbody>
                   </table>
+                </div>
+              </section>
+
+              {/* Electronic Cash Ledger — Optional GST TDS Credit Received (2%) */}
+              <section className="k9-surface p-5">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 pb-3.5 border-b border-slate-200">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Electronic Cash Ledger — GST TDS Credit Received (2%)
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Optional for Government Contractors. Any 2% TDS (CGST + SGST) deducted by
+                      government departments is automatically subtracted from Net Cash Payable.
+                    </p>
+                  </div>
+                  {draftTdsTotal > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTdsCgstInput('');
+                        setTdsSgstInput('');
+                        commitTdsCredit(0, 0);
+                      }}
+                      className="self-start px-2.5 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Clear TDS
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+                  <div>
+                    <label
+                      htmlFor="tds-cgst-input"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      CGST TDS (₹)
+                    </label>
+                    <input
+                      id="tds-cgst-input"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={tdsCgstInput}
+                      onChange={(e) => setTdsCgstInput(e.target.value)}
+                      onBlur={() => commitTdsCredit(draftTdsCgst, draftTdsSgst)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          commitTdsCredit(draftTdsCgst, draftTdsSgst);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="tds-sgst-input"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      SGST TDS (₹)
+                    </label>
+                    <input
+                      id="tds-sgst-input"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={tdsSgstInput}
+                      onChange={(e) => setTdsSgstInput(e.target.value)}
+                      onBlur={() => commitTdsCredit(draftTdsCgst, draftTdsSgst)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          commitTdsCredit(draftTdsCgst, draftTdsSgst);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-500"
+                    />
+                  </div>
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2">
+                    <div className="text-[11px] font-medium text-slate-500">
+                      Total GST TDS Credit (2%)
+                    </div>
+                    <div className="text-base font-bold font-mono tabular-nums text-sky-800 mt-0.5">
+                      {formatINR(draftTdsTotal)}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-slate-500 truncate">
+                        {monthChallanTotals.total > 0
+                          ? 'Net Cash Payable (After TDS & PMT-06)'
+                          : 'Net Cash Payable (After TDS)'}
+                      </div>
+                      <div
+                        className={`text-base font-bold font-mono tabular-nums mt-0.5 ${
+                          netBalanceAfterCashAndTds.total > 0
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                        }`}
+                      >
+                        {formatINR(netBalanceAfterCashAndTds.total)}
+                      </div>
+                    </div>
+                    {tdsHasUnsavedChanges && (
+                      <button
+                        type="button"
+                        onClick={() => commitTdsCredit(draftTdsCgst, draftTdsSgst)}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
 

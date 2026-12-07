@@ -143,6 +143,8 @@
         "feeAmount": { "type": "number" },
         "paymentStatus": { "type": "string", "enum": ["Paid", "Unpaid"] },
         "paidDate": { "type": "string", "maxLength": 20 },
+        "tdsCgst": { "type": "number" },
+        "tdsSgst": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "shopId", "month", "gstr1Status", "gstr3bStatus", "paymentStatus", "updatedAt"]

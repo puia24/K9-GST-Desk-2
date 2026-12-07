@@ -193,7 +193,7 @@ service cloud.firestore {
 
     function isValidFeeRecord(data, recordId) {
       return data.keys().hasAll(['id', 'shopId', 'month', 'gstr1Status', 'gstr3bStatus', 'paymentStatus', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'shopId', 'month', 'gstr1Status', 'gstr3bStatus', 'portalStage', 'arn', 'feeAmount', 'paymentStatus', 'paidDate', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopId', 'month', 'gstr1Status', 'gstr3bStatus', 'portalStage', 'arn', 'feeAmount', 'paymentStatus', 'paidDate', 'tdsCgst', 'tdsSgst', 'updatedAt'])
         && data.id == recordId
         && isValidId(data.id)
         && isValidId(data.shopId)
@@ -205,6 +205,8 @@ service cloud.firestore {
         && (!('feeAmount' in data) || ((data.feeAmount is int || data.feeAmount is float) && data.feeAmount >= 0))
         && data.paymentStatus in ['Paid', 'Unpaid']
         && (!('paidDate' in data) || (data.paidDate is string && data.paidDate.size() <= 20))
+        && (!('tdsCgst' in data) || ((data.tdsCgst is int || data.tdsCgst is float) && data.tdsCgst >= 0 && data.tdsCgst <= 1000000000))
+        && (!('tdsSgst' in data) || ((data.tdsSgst is int || data.tdsSgst is float) && data.tdsSgst >= 0 && data.tdsSgst <= 1000000000))
         && data.updatedAt is timestamp;
     }
 
@@ -374,7 +376,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'gstr1Status', 'gstr3bStatus', 'portalStage', 'arn',
-          'feeAmount', 'paymentStatus', 'paidDate', 'updatedAt'
+          'feeAmount', 'paymentStatus', 'paidDate', 'tdsCgst', 'tdsSgst', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(recordId);
     }

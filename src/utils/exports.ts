@@ -33,14 +33,30 @@ function csvCell(val: string | number): string {
   return str;
 }
 
+function computeNetCashAfterTds(
+  settlement: MonthlyReturnsSummary['gstr3b']['settlement'],
+  tdsCredit?: { cgst: number; sgst: number }
+) {
+  const tdsCgst = Math.max(0, Math.round((tdsCredit?.cgst ?? 0) * 100) / 100);
+  const tdsSgst = Math.max(0, Math.round((tdsCredit?.sgst ?? 0) * 100) / 100);
+  const tdsTotal = Math.round((tdsCgst + tdsSgst) * 100) / 100;
+  const igst = settlement.netCashPayable.igst;
+  const cgst = Math.max(0, Math.round((settlement.netCashPayable.cgst - tdsCgst) * 100) / 100);
+  const sgst = Math.max(0, Math.round((settlement.netCashPayable.sgst - tdsSgst) * 100) / 100);
+  const total = Math.round((igst + cgst + sgst) * 100) / 100;
+  return { tdsCgst, tdsSgst, tdsTotal, igst, cgst, sgst, total };
+}
+
 export function exportMonthlyGstrCsv(
   shop: ShopClient,
   month: string,
-  summary: MonthlyReturnsSummary
+  summary: MonthlyReturnsSummary,
+  tdsCredit?: { cgst: number; sgst: number }
 ) {
   const lines: string[] = [];
   const { gstr1, gstr3b } = summary;
   const { settlement } = gstr3b;
+  const tdsSummary = computeNetCashAfterTds(settlement, tdsCredit);
 
   lines.push(`GST RETURN SUMMARY (GSTR-1 & GSTR-3B)`);
   lines.push(`Shop Name,${csvCell(shop.shopName)},GSTIN,${csvCell(shop.gstin)}`);
@@ -88,6 +104,14 @@ export function exportMonthlyGstrCsv(
   lines.push(
     `TOTAL,${settlement.outputTotal.toFixed(2)},${settlement.totalPaidThroughItc.total.toFixed(2)},${settlement.netCashPayable.total.toFixed(2)},${settlement.excessItcCarriedForward.total.toFixed(2)}`
   );
+  if (tdsSummary.tdsTotal > 0) {
+    lines.push(
+      `Less: GST TDS Credit (2%) [CGST ${tdsSummary.tdsCgst.toFixed(2)} + SGST ${tdsSummary.tdsSgst.toFixed(2)}],0.00,0.00,-${tdsSummary.tdsTotal.toFixed(2)},0.00`
+    );
+    lines.push(
+      `NET CASH PAYABLE AFTER TDS (IGST ${tdsSummary.igst.toFixed(2)} / CGST ${tdsSummary.cgst.toFixed(2)} / SGST ${tdsSummary.sgst.toFixed(2)}),0.00,0.00,${tdsSummary.total.toFixed(2)},0.00`
+    );
+  }
   lines.push('');
 
   lines.push('GSTR-1: B2B OUTWARD INVOICES (TABLE 4A)');
@@ -172,11 +196,13 @@ export function exportMonthlyGstrCsv(
 export function exportMonthlyGstrExcel(
   shop: ShopClient,
   month: string,
-  summary: MonthlyReturnsSummary
+  summary: MonthlyReturnsSummary,
+  tdsCredit?: { cgst: number; sgst: number }
 ) {
   const wb = XLSX.utils.book_new();
   const { gstr1, gstr3b } = summary;
   const { settlement } = gstr3b;
+  const tdsSummary = computeNetCashAfterTds(settlement, tdsCredit);
 
   // Sheet 1: GSTR-3B Summary
   const gstr3bRows = [
@@ -234,6 +260,24 @@ export function exportMonthlyGstrExcel(
       settlement.netCashPayable.total,
       settlement.excessItcCarriedForward.total,
     ],
+    ...(tdsSummary.tdsTotal > 0
+      ? [
+          [
+            `Less: GST TDS Credit (2%) (CGST ${tdsSummary.tdsCgst.toFixed(2)} + SGST ${tdsSummary.tdsSgst.toFixed(2)})`,
+            0,
+            0,
+            -tdsSummary.tdsTotal,
+            0,
+          ],
+          [
+            `Net Cash Payable After TDS (IGST ${tdsSummary.igst.toFixed(2)} / CGST ${tdsSummary.cgst.toFixed(2)} / SGST ${tdsSummary.sgst.toFixed(2)})`,
+            0,
+            0,
+            tdsSummary.total,
+            0,
+          ],
+        ]
+      : []),
   ];
   const ws3b = XLSX.utils.aoa_to_sheet(gstr3bRows);
   XLSX.utils.book_append_sheet(wb, ws3b, 'GSTR-3B Summary');
@@ -392,11 +436,13 @@ export function exportMonthlyGstrExcel(
 export function exportMonthlyGstrPdf(
   shop: ShopClient,
   month: string,
-  summary: MonthlyReturnsSummary
+  summary: MonthlyReturnsSummary,
+  tdsCredit?: { cgst: number; sgst: number }
 ) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const { gstr1, gstr3b } = summary;
   const { settlement } = gstr3b;
+  const tdsSummary = computeNetCashAfterTds(settlement, tdsCredit);
 
   // Header
   doc.setFont('helvetica', 'bold');
@@ -500,6 +546,24 @@ export function exportMonthlyGstrPdf(
         formatNumberIN(settlement.netCashPayable.total),
         formatNumberIN(settlement.excessItcCarriedForward.total),
       ],
+      ...(tdsSummary.tdsTotal > 0
+        ? [
+            [
+              `Less: GST TDS (2%) [CGST ${formatNumberIN(tdsSummary.tdsCgst)} + SGST ${formatNumberIN(tdsSummary.tdsSgst)}]`,
+              '0.00',
+              '0.00',
+              `-${formatNumberIN(tdsSummary.tdsTotal)}`,
+              '0.00',
+            ],
+            [
+              `NET CASH PAYABLE AFTER TDS (CGST ${formatNumberIN(tdsSummary.cgst)}, SGST ${formatNumberIN(tdsSummary.sgst)})`,
+              '0.00',
+              '0.00',
+              formatNumberIN(tdsSummary.total),
+              '0.00',
+            ],
+          ]
+        : []),
     ],
   });
 

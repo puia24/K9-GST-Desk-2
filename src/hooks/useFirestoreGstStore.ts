@@ -579,6 +579,8 @@ export function useFirestoreGstStore(
             feeAmount: typeof data.feeAmount === 'number' ? data.feeAmount : undefined,
             paymentStatus: data.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid',
             paidDate: typeof data.paidDate === 'string' ? data.paidDate : undefined,
+            tdsCgst: typeof data.tdsCgst === 'number' ? data.tdsCgst : undefined,
+            tdsSgst: typeof data.tdsSgst === 'number' ? data.tdsSgst : undefined,
           };
         });
         setFeeRecords(list);
@@ -1230,6 +1232,20 @@ export function useFirestoreGstStore(
     }
     const cleanPaidDate = cleanStr(merged.paidDate, 20);
     if (cleanPaidDate) payload.paidDate = cleanPaidDate;
+    if (
+      typeof merged.tdsCgst === 'number' &&
+      Number.isFinite(merged.tdsCgst) &&
+      merged.tdsCgst > 0
+    ) {
+      payload.tdsCgst = Math.min(1000000000, Math.round(merged.tdsCgst * 100) / 100);
+    }
+    if (
+      typeof merged.tdsSgst === 'number' &&
+      Number.isFinite(merged.tdsSgst) &&
+      merged.tdsSgst > 0
+    ) {
+      payload.tdsSgst = Math.min(1000000000, Math.round(merged.tdsSgst * 100) / 100);
+    }
 
     try {
       await setDoc(doc(db, 'feeRecords', id), payload);
@@ -1377,6 +1393,12 @@ export function useFirestoreGstStore(
       if (rec.arn) payload.arn = cleanStr(rec.arn, 80);
       if (typeof rec.feeAmount === 'number') payload.feeAmount = rec.feeAmount;
       if (rec.paidDate) payload.paidDate = cleanStr(rec.paidDate, 20);
+      if (typeof rec.tdsCgst === 'number' && rec.tdsCgst > 0) {
+        payload.tdsCgst = Math.min(1000000000, Math.round(rec.tdsCgst * 100) / 100);
+      }
+      if (typeof rec.tdsSgst === 'number' && rec.tdsSgst > 0) {
+        payload.tdsSgst = Math.min(1000000000, Math.round(rec.tdsSgst * 100) / 100);
+      }
       ops.push({ ref: doc(db, 'feeRecords', id), data: payload });
     }
 

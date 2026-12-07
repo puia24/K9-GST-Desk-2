@@ -66,6 +66,8 @@ export interface ClientMonthlyFeeRecord {
   feeAmount?: number;
   paymentStatus: FeePaymentStatus;
   paidDate?: string;
+  tdsCgst?: number;
+  tdsSgst?: number;
 }
 
 export interface InvoiceLineItem {
