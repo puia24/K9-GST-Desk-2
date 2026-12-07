@@ -510,7 +510,7 @@ export function InvoiceGeneratorView({
             <select
               defaultValue=""
               onChange={(e) => e.target.value && loadExistingInvoice(e.target.value)}
-              className="px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-700 cursor-pointer"
+              className="w-full sm:w-auto max-w-full px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-700 cursor-pointer"
             >
               <option value="" disabled>
                 Load Existing Sales Invoice...
@@ -760,8 +760,8 @@ export function InvoiceGeneratorView({
         </div>
 
         {/* Editable Line Items */}
-        <div className="overflow-x-auto border border-slate-200 rounded-md">
-          <table className="w-full text-xs">
+        <div className="overflow-x-auto max-w-full border border-slate-200 rounded-md">
+          <table className="w-full min-w-[780px] text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">

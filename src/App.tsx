@@ -124,10 +124,10 @@ export default function App() {
     }
 
     return (
-      <div className="min-h-screen bg-[#f3f5f8] text-slate-900">
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f3f5f8] text-slate-900">
         <header className="no-print bg-[#0f172a] text-white border-b border-slate-800 px-4 sm:px-6 py-3">
-          <div className="max-w-[1400px] mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="w-full max-w-[1200px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <span
                 aria-hidden="true"
                 className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0"
@@ -146,11 +146,11 @@ export default function App() {
                   <path d="M17 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
                 </svg>
               </span>
-              <div>
-                <div className="font-display text-base font-bold tracking-tight">
+              <div className="min-w-0">
+                <div className="font-display text-base font-bold tracking-tight truncate">
                   K9 GST Desk · Client Invoice Generator
                 </div>
-                <div className="text-[11px] text-slate-300 font-mono">
+                <div className="text-[11px] text-slate-300 font-mono truncate">
                   {user.email}
                 </div>
               </div>
@@ -161,7 +161,7 @@ export default function App() {
                 <select
                   value={activeShop?.id ?? ''}
                   onChange={(e) => setActiveShopId(e.target.value)}
-                  className="bg-slate-800 border border-slate-700 rounded-md px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  className="max-w-full bg-slate-800 border border-slate-700 rounded-md px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
                 >
                   {shops.map((s) => (
                     <option key={s.id} value={s.id} className="bg-slate-900">
@@ -183,7 +183,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="max-w-[1400px] mx-auto p-4 sm:p-6 lg:px-9 lg:py-8">
+        <main className="w-full max-w-[1200px] mx-auto p-4 sm:p-6 lg:px-8 lg:py-8">
           <InvoiceGeneratorView
             key={activeShop?.id ?? 'client-no-shop'}
             shop={activeShop}
@@ -208,7 +208,7 @@ export default function App() {
     !cloudLoading && shops.length === 0 && hasLocalStorageLegacyData();
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#f3f5f8] text-slate-900">
+    <div className="min-h-screen w-full max-w-[1440px] mx-auto overflow-x-clip flex flex-col lg:flex-row bg-[#f3f5f8] text-slate-900 2xl:border-x 2xl:border-slate-200/80">
       <Sidebar
         shops={shops}
         activeShop={activeShop}
@@ -223,7 +223,7 @@ export default function App() {
         onSignOut={() => void signOutUser()}
       />
 
-      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:px-9 lg:py-8 max-w-[1400px] space-y-5">
+      <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:px-8 lg:py-8 space-y-5">
         {showLegacyMigrationBanner && (
           <div className="no-print k9-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-teal-200 bg-teal-50/50">
             <div className="text-xs text-slate-700">

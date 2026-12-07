@@ -35,7 +35,7 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
     : invoice.totalAmount;
 
   return (
-    <div className="print-only-container bg-white border border-slate-300 text-slate-900 p-6 sm:p-8 max-w-[820px] mx-auto">
+    <div className="print-only-container bg-white border border-slate-300 text-slate-900 p-4 sm:p-8 w-full max-w-[820px] mx-auto">
       {/* Mandatory Composition Legal Declaration */}
       {isCompositionSupply && (
         <div className="mb-4 px-3 py-2 bg-slate-100 border border-slate-300 text-center text-xs font-semibold text-slate-800">
