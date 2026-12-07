@@ -8,6 +8,7 @@ import { PrintableInvoiceModal } from './components/PrintableInvoiceModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { Sidebar, WorkspaceTab } from './components/Sidebar';
 import { useGstStore } from './hooks/useGstStore';
+import { useLocalDriveBackup } from './hooks/useLocalDriveBackup';
 import { GstInvoice } from './types/gst';
 
 export default function App() {
@@ -34,7 +35,18 @@ export default function App() {
     updateFirmSettings,
     upsertFeeRecord,
     resetDemoData,
+    restoreBackupPayload,
   } = useGstStore();
+
+  const backup = useLocalDriveBackup({
+    shops,
+    invoices,
+    challans,
+    firmSettings,
+    feeRecords,
+    activeShopId,
+    selectedMonth,
+  });
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('dashboard');
   const [previewInvoice, setPreviewInvoice] = useState<GstInvoice | null>(null);
@@ -48,6 +60,8 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onQuickAddShop={() => setActiveTab('clients')}
+        backup={backup}
+        onRestoreBackup={restoreBackupPayload}
       />
 
       <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-[1360px]">
@@ -105,6 +119,8 @@ export default function App() {
             onUpdateShop={updateShop}
             onDeleteShop={deleteShop}
             onResetDemo={resetDemoData}
+            backup={backup}
+            onRestoreBackup={restoreBackupPayload}
           />
         )}
 

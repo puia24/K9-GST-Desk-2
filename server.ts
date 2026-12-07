@@ -284,7 +284,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`TaxDesk GST server listening on http://0.0.0.0:${PORT}`);
+    console.log(`K9 GST Desk server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

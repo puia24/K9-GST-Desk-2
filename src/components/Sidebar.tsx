@@ -8,7 +8,8 @@ import {
   ReceiptText,
   Wallet,
 } from 'lucide-react';
-import { ShopClient } from '../types/gst';
+import { ShopClient, TaxDeskBackupPayload } from '../types/gst';
+import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type WorkspaceTab =
@@ -25,6 +26,8 @@ interface SidebarProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   onQuickAddShop: () => void;
+  backup: LocalBackupController;
+  onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
 }
 
 const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -42,6 +45,8 @@ export function Sidebar({
   activeTab,
   onSelectTab,
   onQuickAddShop,
+  backup,
+  onRestoreBackup,
 }: SidebarProps) {
   return (
     <aside className="no-print w-full lg:w-64 lg:shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between">
@@ -49,7 +54,7 @@ export function Sidebar({
         {/* Brand Wordmark */}
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            TaxDesk GST
+            K9 GST Desk
           </span>
           <PWAInstallButton compact />
         </div>
@@ -133,9 +138,14 @@ export function Sidebar({
       </div>
 
       {/* Footer Info & Desktop App Install */}
-      <div className="hidden lg:block px-5 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-3">
+      <div className="hidden lg:block px-4 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-3">
+        <LocalBackupCard
+          backup={backup}
+          onRestoreBackup={onRestoreBackup}
+          variant="compact"
+        />
         <PWAInstallButton />
-        <div className="space-y-1">
+        <div className="space-y-1 px-1">
           <div className="flex items-center gap-1.5 text-slate-700 font-medium">
             <FileText className="w-3.5 h-3.5 text-teal-700" />
             <span>{shops.length} Registered {shops.length === 1 ? 'Client' : 'Clients'}</span>

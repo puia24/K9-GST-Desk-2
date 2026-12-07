@@ -57,10 +57,10 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
                 <h3 className="text-base font-semibold text-slate-900">
                   {isIOS
                     ? 'Install on iPhone / iPad'
-                    : 'Install TaxDesk GST on Desktop'}
+                    : 'Install K9 GST Desk on Desktop'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Run TaxDesk GST in its own standalone desktop window
+                  Run K9 GST Desk in its own standalone desktop window
                 </p>
               </div>
               <button
@@ -82,7 +82,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
                   Scroll down and tap <strong>Add to Home Screen</strong>.
                 </li>
                 <li>
-                  Tap <strong>Add</strong> to install TaxDesk GST.
+                  Tap <strong>Add</strong> to install K9 GST Desk.
                 </li>
               </ol>
             ) : (
@@ -99,7 +99,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
                   </li>
                   <li>
                     Click the <strong>Install icon</strong> (monitor with down arrow) on the right side of the address bar, OR click{' '}
-                    <strong>⋮ Menu → Cast, save, and share → Install TaxDesk GST</strong> (Edge:{' '}
+                    <strong>⋮ Menu → Cast, save, and share → Install K9 GST Desk</strong> (Edge:{' '}
                     <strong>⋯ → Apps → Install this site as an app</strong>).
                   </li>
                 </ol>

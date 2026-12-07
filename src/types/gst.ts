@@ -260,3 +260,17 @@ export interface MonthlyReturnsSummary {
     settlement: Rule88aSettlement;
   };
 }
+
+export interface TaxDeskBackupPayload {
+  app: 'K9 GST Desk' | 'TaxDesk GST';
+  version: number;
+  exportedAt: string;
+  shops: ShopClient[];
+  invoices: GstInvoice[];
+  challans: GstChallanCredit[];
+  firmSettings: FirmSettings;
+  feeRecords: ClientMonthlyFeeRecord[];
+  activeShopId: string;
+  selectedMonth: string;
+}
+

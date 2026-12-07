@@ -15,8 +15,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         manifest: {
           id: '/',
-          name: 'TaxDesk GST',
-          short_name: 'TaxDesk GST',
+          name: 'K9 GST Desk',
+          short_name: 'K9 GST Desk',
           description:
             'Multi-client GST accounting, billing, GSTR-1 & GSTR-3B return preparation, and printable tax invoice workspace for Indian tax consultants.',
           theme_color: '#0f766e',

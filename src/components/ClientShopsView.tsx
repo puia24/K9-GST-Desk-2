@@ -7,7 +7,13 @@ import {
   INDIAN_STATES,
   validateGstin,
 } from '../data/indianStates';
-import { GstInvoice, GstRegistrationType, ShopClient } from '../types/gst';
+import {
+  GstInvoice,
+  GstRegistrationType,
+  ShopClient,
+  TaxDeskBackupPayload,
+} from '../types/gst';
+import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
 
 interface ClientShopsViewProps {
   shops: ShopClient[];
@@ -21,6 +27,8 @@ interface ClientShopsViewProps {
   ) => void;
   onDeleteShop: (id: string) => void;
   onResetDemo: () => void;
+  backup: LocalBackupController;
+  onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
 }
 
 export function ClientShopsView({
@@ -32,6 +40,8 @@ export function ClientShopsView({
   onUpdateShop,
   onDeleteShop,
   onResetDemo,
+  backup,
+  onRestoreBackup,
 }: ClientShopsViewProps) {
   const [editingShopId, setEditingShopId] = useState<string | null>(null);
   const [shopName, setShopName] = useState('');
@@ -532,6 +542,12 @@ export function ClientShopsView({
           </table>
         </div>
       </section>
+
+      <LocalBackupCard
+        backup={backup}
+        onRestoreBackup={onRestoreBackup}
+        variant="full"
+      />
     </div>
   );
 }

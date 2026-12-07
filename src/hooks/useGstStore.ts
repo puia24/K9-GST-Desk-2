@@ -11,6 +11,7 @@ import {
   GstChallanCredit,
   GstInvoice,
   ShopClient,
+  TaxDeskBackupPayload,
 } from '../types/gst';
 
 const STORAGE_KEYS = {
@@ -333,6 +334,31 @@ export function useGstStore() {
     setActiveShopId(newShops[0]?.id ?? '');
   };
 
+  const restoreBackupPayload = (backup: TaxDeskBackupPayload) => {
+    const normalizedShops: ShopClient[] = backup.shops.map((s) => ({
+      ...s,
+      monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
+      registrationType:
+        s.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+    }));
+    setShops(normalizedShops);
+    setInvoices(Array.isArray(backup.invoices) ? backup.invoices : []);
+    setChallans(Array.isArray(backup.challans) ? backup.challans : []);
+    if (backup.firmSettings && typeof backup.firmSettings === 'object') {
+      setFirmSettings({ ...DEFAULT_FIRM_SETTINGS, ...backup.firmSettings });
+    }
+    setFeeRecords(Array.isArray(backup.feeRecords) ? backup.feeRecords : []);
+    const nextActiveId =
+      backup.activeShopId &&
+      normalizedShops.some((s) => s.id === backup.activeShopId)
+        ? backup.activeShopId
+        : (normalizedShops[0]?.id ?? '');
+    setActiveShopId(nextActiveId);
+    if (backup.selectedMonth && /^\d{4}-\d{2}$/.test(backup.selectedMonth)) {
+      setSelectedMonth(backup.selectedMonth);
+    }
+  };
+
   return {
     shops,
     invoices,
@@ -359,5 +385,6 @@ export function useGstStore() {
     resetDemoData,
     clearAllInvoicesForShop,
     replaceAllData,
+    restoreBackupPayload,
   };
 }
