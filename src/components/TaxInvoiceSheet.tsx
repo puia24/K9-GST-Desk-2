@@ -1,5 +1,5 @@
 import { amountToIndianWords, formatINR, formatNumberIN } from '../data/indianStates';
-import { GstInvoice, ShopClient } from '../types/gst';
+import { GstInvoice, InvoiceLineItem, ShopClient } from '../types/gst';
 import { getInvoiceRateBuckets, getInvoiceTaxSlabs } from '../utils/gstCalculations';
 
 interface TaxInvoiceSheetProps {
@@ -9,7 +9,7 @@ interface TaxInvoiceSheetProps {
 
 export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
   const rateBuckets = getInvoiceRateBuckets(invoice);
-  const items =
+  const items: InvoiceLineItem[] =
     invoice.lineItems && invoice.lineItems.length > 0
       ? invoice.lineItems
       : getInvoiceTaxSlabs(invoice).map((slab, idx) => ({
@@ -148,10 +148,10 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
                 Qty
               </th>
               <th className="border border-slate-300 px-2.5 py-2 text-right w-24">
-                Rate (₹)
+                MRP (₹)
               </th>
               <th className="border border-slate-300 px-2.5 py-2 text-right w-28">
-                {isCompositionSupply ? 'Amount (₹)' : 'Taxable (₹)'}
+                Amount (₹)
               </th>
               {!isCompositionSupply && (
                 <th className="border border-slate-300 px-2.5 py-2 text-center w-16">
@@ -161,33 +161,45 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
             </tr>
           </thead>
           <tbody>
-            {items.map((item, idx) => (
-              <tr key={item.id}>
-                <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
-                  {idx + 1}
-                </td>
-                <td className="border border-slate-300 px-2.5 py-2 text-slate-900 font-medium">
-                  {item.description}
-                </td>
-                <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
-                  {item.hsnSac || '—'}
-                </td>
-                <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
-                  {item.quantity} {item.unit}
-                </td>
-                <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
-                  {formatNumberIN(item.ratePerUnit)}
-                </td>
-                <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
-                  {formatNumberIN(item.taxableValue)}
-                </td>
-                {!isCompositionSupply && (
+            {items.map((item, idx) => {
+              const displayMrp =
+                item.mrp !== undefined && item.mrp > 0
+                  ? item.mrp
+                  : isCompositionSupply || item.gstRate <= 0
+                    ? item.ratePerUnit
+                    : Math.round(item.ratePerUnit * (1 + item.gstRate / 100) * 100) / 100;
+              const lineAmount = isCompositionSupply
+                ? item.taxableValue
+                : Math.round(item.quantity * displayMrp * 100) / 100;
+
+              return (
+                <tr key={item.id}>
                   <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
-                    {item.gstRate}%
+                    {idx + 1}
                   </td>
-                )}
-              </tr>
-            ))}
+                  <td className="border border-slate-300 px-2.5 py-2 text-slate-900 font-medium">
+                    {item.description}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                    {item.hsnSac || '—'}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                    {item.quantity} {item.unit}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                    {formatNumberIN(displayMrp)}
+                  </td>
+                  <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                    {formatNumberIN(lineAmount)}
+                  </td>
+                  {!isCompositionSupply && (
+                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                      {item.gstRate}%
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

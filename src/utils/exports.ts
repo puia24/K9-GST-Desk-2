@@ -741,6 +741,16 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
           gstRate: slab.gstRate,
         }));
 
+  const getDisplayMrp = (item: (typeof items)[number]) => {
+    if ('mrp' in item && typeof item.mrp === 'number' && item.mrp > 0) {
+      return item.mrp;
+    }
+    if (isCompositionSupply || item.gstRate <= 0) {
+      return item.ratePerUnit;
+    }
+    return Math.round(item.ratePerUnit * (1 + item.gstRate / 100) * 100) / 100;
+  };
+
   if (isCompositionSupply) {
     autoTable(doc, {
       startY: dividerY + 26,
@@ -755,13 +765,13 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
         4: { halign: 'right', cellWidth: 28 },
         5: { halign: 'right', cellWidth: 30 },
       },
-      head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'Rate (Rs.)', 'Amount (Rs.)']],
+      head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'MRP (Rs.)', 'Amount (Rs.)']],
       body: items.map((item, idx) => [
         String(idx + 1),
         item.description,
         item.hsnSac || '-',
         `${item.quantity} ${item.unit}`,
-        formatNumberIN(item.ratePerUnit),
+        formatNumberIN(getDisplayMrp(item)),
         formatNumberIN(item.taxableValue),
       ]),
     });
@@ -780,16 +790,20 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
         5: { halign: 'right', cellWidth: 26 },
         6: { halign: 'center', cellWidth: 16 },
       },
-      head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'Rate (Rs.)', 'Taxable (Rs.)', 'GST %']],
-      body: items.map((item, idx) => [
-        String(idx + 1),
-        item.description,
-        item.hsnSac || '-',
-        `${item.quantity} ${item.unit}`,
-        formatNumberIN(item.ratePerUnit),
-        formatNumberIN(item.taxableValue),
-        `${item.gstRate}%`,
-      ]),
+      head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'MRP (Rs.)', 'Amount (Rs.)', 'GST %']],
+      body: items.map((item, idx) => {
+        const displayMrp = getDisplayMrp(item);
+        const lineAmount = Math.round(item.quantity * displayMrp * 100) / 100;
+        return [
+          String(idx + 1),
+          item.description,
+          item.hsnSac || '-',
+          `${item.quantity} ${item.unit}`,
+          formatNumberIN(displayMrp),
+          formatNumberIN(lineAmount),
+          `${item.gstRate}%`,
+        ];
+      }),
     });
   }
 

@@ -30,6 +30,26 @@ interface InvoiceGeneratorViewProps {
 
 const RATES: GstRate[] = [5, 12, 18, 28, 0];
 
+function calcBaseRateFromMrp(
+  mrp: number,
+  gstRate: number,
+  isComposition: boolean
+): number {
+  if (!Number.isFinite(mrp) || mrp <= 0) return 0;
+  if (isComposition || gstRate <= 0) return round2(mrp);
+  return round2(mrp / (1 + gstRate / 100));
+}
+
+function calcMrpFromBaseRate(
+  ratePerUnit: number,
+  gstRate: number,
+  isComposition: boolean
+): number {
+  if (!Number.isFinite(ratePerUnit) || ratePerUnit <= 0) return 0;
+  if (isComposition || gstRate <= 0) return round2(ratePerUnit);
+  return round2(ratePerUnit * (1 + gstRate / 100));
+}
+
 function createInitialItem(): InvoiceLineItem {
   return {
     id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -37,6 +57,7 @@ function createInitialItem(): InvoiceLineItem {
     hsnSac: '8536',
     quantity: 1,
     unit: 'Nos',
+    mrp: 1180,
     ratePerUnit: 1000,
     taxableValue: 1000,
     gstRate: 18,
@@ -50,6 +71,7 @@ function createEmptyItem(): InvoiceLineItem {
     hsnSac: '',
     quantity: 1,
     unit: 'Nos',
+    mrp: undefined,
     ratePerUnit: 0,
     taxableValue: 0,
     gstRate: 18,
@@ -81,6 +103,7 @@ export function InvoiceGeneratorView({
   const manualOverridesRef = useRef<
     Record<string, { hsn?: boolean; rate?: boolean; unit?: boolean }>
   >({});
+  const priceSourceRef = useRef<Record<string, 'mrp' | 'rate'>>({});
 
   const shopInvoices = useMemo(
     () =>
@@ -91,6 +114,8 @@ export function InvoiceGeneratorView({
         : [],
     [invoices, shop]
   );
+
+  const isComposition = shop?.registrationType === 'COMPOSITION';
 
   const loadExistingInvoice = (invId: string) => {
     const found = shopInvoices.find((i) => i.id === invId);
@@ -103,9 +128,23 @@ export function InvoiceGeneratorView({
     setBuyerStateCode(found.partyStateCode);
     setNotes(found.notes || '');
     manualOverridesRef.current = {};
+    priceSourceRef.current = {};
     if (found.lineItems && found.lineItems.length > 0) {
-      setItems(found.lineItems);
+      const hydrated = found.lineItems.map((li) => {
+        const hasStoredMrp = li.mrp !== undefined && li.mrp > 0;
+        priceSourceRef.current[li.id] = hasStoredMrp ? 'mrp' : 'rate';
+        return {
+          ...li,
+          mrp: hasStoredMrp
+            ? li.mrp
+            : li.ratePerUnit > 0
+              ? calcMrpFromBaseRate(li.ratePerUnit, li.gstRate, isComposition)
+              : undefined,
+        };
+      });
+      setItems(hydrated);
     } else {
+      priceSourceRef.current['loaded-1'] = 'rate';
       setItems([
         {
           id: 'loaded-1',
@@ -113,6 +152,10 @@ export function InvoiceGeneratorView({
           hsnSac: found.hsnCode,
           quantity: 1,
           unit: 'Unit',
+          mrp:
+            found.taxableValue > 0
+              ? calcMrpFromBaseRate(found.taxableValue, found.gstRate, isComposition)
+              : undefined,
           ratePerUnit: found.taxableValue,
           taxableValue: found.taxableValue,
           gstRate: found.gstRate,
@@ -139,10 +182,88 @@ export function InvoiceGeneratorView({
       prev.map((item) => {
         if (item.id !== id) return item;
         const next = { ...item, ...patch };
+        if (
+          patch.gstRate !== undefined &&
+          patch.ratePerUnit === undefined &&
+          patch.mrp === undefined
+        ) {
+          const effectiveRate = isComposition ? 0 : next.gstRate;
+          const source =
+            priceSourceRef.current[id] ??
+            (item.mrp !== undefined && item.mrp > 0 ? 'mrp' : 'rate');
+          if (source === 'mrp' && next.mrp !== undefined && next.mrp > 0) {
+            next.ratePerUnit = calcBaseRateFromMrp(
+              next.mrp,
+              effectiveRate,
+              isComposition
+            );
+          } else if (source === 'rate' && next.ratePerUnit > 0) {
+            next.mrp = calcMrpFromBaseRate(
+              next.ratePerUnit,
+              effectiveRate,
+              isComposition
+            );
+          }
+        }
         next.taxableValue = round2(
           (Number(next.quantity) || 0) * (Number(next.ratePerUnit) || 0)
         );
         return next;
+      })
+    );
+  };
+
+  const handleMrpChange = (id: string, rawValue: string) => {
+    priceSourceRef.current[id] = 'mrp';
+    if (rawValue.trim() === '') {
+      updateItem(id, { mrp: undefined, ratePerUnit: 0 }, false);
+      return;
+    }
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const effectiveRate = isComposition ? 0 : item.gstRate;
+        const ratePerUnit = calcBaseRateFromMrp(
+          parsed,
+          effectiveRate,
+          isComposition
+        );
+        return {
+          ...item,
+          mrp: parsed,
+          ratePerUnit,
+          taxableValue: round2((Number(item.quantity) || 0) * ratePerUnit),
+        };
+      })
+    );
+  };
+
+  const handleRateChange = (id: string, rawValue: string) => {
+    priceSourceRef.current[id] = 'rate';
+    if (rawValue.trim() === '') {
+      updateItem(id, { ratePerUnit: 0, mrp: undefined }, false);
+      return;
+    }
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const effectiveRate = isComposition ? 0 : item.gstRate;
+        const mrp =
+          parsed > 0
+            ? calcMrpFromBaseRate(parsed, effectiveRate, isComposition)
+            : undefined;
+        return {
+          ...item,
+          ratePerUnit: parsed,
+          mrp,
+          taxableValue: round2((Number(item.quantity) || 0) * parsed),
+        };
       })
     );
   };
@@ -210,8 +331,6 @@ export function InvoiceGeneratorView({
     code: shopStateCode,
     name: shop?.stateName ?? 'Mizoram',
   };
-
-  const isComposition = shop?.registrationType === 'COMPOSITION';
 
   const aggregated = useMemo(() => {
     let totalTaxable = 0;
@@ -517,10 +636,25 @@ export function InvoiceGeneratorView({
                 <th className="px-3 py-2 text-left font-semibold w-28">HSN/SAC</th>
                 <th className="px-3 py-2 text-right font-semibold w-20">Qty</th>
                 <th className="px-3 py-2 text-left font-semibold w-20">Unit</th>
-                <th className="px-3 py-2 text-right font-semibold w-28">Rate (₹)</th>
+                <th className="px-3 py-2 text-right font-semibold w-28">
+                  MRP (₹)
+                  {!isComposition && (
+                    <span className="block text-[10px] font-normal text-teal-700">
+                      Incl. GST
+                    </span>
+                  )}
+                </th>
                 {!isComposition && (
                   <th className="px-3 py-2 text-center font-semibold w-24">GST %</th>
                 )}
+                <th className="px-3 py-2 text-right font-semibold w-28">
+                  Rate (₹)
+                  {!isComposition && (
+                    <span className="block text-[10px] font-normal text-slate-500">
+                      Auto ex-GST
+                    </span>
+                  )}
+                </th>
                 <th className="px-3 py-2 text-right font-semibold w-28">
                   {isComposition ? 'Amount (₹)' : 'Taxable (₹)'}
                 </th>
@@ -590,11 +724,11 @@ export function InvoiceGeneratorView({
                       type="number"
                       min="0"
                       step="0.01"
-                      value={item.ratePerUnit}
-                      onChange={(e) =>
-                        updateItem(item.id, { ratePerUnit: Number(e.target.value) || 0 })
-                      }
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right"
+                      value={item.mrp ?? ''}
+                      onChange={(e) => handleMrpChange(item.id, e.target.value)}
+                      placeholder="MRP"
+                      title="Enter MRP (inclusive of GST) to auto-fill base Rate"
+                      className="w-full px-2 py-1 border border-teal-200 bg-teal-50/30 rounded text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                     />
                   </td>
                   {!isComposition && (
@@ -616,6 +750,17 @@ export function InvoiceGeneratorView({
                       </select>
                     </td>
                   )}
+                  <td className="px-2 py-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={item.ratePerUnit}
+                      onChange={(e) => handleRateChange(item.id, e.target.value)}
+                      title="Base Rate (auto-filled from MRP, or edit manually)"
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right"
+                    />
+                  </td>
                   <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium">
                     {formatINR(item.taxableValue)}
                   </td>
@@ -625,6 +770,7 @@ export function InvoiceGeneratorView({
                       disabled={items.length <= 1}
                       onClick={() => {
                         delete manualOverridesRef.current[item.id];
+                        delete priceSourceRef.current[item.id];
                         setItems((prev) => prev.filter((i) => i.id !== item.id));
                       }}
                       className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"

@@ -74,6 +74,7 @@ export interface InvoiceLineItem {
   hsnSac: string;
   quantity: number;
   unit: string;
+  mrp?: number;
   ratePerUnit: number;
   taxableValue: number;
   gstRate: GstRate;
