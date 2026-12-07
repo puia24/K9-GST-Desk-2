@@ -1,5 +1,10 @@
-import { Download, Plus, Printer, Save, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Download, Plus, Printer, Save, Sparkles, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import {
+  getItemSuggestions,
+  HsnMatchResult,
+  matchHsnAndRateForItem,
+} from '../data/hsnCatalog';
 import {
   formatINR,
   getStateByCode,
@@ -25,7 +30,7 @@ interface InvoiceGeneratorViewProps {
 
 const RATES: GstRate[] = [5, 12, 18, 28, 0];
 
-function createEmptyItem(): InvoiceLineItem {
+function createInitialItem(): InvoiceLineItem {
   return {
     id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     description: 'Hardware / Electrical Supply',
@@ -34,6 +39,19 @@ function createEmptyItem(): InvoiceLineItem {
     unit: 'Nos',
     ratePerUnit: 1000,
     taxableValue: 1000,
+    gstRate: 18,
+  };
+}
+
+function createEmptyItem(): InvoiceLineItem {
+  return {
+    id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    description: '',
+    hsnSac: '',
+    quantity: 1,
+    unit: 'Nos',
+    ratePerUnit: 0,
+    taxableValue: 0,
     gstRate: 18,
   };
 }
@@ -56,8 +74,13 @@ export function InvoiceGeneratorView({
   const [notes, setNotes] = useState(
     'Goods once sold will not be taken back. Payment due within 15 days.'
   );
-  const [items, setItems] = useState<InvoiceLineItem[]>([createEmptyItem()]);
+  const [items, setItems] = useState<InvoiceLineItem[]>([createInitialItem()]);
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const [autoMatchedRowId, setAutoMatchedRowId] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState('');
+  const manualOverridesRef = useRef<
+    Record<string, { hsn?: boolean; rate?: boolean; unit?: boolean }>
+  >({});
 
   const shopInvoices = useMemo(
     () =>
@@ -79,6 +102,7 @@ export function InvoiceGeneratorView({
     setBuyerGstin(found.partyGstin);
     setBuyerStateCode(found.partyStateCode);
     setNotes(found.notes || '');
+    manualOverridesRef.current = {};
     if (found.lineItems && found.lineItems.length > 0) {
       setItems(found.lineItems);
     } else {
@@ -98,7 +122,19 @@ export function InvoiceGeneratorView({
     setSavedMessage(`Loaded invoice ${found.invoiceNo} into editor.`);
   };
 
-  const updateItem = (id: string, patch: Partial<InvoiceLineItem>) => {
+  const updateItem = (
+    id: string,
+    patch: Partial<InvoiceLineItem>,
+    isManualField = true
+  ) => {
+    if (isManualField) {
+      const current = manualOverridesRef.current[id] ?? {};
+      if (patch.hsnSac !== undefined) current.hsn = Boolean(patch.hsnSac.trim());
+      if (patch.gstRate !== undefined) current.rate = true;
+      if (patch.unit !== undefined) current.unit = Boolean(patch.unit.trim());
+      manualOverridesRef.current[id] = current;
+    }
+
     setItems((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
@@ -110,6 +146,55 @@ export function InvoiceGeneratorView({
       })
     );
   };
+
+  const handleDescriptionChange = (id: string, value: string) => {
+    const overrides = manualOverridesRef.current[id] ?? {};
+    const match = matchHsnAndRateForItem(value, shopInvoices);
+    const patch: Partial<InvoiceLineItem> = { description: value };
+
+    if (match) {
+      if (!overrides.hsn) {
+        patch.hsnSac = match.hsnSac;
+      }
+      if (!overrides.rate && shop?.registrationType !== 'COMPOSITION') {
+        patch.gstRate = match.gstRate;
+      }
+      if (!overrides.unit && match.unit) {
+        patch.unit = match.unit;
+      }
+      setAutoMatchedRowId(id);
+    } else if (autoMatchedRowId === id) {
+      setAutoMatchedRowId(null);
+    }
+
+    updateItem(id, patch, false);
+  };
+
+  const applySuggestionToRow = (id: string, suggestion: HsnMatchResult) => {
+    manualOverridesRef.current[id] = {};
+    updateItem(
+      id,
+      {
+        description: suggestion.matchedLabel,
+        hsnSac: suggestion.hsnSac,
+        gstRate:
+          shop?.registrationType === 'COMPOSITION' ? 0 : suggestion.gstRate,
+        ...(suggestion.unit ? { unit: suggestion.unit } : {}),
+      },
+      false
+    );
+    setAutoMatchedRowId(id);
+  };
+
+  const activeFocusedItem = useMemo(
+    () => items.find((i) => i.id === focusedItemId) ?? null,
+    [items, focusedItemId]
+  );
+
+  const activeSuggestions = useMemo(() => {
+    if (!activeFocusedItem) return [];
+    return getItemSuggestions(activeFocusedItem.description, shopInvoices, 6);
+  }, [activeFocusedItem, shopInvoices]);
 
   const handleBuyerGstinChange = (val: string) => {
     const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
@@ -423,8 +508,13 @@ export function InvoiceGeneratorView({
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
-                <th className="px-3 py-2 text-left font-semibold">Item Description</th>
-                <th className="px-3 py-2 text-left font-semibold w-24">HSN/SAC</th>
+                <th className="px-3 py-2 text-left font-semibold">
+                  Item Description{' '}
+                  <span className="font-normal text-teal-700">
+                    (Auto-fills HSN &amp; GST %)
+                  </span>
+                </th>
+                <th className="px-3 py-2 text-left font-semibold w-28">HSN/SAC</th>
                 <th className="px-3 py-2 text-right font-semibold w-20">Qty</th>
                 <th className="px-3 py-2 text-left font-semibold w-20">Unit</th>
                 <th className="px-3 py-2 text-right font-semibold w-28">Rate (₹)</th>
@@ -444,19 +534,37 @@ export function InvoiceGeneratorView({
                     <input
                       type="text"
                       value={item.description}
-                      onChange={(e) =>
-                        updateItem(item.id, { description: e.target.value })
+                      onFocus={() => setFocusedItemId(item.id)}
+                      onBlur={() =>
+                        window.setTimeout(() => {
+                          setFocusedItemId((curr) => (curr === item.id ? null : curr));
+                        }, 160)
                       }
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                      onChange={(e) =>
+                        handleDescriptionChange(item.id, e.target.value)
+                      }
+                      placeholder="e.g. Paint (Rawng), Roller, Brush, Putty, Cement..."
+                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                     />
                   </td>
                   <td className="px-2 py-1.5">
-                    <input
-                      type="text"
-                      value={item.hsnSac}
-                      onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
-                    />
+                    <div className="relative flex items-center">
+                      <input
+                        type="text"
+                        value={item.hsnSac}
+                        onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
+                        placeholder="Auto"
+                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
+                      />
+                      {autoMatchedRowId === item.id && item.hsnSac && (
+                        <span
+                          title="Auto-filled from item description"
+                          className="ml-1 text-[10px] font-semibold text-teal-700 bg-teal-50 px-1 rounded shrink-0"
+                        >
+                          Auto
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-2 py-1.5">
                     <input
@@ -515,9 +623,10 @@ export function InvoiceGeneratorView({
                     <button
                       type="button"
                       disabled={items.length <= 1}
-                      onClick={() =>
-                        setItems((prev) => prev.filter((i) => i.id !== item.id))
-                      }
+                      onClick={() => {
+                        delete manualOverridesRef.current[item.id];
+                        setItems((prev) => prev.filter((i) => i.id !== item.id));
+                      }}
                       className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -528,6 +637,41 @@ export function InvoiceGeneratorView({
             </tbody>
           </table>
         </div>
+
+        {/* Smart HSN/SAC & Rate Quick-Pick Suggestions */}
+        {activeFocusedItem && activeSuggestions.length > 0 && (
+          <div className="bg-slate-50 border border-slate-200 rounded-md px-3 py-2.5 space-y-1.5">
+            <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+              <span>
+                HSN/SAC &amp; GST Suggestions (click to fill row):
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {activeSuggestions.map((sug) => (
+                <button
+                  key={`${sug.matchedLabel}-${sug.hsnSac}-${sug.gstRate}`}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applySuggestionToRow(activeFocusedItem.id, sug);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white border border-slate-200 rounded hover:border-teal-600 hover:bg-teal-50/50 text-slate-800 transition-colors cursor-pointer"
+                >
+                  <span className="font-medium">{sug.matchedLabel}</span>
+                  <span className="font-mono text-[11px] text-teal-800 bg-teal-50 px-1 rounded">
+                    {sug.hsnSac}
+                  </span>
+                  {!isComposition && (
+                    <span className="font-mono text-[11px] text-slate-600">
+                      {sug.gstRate}%
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
