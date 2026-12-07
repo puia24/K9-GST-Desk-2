@@ -4,9 +4,13 @@ import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
+  tone?: 'light' | 'dark';
 }
 
-export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
+export function PWAInstallButton({
+  compact = false,
+  tone = 'light',
+}: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
 
@@ -28,6 +32,8 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
   const isInIframe =
     typeof window !== 'undefined' && window.self !== window.top;
 
+  const isDark = tone === 'dark';
+
   return (
     <>
       <button
@@ -35,8 +41,12 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
         onClick={() => void handleClick()}
         className={
           compact
-            ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-md hover:bg-teal-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
-            : 'w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+            ? isDark
+              ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-teal-300 bg-slate-800/90 border border-slate-700 rounded-md hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+              : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-md hover:bg-teal-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+            : isDark
+              ? 'w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-100 bg-slate-800/90 border border-slate-700 rounded-lg hover:bg-slate-800 hover:border-slate-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+              : 'w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
         }
       >
         <MonitorDown className="w-3.5 h-3.5 shrink-0" />

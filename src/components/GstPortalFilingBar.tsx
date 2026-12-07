@@ -142,19 +142,19 @@ export function GstPortalFilingBar({
   return (
     <section
       aria-label="Direct GST Portal Filing and Credentials Bar"
-      className="bg-white border border-slate-200 rounded-lg p-4 space-y-3"
+      className="k9-surface p-4 sm:p-5 space-y-3.5"
     >
-      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5">
         {/* Left: Credentials & Quick-Copy */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 mr-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 mr-1">
             <KeyRound className="w-3.5 h-3.5 text-teal-700 shrink-0" />
             <span>GST Portal Login</span>
           </div>
 
           {hasUsername || hasPassword ? (
             <>
-              <div className="inline-flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 text-xs">
+              <div className="inline-flex items-center gap-2 bg-slate-50/90 border border-slate-200/90 rounded-lg px-2.5 py-1.5 text-xs">
                 <span className="text-slate-500">ID:</span>
                 <span className="font-mono font-medium text-slate-900">
                   {hasUsername ? username : 'Not set'}
@@ -179,7 +179,7 @@ export function GstPortalFilingBar({
                 </button>
               </div>
 
-              <div className="inline-flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 text-xs">
+              <div className="inline-flex items-center gap-2 bg-slate-50/90 border border-slate-200/90 rounded-lg px-2.5 py-1.5 text-xs">
                 <span className="text-slate-500">Pass:</span>
                 <span className="font-mono font-medium text-slate-900 min-w-[68px]">
                   {hasPassword
@@ -244,7 +244,7 @@ export function GstPortalFilingBar({
             href="https://gst.gov.in"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 shadow-xs transition-all duration-150 whitespace-nowrap shrink-0"
           >
             <span>File &amp; Pay on GST Portal</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -253,7 +253,7 @@ export function GstPortalFilingBar({
           <div
             role="group"
             aria-label={`Return filing status for ${periodLabel}`}
-            className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg"
+            className="inline-flex items-center gap-1 p-1 bg-slate-100 border border-slate-200/80 rounded-lg"
           >
             {stageOptions.map((opt) => {
               const isSelected = activeStage === opt.id;

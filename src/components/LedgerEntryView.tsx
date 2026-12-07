@@ -456,27 +456,27 @@ export function LedgerEntryView({
 
       {/* Period ITC & Cash Ledger Live Balance Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
+        <div className="k9-surface px-5 py-4">
           <div className="text-xs font-medium text-slate-500">
             Purchase ITC Credit ({selectedMonth})
           </div>
-          <div className="mt-1 text-lg font-bold font-mono tabular-nums text-emerald-700">
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-emerald-700">
             {isComposition ? '₹0.00 (Not Eligible)' : formatINR(ledgerBalances.purchaseItc)}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
+        <div className="k9-surface px-5 py-4">
           <div className="text-xs font-medium text-slate-500">
             Electronic Cash Ledger / PMT-06 ({selectedMonth})
           </div>
-          <div className="mt-1 text-lg font-bold font-mono tabular-nums text-teal-800">
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-teal-800">
             {formatINR(ledgerBalances.cashCredit)}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3">
+        <div className="k9-surface px-5 py-4">
           <div className="text-xs font-medium text-slate-500">
             Sales Output Tax ({selectedMonth})
           </div>
-          <div className="mt-1 text-lg font-bold font-mono tabular-nums text-slate-900">
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
             {formatINR(ledgerBalances.outputTax)}
           </div>
         </div>
@@ -499,7 +499,7 @@ export function LedgerEntryView({
       {/* Invoice Entry Form */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-5"
+        className="k9-surface p-5 sm:p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -946,7 +946,7 @@ export function LedgerEntryView({
       </form>
 
       {/* Recorded Invoices Ledger Table */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="k9-surface overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
@@ -1126,7 +1126,7 @@ export function LedgerEntryView({
       </section>
 
       {/* Electronic Cash Ledger (PMT-06 Challan Credits) */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="k9-surface overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">

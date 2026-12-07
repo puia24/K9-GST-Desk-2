@@ -445,7 +445,7 @@ export function SmartUploadImportPanel({
   }, [summary]);
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-4">
+    <section className="k9-surface p-5 sm:p-6 space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
@@ -464,14 +464,14 @@ export function SmartUploadImportPanel({
         <div
           role="group"
           aria-label="Transaction import mode"
-          className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg self-start"
+          className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 border border-slate-200/80 rounded-lg self-start"
         >
           <button
             type="button"
             onClick={() => setImportMode('PURCHASE')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               importMode === 'PURCHASE'
-                ? 'bg-slate-900 text-white shadow-sm'
+                ? 'bg-slate-900 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -482,7 +482,7 @@ export function SmartUploadImportPanel({
             onClick={() => setImportMode('SALES')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               importMode === 'SALES'
-                ? 'bg-teal-700 text-white shadow-sm'
+                ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -493,7 +493,7 @@ export function SmartUploadImportPanel({
             onClick={() => setImportMode('AUTO')}
             className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
               importMode === 'AUTO'
-                ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -516,12 +516,12 @@ export function SmartUploadImportPanel({
             inputRef.current?.click();
           }
         }}
-        className={`border border-dashed rounded-lg px-5 py-6 text-center transition-colors cursor-pointer ${
+        className={`border border-dashed rounded-xl px-5 py-6 text-center transition-all duration-150 cursor-pointer ${
           isDragging
             ? 'border-teal-700 bg-teal-50/50'
             : importMode === 'SALES'
-              ? 'border-teal-300 bg-teal-50/25 hover:border-teal-500 hover:bg-teal-50/40'
-              : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 hover:bg-slate-50'
+              ? 'border-teal-300 bg-teal-50/25 hover:border-teal-500 hover:bg-teal-50/45'
+              : 'border-slate-300 bg-slate-50/75 hover:border-slate-400 hover:bg-slate-100/60'
         }`}
       >
         <input

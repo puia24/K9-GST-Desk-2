@@ -349,7 +349,7 @@ export function ConsultantBillingView({
       {subTab === 'settings' ? (
         <form
           onSubmit={(e) => void handleSaveFirmSettings(e)}
-          className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-6 max-w-4xl"
+          className="k9-surface p-5 sm:p-6 space-y-6 max-w-4xl"
         >
           <div>
             <h2 className="text-base font-semibold text-slate-900">
@@ -508,7 +508,7 @@ export function ConsultantBillingView({
         <>
           {/* Prompt if QR not uploaded yet */}
           {!firmSettings.qrCodeDataUrl && (
-            <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="k9-surface px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-700">
                 Upload your GPay / PhonePe QR Code in Firm Settings so every Fee Bill is
                 ready for instant WhatsApp payment collection.
@@ -526,54 +526,54 @@ export function ConsultantBillingView({
 
           {/* 4-Column Monthly Earnings Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
               <div className="text-xs font-medium text-slate-500">
                 Total Monthly Billing ({formatMonthLabel(selectedMonth)})
               </div>
-              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
                 {formatINR(totals.totalBilling)}
               </div>
-              <div className="mt-2 text-xs text-slate-500">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
                 Across {shops.length} active {shops.length === 1 ? 'client' : 'clients'}
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
               <div className="text-xs font-medium text-slate-500">
                 Earnings Collected (Paid)
               </div>
-              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700">
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-emerald-700">
                 {formatINR(totals.collected)}
               </div>
-              <div className="mt-2 text-xs text-slate-600">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
                 {totals.paidCount} of {shops.length} clients paid
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
               <div className="text-xs font-medium text-slate-500">
                 Pending Receivables (Unpaid)
               </div>
               <div
-                className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
+                className={`mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${
                   totals.pending > 0 ? 'text-amber-700' : 'text-emerald-700'
                 }`}
               >
                 {formatINR(totals.pending)}
               </div>
-              <div className="mt-2 text-xs text-slate-600">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
                 {shops.length - totals.paidCount} clients pending payment
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
               <div className="text-xs font-medium text-slate-500">
                 GST Return Filing Progress
               </div>
-              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
                 {totals.gstr3bFiled} / {shops.length}
               </div>
-              <div className="mt-2 text-xs text-slate-600 font-mono tabular-nums">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600 font-mono tabular-nums">
                 GSTR-1: {totals.gstr1Filed}/{shops.length} · GSTR-3B: {totals.gstr3bFiled}/
                 {shops.length}
               </div>
@@ -581,7 +581,7 @@ export function ConsultantBillingView({
           </div>
 
           {/* Client Fee & Filing Status Table */}
-          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <section className="k9-surface overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">

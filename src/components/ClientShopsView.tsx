@@ -197,7 +197,7 @@ export function ClientShopsView({
       {/* Add / Edit Client Form */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-4"
+        className="k9-surface p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-900">
@@ -412,7 +412,7 @@ export function ClientShopsView({
       </form>
 
       {/* Registered Client Shops Table */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="k9-surface overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900">
             Registered Client Shops ({shops.length})

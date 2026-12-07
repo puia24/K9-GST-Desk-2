@@ -371,7 +371,7 @@ export function InvoiceGeneratorView({
 
   if (!shop) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-10 text-center max-w-xl mx-auto mt-10">
+      <div className="k9-surface p-10 text-center max-w-xl mx-auto mt-10">
         <h2 className="text-lg font-semibold text-slate-900">
           No Client Shop Selected
         </h2>
@@ -381,7 +381,7 @@ export function InvoiceGeneratorView({
         <button
           type="button"
           onClick={onGoToClients}
-          className="mt-5 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+          className="mt-5 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer"
         >
           Manage Client Shops
         </button>
@@ -513,7 +513,7 @@ export function InvoiceGeneratorView({
       )}
 
       {/* Builder Controls */}
-      <div className="no-print bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+      <div className="no-print k9-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-slate-900">
             {isComposition

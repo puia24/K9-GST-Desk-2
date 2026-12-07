@@ -145,7 +145,7 @@ export function DashboardReturnsView({
 
   if (!shop || !summary) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-10 text-center max-w-xl mx-auto mt-10">
+      <div className="k9-surface p-10 text-center max-w-xl mx-auto mt-10">
         <h2 className="text-lg font-semibold text-slate-900">
           No Client Shop Selected
         </h2>
@@ -155,7 +155,7 @@ export function DashboardReturnsView({
         <button
           type="button"
           onClick={onGoToClients}
-          className="mt-5 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+          className="mt-5 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
         >
           Manage Client Shops
         </button>
@@ -288,44 +288,44 @@ export function DashboardReturnsView({
 
         {/* 4-Column Composition Tax Summary Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300">
             <div className="text-xs font-medium text-slate-500">
               Total Quarterly Sales Turnover
             </div>
-            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
               {formatINR(cmp08Summary.totalTurnover)}
             </div>
-            <div className="mt-2 text-xs text-slate-500">
+            <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
               {cmp08Summary.salesInvoices.length}{' '}
               {cmp08Summary.salesInvoices.length === 1 ? 'Bill of Supply' : 'Bills of Supply'} in{' '}
               {cmp08Summary.quarter}
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300">
             <div className="text-xs font-medium text-slate-500">
               Eligible Input Tax Credit (ITC)
             </div>
-            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
               {formatINR(cmp08Summary.itcEligible)}
             </div>
-            <div className="mt-2 text-xs text-slate-600">
+            <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
               Not Eligible · Composition u/s 10
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300">
             <div className="text-xs font-medium text-slate-500">
               1% Tax Payable (CMP-08 Cash)
             </div>
             <div
-              className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
+              className={`mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${
                 cmp08Summary.totalTaxPayable > 0 ? 'text-amber-700' : 'text-emerald-700'
               }`}
             >
               {formatINR(cmp08Summary.totalTaxPayable)}
             </div>
-            <div className="mt-2 text-xs text-slate-500 font-mono tabular-nums">
+            <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500 font-mono tabular-nums">
               0.5% CGST {formatINR(cmp08Summary.cgstPayable)} · 0.5% SGST{' '}
               {formatINR(cmp08Summary.sgstPayable)}
             </div>
@@ -337,21 +337,21 @@ export function DashboardReturnsView({
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300">
             <div className="text-xs font-medium text-slate-500">
               Quarter Return Period
             </div>
-            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
               {cmp08Summary.quarter}
             </div>
-            <div className="mt-2 text-xs text-slate-500">
+            <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
               {cmp08Summary.fiscalYearLabel} · {cmp08Summary.quarterLabel}
             </div>
           </div>
         </div>
 
         {!hasQuarterActivity ? (
-          <div className="bg-white border border-slate-200 rounded-lg p-8 text-center">
+          <div className="k9-surface p-8 text-center">
             <h3 className="text-base font-semibold text-slate-900">
               No Bills of Supply recorded for {cmp08Summary.fiscalYearLabel} ·{' '}
               {cmp08Summary.quarterLabel}
@@ -373,7 +373,7 @@ export function DashboardReturnsView({
         ) : (
           <div className="space-y-6">
             {/* Form GST CMP-08 Summary Table */}
-            <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <section className="k9-surface overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-200">
                 <h2 className="text-sm font-semibold text-slate-900">
                   Form GST CMP-08 — Quarterly Tax Liability Summary
@@ -472,7 +472,7 @@ export function DashboardReturnsView({
             </section>
 
             {/* Bills of Supply Register for Quarter */}
-            <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <section className="k9-surface overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-semibold text-slate-900">
@@ -559,7 +559,7 @@ export function DashboardReturnsView({
 
             {/* Inward Purchases recorded in Quarter (No ITC) */}
             {cmp08Summary.purchaseInvoices.length > 0 && (
-              <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <section className="k9-surface overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900">
@@ -619,7 +619,7 @@ export function DashboardReturnsView({
               </section>
             )}
             {quarterChallans.length > 0 && (
-              <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <section className="k9-surface overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900">
@@ -785,14 +785,14 @@ export function DashboardReturnsView({
 
       {/* 4-Column Tax Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="k9-surface p-5 transition-colors hover:border-slate-300">
           <div className="text-xs font-medium text-slate-500">
             Total Output Tax (Sales)
           </div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
             {formatINR(gstr3b.table31a.totalTax)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 font-mono tabular-nums">
+          <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500 font-mono tabular-nums">
             Taxable: {formatINR(gstr3b.table31a.taxableValue)}
           </div>
           <div className="mt-0.5 text-xs text-slate-500 font-mono tabular-nums">
@@ -801,14 +801,14 @@ export function DashboardReturnsView({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="k9-surface p-5 transition-colors hover:border-slate-300">
           <div className="text-xs font-medium text-slate-500">
             Total Eligible ITC (Purchases)
           </div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700">
+          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-emerald-700">
             {formatINR(gstr3b.table4Itc.totalTax)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 font-mono tabular-nums">
+          <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500 font-mono tabular-nums">
             Purchases: {formatINR(gstr3b.table4Itc.taxableValue)}
           </div>
           <div className="mt-0.5 text-xs text-slate-500 font-mono tabular-nums">
@@ -817,18 +817,18 @@ export function DashboardReturnsView({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="k9-surface p-5 transition-colors hover:border-slate-300">
           <div className="text-xs font-medium text-slate-500">
             Net GST Payable (Cash)
           </div>
           <div
-            className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
+            className={`mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${
               settlement.netCashPayable.total > 0 ? 'text-amber-700' : 'text-emerald-700'
             }`}
           >
             {formatINR(settlement.netCashPayable.total)}
           </div>
-          <div className="mt-2 text-xs text-slate-600">
+          <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
             {settlement.netCashPayable.total > 0
               ? 'Payable on GST portal via Electronic Cash Ledger'
               : 'Nil Cash Payable · Fully settled by ITC'}
@@ -846,14 +846,14 @@ export function DashboardReturnsView({
           )}
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="k9-surface p-5 transition-colors hover:border-slate-300">
           <div className="text-xs font-medium text-slate-500">
             Excess ITC Carried Forward
           </div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
+          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
             {formatINR(settlement.excessItcCarriedForward.total)}
           </div>
-          <div className="mt-2 text-xs text-slate-500">
+          <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
             {salesB2B.length + salesB2C.length} Sales · {purchasesB2B.length} Purchases in{' '}
             <span className="font-mono">{selectedMonth}</span>
           </div>
@@ -867,7 +867,7 @@ export function DashboardReturnsView({
 
       {/* Empty State Banner for Month */}
       {!hasAnyMonthData ? (
-        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center">
+        <div className="k9-surface p-8 text-center">
           <h3 className="text-base font-semibold text-slate-900">
             No GST entries recorded for {selectedMonth}
           </h3>
@@ -917,7 +917,7 @@ export function DashboardReturnsView({
           {returnTab === 'gstr3b' ? (
             <div className="space-y-6">
               {/* GSTR-3B Table 3.1 & Table 4 */}
-              <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <section className="k9-surface overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200">
                   <h2 className="text-sm font-semibold text-slate-900">
                     Table 3.1 &amp; Table 4 — Outward Taxable Supplies vs. Eligible ITC
@@ -989,7 +989,7 @@ export function DashboardReturnsView({
               </section>
 
               {/* GSTR-3B Table 6.1 Payment of Tax */}
-              <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <section className="k9-surface overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200">
                   <h2 className="text-sm font-semibold text-slate-900">
                     Table 6.1 — Payment of Tax (Rule 88A ITC Cross-Utilization)
@@ -1125,7 +1125,7 @@ export function DashboardReturnsView({
               </section>
 
               {monthChallans.length > 0 && (
-                <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <section className="k9-surface overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                     <div>
                       <h2 className="text-sm font-semibold text-slate-900">
@@ -1182,7 +1182,7 @@ export function DashboardReturnsView({
 
               {/* GSTR-3B Table 3.2 if inter-state B2C exists */}
               {gstr3b.table32Rows.length > 0 && (
-                <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <section className="k9-surface overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-slate-200">
                     <h2 className="text-sm font-semibold text-slate-900">
                       Table 3.2 — Inter-State Supplies to Unregistered Persons (B2C)
@@ -1226,7 +1226,7 @@ export function DashboardReturnsView({
           ) : (
             <div className="space-y-6">
               {/* GSTR-1 Table 4A B2B */}
-              <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <section className="k9-surface overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900">
@@ -1376,7 +1376,7 @@ export function DashboardReturnsView({
               </section>
 
               {/* GSTR-1 Table 7 B2C */}
-              <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <section className="k9-surface overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900">
@@ -1477,7 +1477,7 @@ export function DashboardReturnsView({
 
               {/* GSTR-1 Table 12 HSN Summary */}
               {gstr1.hsnRows.length > 0 && (
-                <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <section className="k9-surface overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-slate-200">
                     <h2 className="text-sm font-semibold text-slate-900">
                       GSTR-1 Table 12 — HSN-Wise Summary of Outward Supplies

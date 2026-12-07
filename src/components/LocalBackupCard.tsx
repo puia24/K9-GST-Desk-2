@@ -29,6 +29,7 @@ interface LocalBackupCardProps {
   backup: LocalBackupController;
   onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
   variant?: 'compact' | 'full';
+  tone?: 'light' | 'dark';
 }
 
 function formatSavedTime(iso: string | null): string {
@@ -48,6 +49,7 @@ export function LocalBackupCard({
   backup,
   onRestoreBackup,
   variant = 'full',
+  tone = 'light',
 }: LocalBackupCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingRestore, setPendingRestore] = useState<{
@@ -86,8 +88,15 @@ export function LocalBackupCard({
   };
 
   if (variant === 'compact') {
+    const isDark = tone === 'dark';
     return (
-      <div className="bg-slate-50 border border-slate-200 rounded-md p-2.5 space-y-2">
+      <div
+        className={
+          isDark
+            ? 'bg-slate-800/70 border border-slate-700/80 rounded-lg p-3 space-y-2.5'
+            : 'bg-slate-50 border border-slate-200 rounded-lg p-2.5 space-y-2'
+        }
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -97,14 +106,26 @@ export function LocalBackupCard({
         />
 
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
-            <HardDriveDownload className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+          <span
+            className={`text-[11px] font-semibold flex items-center gap-1.5 ${
+              isDark ? 'text-slate-200' : 'text-slate-700'
+            }`}
+          >
+            <HardDriveDownload
+              className={`w-3.5 h-3.5 shrink-0 ${
+                isDark ? 'text-teal-400' : 'text-teal-700'
+              }`}
+            />
             Local Drive Backup
           </span>
           {backup.linkedFileName && (
             <span
               title={`Linked: ${backup.linkedFileName}`}
-              className="text-[10px] font-mono text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded truncate max-w-[100px]"
+              className={`text-[10px] font-mono px-1.5 py-0.5 rounded truncate max-w-[96px] ${
+                isDark
+                  ? 'text-teal-300 bg-teal-950/70 border border-teal-800/80'
+                  : 'text-teal-800 bg-teal-50 border border-teal-200'
+              }`}
             >
               {backup.linkedFileName}
             </span>
@@ -120,7 +141,11 @@ export function LocalBackupCard({
                 ? backup.saveToLinkedFile()
                 : backup.saveBackupAs())
             }
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-white bg-slate-900 rounded hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+            className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors disabled:opacity-50 cursor-pointer ${
+              isDark
+                ? 'text-white bg-teal-600 hover:bg-teal-500'
+                : 'text-white bg-slate-900 hover:bg-slate-800'
+            }`}
           >
             <FolderOpen className="w-3 h-3 shrink-0" />
             {backup.linkedFileName ? 'Save Now' : 'Save to Drive'}
@@ -129,7 +154,11 @@ export function LocalBackupCard({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 cursor-pointer"
+            className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+              isDark
+                ? 'text-slate-200 bg-slate-800 border-slate-700 hover:bg-slate-700'
+                : 'text-slate-700 bg-white border-slate-300 hover:bg-slate-100'
+            }`}
           >
             <Upload className="w-3 h-3 shrink-0" />
             Restore
@@ -137,7 +166,7 @@ export function LocalBackupCard({
         </div>
 
         {pendingRestore && (
-          <div className="bg-amber-50 border border-amber-200 rounded p-2 space-y-1.5 text-[11px] text-amber-900">
+          <div className="bg-amber-50 border border-amber-200 rounded-md p-2 space-y-1.5 text-[11px] text-amber-900">
             <div className="font-medium leading-snug">
               Restore {pendingRestore.payload.shops.length} shops &amp;{' '}
               {pendingRestore.payload.invoices.length} invoices?
@@ -162,12 +191,20 @@ export function LocalBackupCard({
         )}
 
         {(backup.statusMessage || restoreMsg) && (
-          <div className="text-[10px] text-emerald-700 leading-snug">
+          <div
+            className={`text-[10px] leading-snug ${
+              isDark ? 'text-emerald-400' : 'text-emerald-700'
+            }`}
+          >
             {restoreMsg || backup.statusMessage}
           </div>
         )}
         {(backup.errorMessage || restoreErr) && (
-          <div className="text-[10px] text-red-700 leading-snug">
+          <div
+            className={`text-[10px] leading-snug ${
+              isDark ? 'text-rose-400' : 'text-red-700'
+            }`}
+          >
             {restoreErr || backup.errorMessage}
           </div>
         )}
@@ -176,7 +213,7 @@ export function LocalBackupCard({
   }
 
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6 space-y-4">
+    <section className="k9-surface p-5 sm:p-6 space-y-4">
       <input
         ref={fileInputRef}
         type="file"

@@ -49,29 +49,49 @@ export function Sidebar({
   onRestoreBackup,
 }: SidebarProps) {
   return (
-    <aside className="no-print w-full lg:w-64 lg:shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between">
+    <aside className="no-print w-full lg:w-[272px] lg:shrink-0 bg-[#0f172a] text-slate-100 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col justify-between">
       <div>
         {/* Brand Wordmark */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            K9 GST Desk
-          </span>
-          <PWAInstallButton compact />
+        <div className="px-5 py-4 border-b border-slate-800/90 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+            <span
+              aria-hidden="true"
+              className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shadow-xs shrink-0"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                className="w-4 h-4"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M5 4v16" />
+                <path d="M13 4 6.5 11.5 13 20" />
+                <path d="M17 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
+              </svg>
+            </span>
+            <span className="font-display text-lg font-bold tracking-tight text-white">
+              K9 GST Desk
+            </span>
+          </div>
+          <PWAInstallButton compact tone="dark" />
         </div>
 
         {/* Active Client Shop Switcher */}
-        <div className="px-4 py-4 border-b border-slate-200">
-          <div className="flex items-center justify-between mb-1.5">
+        <div className="px-4 py-4 border-b border-slate-800/90">
+          <div className="flex items-center justify-between mb-2">
             <label
               htmlFor="active-shop-select"
-              className="text-xs font-medium text-slate-500"
+              className="text-xs font-medium text-slate-400"
             >
               Active Client Shop
             </label>
             <button
               type="button"
               onClick={onQuickAddShop}
-              className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-teal-400 hover:text-teal-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               New Shop
@@ -83,27 +103,33 @@ export function Sidebar({
               id="active-shop-select"
               value={activeShop?.id ?? ''}
               onChange={(e) => onSelectShop(e.target.value)}
-              className="w-full appearance-none bg-slate-50 border border-slate-300 rounded-md pl-3 pr-8 py-2 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+              className="w-full appearance-none bg-slate-800/80 border border-slate-700 rounded-lg pl-3 pr-8 py-2.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-teal-500/35 focus:border-teal-500 transition-colors cursor-pointer"
             >
               {shops.length === 0 ? (
-                <option value="">No shops added</option>
+                <option value="" className="bg-slate-900 text-slate-200">
+                  No shops added
+                </option>
               ) : (
                 shops.map((shop) => (
-                  <option key={shop.id} value={shop.id}>
+                  <option
+                    key={shop.id}
+                    value={shop.id}
+                    className="bg-slate-900 text-slate-100"
+                  >
                     {shop.shopName}
                   </option>
                 ))
               )}
             </select>
-            <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+            <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
           </div>
 
           {activeShop && (
-            <div className="mt-2.5 text-xs text-slate-600 space-y-0.5">
-              <div className="font-mono text-slate-800 font-medium truncate">
+            <div className="mt-2.5 text-xs text-slate-400 space-y-0.5 px-0.5">
+              <div className="font-mono text-slate-200 font-medium truncate">
                 {activeShop.gstin}
               </div>
-              <div className="truncate text-slate-500">
+              <div className="truncate">
                 {activeShop.stateName} ({activeShop.stateCode}) ·{' '}
                 {activeShop.registrationType === 'COMPOSITION'
                   ? 'Composition (1%)'
@@ -123,13 +149,17 @@ export function Sidebar({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap shrink-0 text-left cursor-pointer ${
+                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 whitespace-nowrap shrink-0 text-left cursor-pointer ${
                   isActive
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    ? 'bg-teal-600 text-white shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/75'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? 'text-white' : 'text-slate-400'
+                  }`}
+                />
                 <span>{item.label}</span>
               </button>
             );
@@ -138,19 +168,22 @@ export function Sidebar({
       </div>
 
       {/* Footer Info & Desktop App Install */}
-      <div className="hidden lg:block px-4 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-3">
+      <div className="hidden lg:block px-4 py-4 border-t border-slate-800/90 text-xs text-slate-400 space-y-3">
         <LocalBackupCard
           backup={backup}
           onRestoreBackup={onRestoreBackup}
           variant="compact"
+          tone="dark"
         />
-        <PWAInstallButton />
+        <PWAInstallButton tone="dark" />
         <div className="space-y-1 px-1">
-          <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-            <FileText className="w-3.5 h-3.5 text-teal-700" />
-            <span>{shops.length} Registered {shops.length === 1 ? 'Client' : 'Clients'}</span>
+          <div className="flex items-center gap-1.5 text-slate-200 font-medium">
+            <FileText className="w-3.5 h-3.5 text-teal-400" />
+            <span>
+              {shops.length} Registered {shops.length === 1 ? 'Client' : 'Clients'}
+            </span>
           </div>
-          <div>Auto-saved locally in browser</div>
+          <div className="text-slate-400">Auto-saved locally in browser</div>
         </div>
       </div>
     </aside>

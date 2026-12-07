@@ -52,7 +52,7 @@ export default function App() {
   const [previewInvoice, setPreviewInvoice] = useState<GstInvoice | null>(null);
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#f3f5f8] text-slate-900">
       <Sidebar
         shops={shops}
         activeShop={activeShop}
@@ -64,7 +64,7 @@ export default function App() {
         onRestoreBackup={restoreBackupPayload}
       />
 
-      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-[1360px]">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:px-9 lg:py-8 max-w-[1400px]">
         {activeTab === 'dashboard' && (
           <DashboardReturnsView
             shop={activeShop}
