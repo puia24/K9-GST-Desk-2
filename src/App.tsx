@@ -23,6 +23,7 @@ export default function App() {
     authReady,
     isAdmin,
     authError,
+    unauthorizedDomain,
     signingIn,
     signInWithGoogle,
     signOutUser,
@@ -94,6 +95,7 @@ export default function App() {
     return (
       <SignInScreen
         authError={authError}
+        unauthorizedDomain={unauthorizedDomain}
         signingIn={signingIn}
         onSignIn={() => void signInWithGoogle()}
       />

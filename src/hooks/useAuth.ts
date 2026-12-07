@@ -18,6 +18,7 @@ export interface AuthState {
   authReady: boolean;
   isAdmin: boolean;
   authError: string;
+  unauthorizedDomain: string;
   signingIn: boolean;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
@@ -28,6 +29,7 @@ export function useAuth(): AuthState {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState('');
   const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
@@ -74,13 +76,26 @@ export function useAuth(): AuthState {
 
   const signInWithGoogle = async () => {
     setAuthError('');
+    setUnauthorizedDomain('');
     setSigningIn(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
       const msg =
         err instanceof Error ? err.message : 'Google sign-in failed. Please try again.';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (
+        code === 'auth/unauthorized-domain' ||
+        msg.includes('auth/unauthorized-domain')
+      ) {
+        setUnauthorizedDomain(window.location.hostname);
+        setAuthError(
+          `Domain "${window.location.hostname}" needs to be added to Firebase Authorized Domains before Google Sign-In works.`
+        );
+      } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
       }
     } finally {
@@ -90,6 +105,7 @@ export function useAuth(): AuthState {
 
   const signOutUser = async () => {
     setAuthError('');
+    setUnauthorizedDomain('');
     await signOut(auth);
   };
 
@@ -98,6 +114,7 @@ export function useAuth(): AuthState {
     authReady,
     isAdmin,
     authError,
+    unauthorizedDomain,
     signingIn,
     signInWithGoogle,
     signOutUser,

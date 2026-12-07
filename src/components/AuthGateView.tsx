@@ -1,17 +1,23 @@
-import { LogIn, LogOut, ShieldCheck, Clock } from 'lucide-react';
+import { Check, Clock, Copy, ExternalLink, LogIn, LogOut, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { CONSULTANT_ADMIN_EMAIL } from '../firebase';
 
 interface SignInScreenProps {
   authError: string;
+  unauthorizedDomain?: string;
   signingIn: boolean;
   onSignIn: () => void;
 }
 
 export function SignInScreen({
   authError,
+  unauthorizedDomain,
   signingIn,
   onSignIn,
 }: SignInScreenProps) {
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
   return (
     <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-5">
       <div className="max-w-md w-full bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
@@ -70,8 +76,49 @@ export function SignInScreen({
           </div>
 
           {authError && (
-            <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
-              {authError}
+            <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5 space-y-2">
+              <div>{authError}</div>
+              {unauthorizedDomain && (
+                <div className="pt-1 border-t border-red-200/80 space-y-2 text-[11px] text-red-900">
+                  <div className="font-mono bg-white border border-red-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <span className="truncate">{unauthorizedDomain}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(unauthorizedDomain);
+                          setCopiedDomain(true);
+                          window.setTimeout(() => setCopiedDomain(false), 2000);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-sans font-semibold bg-red-50 hover:bg-red-100 text-red-800 rounded shrink-0 cursor-pointer"
+                    >
+                      {copiedDomain ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold underline hover:text-red-700"
+                  >
+                    Open Firebase Authorized Domains Settings
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
             </div>
           )}
 
