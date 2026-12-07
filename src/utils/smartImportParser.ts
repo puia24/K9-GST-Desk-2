@@ -928,40 +928,101 @@ function compressImageIfLarge(
   });
 }
 
+function inferUploadMimeType(file: File): string {
+  const type = (file.type || '').trim().toLowerCase();
+  if (type && type !== 'application/octet-stream') {
+    return type === 'image/jpg' ? 'image/jpeg' : type;
+  }
+  const lowerName = file.name.toLowerCase();
+  if (lowerName.endsWith('.pdf')) return 'application/pdf';
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+  return 'image/png';
+}
+
+function extractReadableApiError(
+  rawError: string | undefined,
+  status: number,
+  fileName: string
+): string {
+  if (!rawError) {
+    if (status === 503 || status === 429) {
+      return 'AI document reader is temporarily busy due to high server demand. Please tap Retry in a few seconds.';
+    }
+    return `Gemini API could not extract data from "${fileName}" (HTTP ${status}).`;
+  }
+
+  const trimmed = rawError.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: { code?: number; message?: string; status?: string };
+        message?: string;
+      };
+      const msg = parsed.error?.message || parsed.message;
+      if (typeof msg === 'string' && msg.trim()) {
+        return msg.trim();
+      }
+    } catch {
+      // Fall back to rawError
+    }
+  }
+  return trimmed;
+}
+
 export async function extractDocumentWithGemini(
   file: File,
   shop: ShopClient,
   defaultDate: string,
   importMode: SmartImportMode = 'AUTO'
 ): Promise<SmartImportRow[]> {
-  const initialMime =
-    file.type ||
-    (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/png');
+  const initialMime = inferUploadMimeType(file);
 
   const { base64: fileBase64, mimeType } = await compressImageIfLarge(
     file,
     initialMime
   );
 
-  const response = await fetch('/api/extract-gst-document', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fileBase64,
-      mimeType,
-      fileName: file.name,
-      shopName: shop.shopName,
-      shopGstin: shop.gstin,
-      shopStateCode: shop.stateCode,
-      importMode,
-    }),
+  const requestBody = JSON.stringify({
+    fileBase64,
+    mimeType,
+    fileName: file.name,
+    shopName: shop.shopName,
+    shopGstin: shop.gstin,
+    shopStateCode: shop.stateCode,
+    importMode,
   });
 
-  const payload = (await response.json().catch(() => ({}))) as {
+  let response: Response | null = null;
+  let payload: {
     extracted?: GeminiExtractedPayload;
     entries?: GeminiExtractedPayload[];
     error?: string;
-  };
+  } = {};
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+    }
+
+    response = await fetch('/api/extract-gst-document', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: requestBody,
+    });
+
+    payload = (await response.json().catch(() => ({}))) as {
+      extracted?: GeminiExtractedPayload;
+      entries?: GeminiExtractedPayload[];
+      error?: string;
+    };
+
+    const isTransientStatus =
+      response.status === 502 || response.status === 503 || response.status === 504;
+    if (response.ok || !isTransientStatus) {
+      break;
+    }
+  }
 
   const rawEntries: GeminiExtractedPayload[] = Array.isArray(payload.entries)
     ? payload.entries
@@ -969,21 +1030,19 @@ export async function extractDocumentWithGemini(
       ? [payload.extracted]
       : [];
 
-  if (!response.ok || rawEntries.length === 0) {
-    if (response.status === 413) {
+  const status = response?.status ?? 500;
+  if (!response?.ok || rawEntries.length === 0) {
+    if (status === 413) {
       throw new Error(
         `"${file.name}" is too large (HTTP 413). Please upload a PDF under 3 MB or a smaller image.`
       );
     }
-    if (response.status === 404 && !payload.error) {
+    if (status === 404 && !payload.error) {
       throw new Error(
         `Document extractor endpoint not found (HTTP 404). Make sure /api/extract-gst-document is deployed and GEMINI_API_KEY is configured.`
       );
     }
-    throw new Error(
-      payload.error ||
-        `Gemini API could not extract data from "${file.name}" (HTTP ${response.status}).`
-    );
+    throw new Error(extractReadableApiError(payload.error, status, file.name));
   }
 
   return rawEntries.map((ext, idx) => {

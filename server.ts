@@ -46,6 +46,139 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/webp',
 ]);
 
+interface ParsedGeminiError {
+  statusCode: number;
+  statusText: string;
+  message: string;
+}
+
+function parseGeminiErrorDetails(err: unknown): ParsedGeminiError {
+  const errObj = err as {
+    status?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  let statusCode =
+    typeof errObj?.status === 'number'
+      ? errObj.status
+      : typeof errObj?.code === 'number'
+        ? errObj.code
+        : 500;
+  let statusText = '';
+  let message =
+    err instanceof Error
+      ? err.message
+      : typeof errObj?.message === 'string'
+        ? errObj.message
+        : 'Failed to process document with Gemini API.';
+
+  const trimmed = message.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: { code?: number; message?: string; status?: string };
+        code?: number;
+        message?: string;
+        status?: string;
+      };
+      const inner = parsed.error ?? parsed;
+      if (typeof inner.code === 'number') {
+        statusCode = inner.code;
+      }
+      if (typeof inner.status === 'string') {
+        statusText = inner.status;
+      }
+      if (typeof inner.message === 'string' && inner.message.trim()) {
+        message = inner.message.trim();
+      }
+    } catch {
+      // Keep original message if not valid JSON
+    }
+  }
+
+  return { statusCode, statusText, message };
+}
+
+function isTransientGeminiError(details: ParsedGeminiError): boolean {
+  if ([429, 500, 502, 503, 504].includes(details.statusCode)) {
+    return true;
+  }
+  const upperStatus = details.statusText.toUpperCase();
+  if (
+    upperStatus === 'UNAVAILABLE' ||
+    upperStatus === 'RESOURCE_EXHAUSTED' ||
+    upperStatus === 'INTERNAL' ||
+    upperStatus === 'DEADLINE_EXCEEDED'
+  ) {
+    return true;
+  }
+  const lowerMsg = details.message.toLowerCase();
+  return (
+    lowerMsg.includes('high demand') ||
+    lowerMsg.includes('overloaded') ||
+    lowerMsg.includes('unavailable') ||
+    lowerMsg.includes('temporarily') ||
+    lowerMsg.includes('try again') ||
+    lowerMsg.includes('econnreset') ||
+    lowerMsg.includes('etimedout') ||
+    lowerMsg.includes('fetch failed')
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function generateWithRetryAndFallback(
+  ai: GoogleGenAI,
+  params: {
+    contents: {
+      parts: Array<
+        | { inlineData: { mimeType: string; data: string } }
+        | { text: string }
+      >;
+    };
+    config: {
+      systemInstruction: string;
+      responseMimeType: string;
+      responseSchema: Record<string, unknown>;
+    };
+  }
+) {
+  const attemptsPlan: Array<{ model: string; delayBeforeMs: number }> = [
+    { model: 'gemini-4-hydrogen', delayBeforeMs: 0 },
+    { model: 'gemini-4-hydrogen', delayBeforeMs: 700 },
+    { model: 'gemini-4-hydrogen', delayBeforeMs: 1500 },
+    { model: 'gemini-3.1-flash-lite', delayBeforeMs: 400 },
+    { model: 'gemini-3.1-flash-lite', delayBeforeMs: 1200 },
+  ];
+
+  let lastError: unknown;
+
+  for (const attempt of attemptsPlan) {
+    if (attempt.delayBeforeMs > 0) {
+      const jitter = Math.floor(Math.random() * 250);
+      await sleep(attempt.delayBeforeMs + jitter);
+    }
+
+    try {
+      return await ai.models.generateContent({
+        model: attempt.model,
+        contents: params.contents,
+        config: params.config,
+      });
+    } catch (err: unknown) {
+      lastError = err;
+      const details = parseGeminiErrorDetails(err);
+      if (!isTransientGeminiError(details)) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastError;
+}
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
@@ -212,8 +345,7 @@ async function startServer() {
         ],
       };
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateWithRetryAndFallback(ai, {
         contents: {
           parts: [
             {
@@ -253,9 +385,24 @@ async function startServer() {
       const entries = Array.isArray(parsed.entries) ? parsed.entries : [parsed];
       res.json({ extracted: entries[0], entries });
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Failed to process document with Gemini API.';
-      res.status(500).json({ error: message });
+      const details = parseGeminiErrorDetails(err);
+      if (details.statusCode === 503 || details.statusText.toUpperCase() === 'UNAVAILABLE') {
+        res.status(503).json({
+          error:
+            'AI document reader is temporarily busy due to high server demand. Please tap Retry in a few seconds.',
+        });
+        return;
+      }
+      if (details.statusCode === 429 || details.statusText.toUpperCase() === 'RESOURCE_EXHAUSTED') {
+        res.status(429).json({
+          error:
+            'AI document reader rate limit reached temporarily. Please wait a few seconds and tap Retry.',
+        });
+        return;
+      }
+      const httpStatus =
+        details.statusCode >= 400 && details.statusCode < 600 ? details.statusCode : 500;
+      res.status(httpStatus).json({ error: details.message });
     }
   });
 

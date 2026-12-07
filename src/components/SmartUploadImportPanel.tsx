@@ -4,6 +4,7 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
+  RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -89,6 +90,7 @@ export function SmartUploadImportPanel({
   const [processingLabel, setProcessingLabel] = useState('');
   const [reviewRows, setReviewRows] = useState<SmartImportRow[]>([]);
   const [uploadError, setUploadError] = useState('');
+  const [failedFiles, setFailedFiles] = useState<File[]>([]);
   const [saveNotice, setSaveNotice] = useState('');
 
   const defaultDate = `${selectedMonth}-15`;
@@ -98,11 +100,13 @@ export function SmartUploadImportPanel({
     if (files.length === 0) return;
 
     setUploadError('');
+    setFailedFiles([]);
     setSaveNotice('');
     setIsProcessing(true);
 
     const newRows: SmartImportRow[] = [];
     const errors: string[] = [];
+    const failed: File[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
@@ -141,6 +145,7 @@ export function SmartUploadImportPanel({
         const msg =
           err instanceof Error ? err.message : `Could not parse "${file.name}".`;
         errors.push(msg);
+        failed.push(file);
       }
     }
 
@@ -149,6 +154,7 @@ export function SmartUploadImportPanel({
     }
     if (errors.length > 0) {
       setUploadError(errors.join(' | '));
+      setFailedFiles(failed);
     }
     setIsProcessing(false);
     setProcessingLabel('');
@@ -579,9 +585,22 @@ export function SmartUploadImportPanel({
       </div>
 
       {uploadError && (
-        <div className="flex items-start gap-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{uploadError}</span>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words min-w-0">{uploadError}</span>
+          </div>
+          {failedFiles.length > 0 && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => void processFiles(failedFiles)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-800 bg-white border border-red-300 rounded hover:bg-red-100/60 shrink-0 self-start sm:self-center cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry {failedFiles.length > 1 ? `(${failedFiles.length})` : ''}
+            </button>
+          )}
         </div>
       )}
 
