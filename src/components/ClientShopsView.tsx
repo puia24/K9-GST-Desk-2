@@ -1,4 +1,16 @@
-import { Check, Edit3, Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Edit3,
+  Eye,
+  EyeOff,
+  PauseCircle,
+  PlayCircle,
+  Plus,
+  RotateCcw,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
 import {
   DEFAULT_STATE_CODE,
@@ -11,6 +23,7 @@ import {
   GstInvoice,
   GstRegistrationType,
   ShopClient,
+  ShopClientGrant,
   TaxDeskBackupPayload,
 } from '../types/gst';
 import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
@@ -18,6 +31,7 @@ import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
 interface ClientShopsViewProps {
   shops: ShopClient[];
   invoices: GstInvoice[];
+  shopGrants: ShopClientGrant[];
   activeShopId: string;
   onSelectShop: (shopId: string) => void;
   onAddShop: (shop: Omit<ShopClient, 'id' | 'createdAt'>) => void;
@@ -26,6 +40,9 @@ interface ClientShopsViewProps {
     patch: Partial<Omit<ShopClient, 'id' | 'createdAt'>>
   ) => void;
   onDeleteShop: (id: string) => void;
+  onGrantClientAccess: (shopId: string, email: string) => Promise<void>;
+  onToggleClientAccess: (grantId: string, active: boolean) => Promise<void>;
+  onRevokeClientAccess: (grantId: string) => Promise<void>;
   onResetDemo: () => void;
   backup: LocalBackupController;
   onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
@@ -34,11 +51,15 @@ interface ClientShopsViewProps {
 export function ClientShopsView({
   shops,
   invoices,
+  shopGrants,
   activeShopId,
   onSelectShop,
   onAddShop,
   onUpdateShop,
   onDeleteShop,
+  onGrantClientAccess,
+  onToggleClientAccess,
+  onRevokeClientAccess,
   onResetDemo,
   backup,
   onRestoreBackup,
@@ -59,6 +80,11 @@ export function ClientShopsView({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [grantShopId, setGrantShopId] = useState(activeShopId || shops[0]?.id || '');
+  const [grantEmail, setGrantEmail] = useState('');
+  const [grantStatusMsg, setGrantStatusMsg] = useState('');
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const gstinCheck = useMemo(() => {
     if (!gstin.trim()) return null;
@@ -537,6 +563,181 @@ export function ClientShopsView({
                     </tr>
                   );
                 })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Client Invoice Generator Access Control */}
+      <section className="k9-surface p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-teal-700" />
+              Client Invoice Generator Access (Permission Control)
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Authorize a client&apos;s Google email so they can use ONLY the Invoice Generator for their shop. All invoices they save sync live to your dashboard.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(window.location.origin);
+                setCopiedLink(true);
+                window.setTimeout(() => setCopiedLink(false), 2000);
+              } catch {
+                // ignore clipboard failure
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 self-start cursor-pointer whitespace-nowrap"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                Copied App Link
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                Copy Client App Link
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Select Client Shop
+            </label>
+            <select
+              value={grantShopId || activeShopId || shops[0]?.id || ''}
+              onChange={(e) => setGrantShopId(e.target.value)}
+              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md cursor-pointer"
+            >
+              {shops.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.shopName} ({s.gstin})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Client Google Email *
+            </label>
+            <input
+              type="email"
+              value={grantEmail}
+              onChange={(e) => setGrantEmail(e.target.value)}
+              placeholder="e.g. client.shop@gmail.com"
+              className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+          <div>
+            <button
+              type="button"
+              disabled={grantBusy || shops.length === 0}
+              onClick={async () => {
+                const targetShopId = grantShopId || activeShopId || shops[0]?.id;
+                if (!targetShopId) return;
+                setGrantBusy(true);
+                setGrantStatusMsg('');
+                try {
+                  await onGrantClientAccess(targetShopId, grantEmail);
+                  setGrantStatusMsg(
+                    `Approved ${grantEmail.trim().toLowerCase()} for Invoice Generator.`
+                  );
+                  setGrantEmail('');
+                } catch (err) {
+                  setGrantStatusMsg(
+                    err instanceof Error ? err.message : 'Could not grant access.'
+                  );
+                } finally {
+                  setGrantBusy(false);
+                }
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-50 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {grantBusy ? 'Granting...' : 'Approve Client Email'}
+            </button>
+          </div>
+        </div>
+
+        {grantStatusMsg && (
+          <div className="text-xs font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2">
+            {grantStatusMsg}
+          </div>
+        )}
+
+        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-2 text-left font-semibold">Client Google Email</th>
+                <th className="px-4 py-2 text-left font-semibold">Authorized Shop</th>
+                <th className="px-4 py-2 text-left font-semibold">Status</th>
+                <th className="px-4 py-2 text-right font-semibold">Access Control</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 bg-white">
+              {shopGrants.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-4 py-5 text-center text-slate-500">
+                    No client emails authorized yet. Add a client&apos;s Google email above to let them generate invoices.
+                  </td>
+                </tr>
+              ) : (
+                shopGrants.map((grant) => (
+                  <tr key={grant.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-2.5 font-mono font-medium text-slate-900">
+                      {grant.email}
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-700">{grant.shopName}</td>
+                    <td className="px-4 py-2.5">
+                      {grant.active ? (
+                        <span className="font-semibold text-emerald-700">Approved</span>
+                      ) : (
+                        <span className="font-semibold text-amber-700">Paused</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onToggleClientAccess(grant.id, !grant.active)
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+                        >
+                          {grant.active ? (
+                            <>
+                              <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
+                              Pause
+                            </>
+                          ) : (
+                            <>
+                              <PlayCircle className="w-3.5 h-3.5 text-emerald-700" />
+                              Enable
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          title="Revoke Access"
+                          onClick={() => void onRevokeClientAccess(grant.id)}
+                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>

@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "ShopPublic": {
+      "title": "ShopPublic",
+      "description": "Public/client-facing registered GST client shop profile used for tax invoice headers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "gstin": { "type": "string", "minLength": 15, "maxLength": 15, "pattern": "^[0-9A-Z]{15}$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "stateCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^[0-9]{2}$" },
+        "stateName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "registrationType": { "type": "string", "enum": ["REGULAR", "COMPOSITION"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopName", "gstin", "ownerName", "stateCode", "stateName", "address", "phone", "registrationType", "createdAt", "updatedAt"]
+    },
+    "ShopPrivateCredentials": {
+      "title": "ShopPrivateCredentials",
+      "description": "Consultant-only sensitive shop credentials (GST portal login and monthly fee).",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthlyFee": { "type": "number" },
+        "gstPortalUsername": { "type": "string", "maxLength": 120 },
+        "gstPortalPassword": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "monthlyFee", "gstPortalUsername", "gstPortalPassword", "updatedAt"]
+    },
+    "ShopGrant": {
+      "title": "ShopGrant",
+      "description": "Consultant-managed authorization granting a specific verified client Google email Invoice Generator access for one shop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "grantedBy": { "type": "string", "minLength": 5, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopId", "shopName", "email", "active", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "GstInvoice": {
+      "title": "GstInvoice",
+      "description": "GST Sales or Purchase invoice record linked to a registered shop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["SALES_B2B", "SALES_B2C", "PURCHASE_B2B"] },
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "partyGstin": { "type": "string", "maxLength": 15 },
+        "partyStateCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^[0-9]{2}$" },
+        "partyStateName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "hsnCode": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "taxableValue": { "type": "number" },
+        "gstRate": { "type": "number", "enum": [0, 5, 12, 18, 28] },
+        "isInterState": { "type": "boolean" },
+        "cgst": { "type": "number" },
+        "sgst": { "type": "number" },
+        "igst": { "type": "number" },
+        "totalTax": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "taxSlabs": { "type": "array" },
+        "lineItems": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "enum": ["CONSULTANT", "CLIENT"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "shopId",
+        "category",
+        "invoiceNo",
+        "date",
+        "partyName",
+        "partyGstin",
+        "partyStateCode",
+        "partyStateName",
+        "hsnCode",
+        "description",
+        "taxableValue",
+        "gstRate",
+        "isInterState",
+        "cgst",
+        "sgst",
+        "igst",
+        "totalTax",
+        "totalAmount",
+        "source",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GstChallanCredit": {
+      "title": "GstChallanCredit",
+      "description": "Consultant-only PMT-06 electronic cash ledger deposit record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "challanNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "partyOrBank": { "type": "string", "maxLength": 160 },
+        "igst": { "type": "number" },
+        "cgst": { "type": "number" },
+        "sgst": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopId", "challanNo", "date", "partyOrBank", "igst", "cgst", "sgst", "totalAmount", "createdAt", "updatedAt"]
+    },
+    "FeeRecord": {
+      "title": "FeeRecord",
+      "description": "Consultant-only monthly return filing status and consultancy fee tracking record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "month": { "type": "string", "minLength": 7, "maxLength": 12 },
+        "gstr1Status": { "type": "string", "enum": ["Pending", "Filed"] },
+        "gstr3bStatus": { "type": "string", "enum": ["Pending", "Filed"] },
+        "portalStage": { "type": "string", "enum": ["PENDING", "GSTR1_FILED", "GSTR3B_PAID_FILED"] },
+        "arn": { "type": "string", "maxLength": 80 },
+        "feeAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Unpaid"] },
+        "paidDate": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopId", "month", "gstr1Status", "gstr3bStatus", "paymentStatus", "updatedAt"]
+    },
+    "FirmSettings": {
+      "title": "FirmSettings",
+      "description": "Consultant firm billing profile and UPI QR configuration.",
+      "type": "object",
+      "properties": {
+        "firmName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "qrCodeDataUrl": { "type": "string", "maxLength": 50000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["firmName", "address", "phone", "upiId", "qrCodeDataUrl", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/ShopPublic" },
+      "description": "Registered client shop metadata readable by Consultant Admin and authorized clients of that shop."
+    },
+    "/shopSecrets/{shopId}": {
+      "schema": { "$ref": "#/entities/ShopPrivateCredentials" },
+      "description": "Sensitive GST portal credentials and monthly consultant fee, strictly restricted to Consultant Admin."
+    },
+    "/shopGrants/{grantId}": {
+      "schema": { "$ref": "#/entities/ShopGrant" },
+      "description": "Client Google email authorization records granting Invoice Generator access per shop."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/GstInvoice" },
+      "description": "All Sales and Purchase GST invoices. Authorized clients can create and read SALES_B2B/SALES_B2C invoices for their granted shop only."
+    },
+    "/challans/{challanId}": {
+      "schema": { "$ref": "#/entities/GstChallanCredit" },
+      "description": "PMT-06 cash ledger deposits, strictly restricted to Consultant Admin."
+    },
+    "/feeRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/FeeRecord" },
+      "description": "Monthly return filing statuses and consultancy fee tracking, strictly restricted to Consultant Admin."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/FirmSettings" },
+      "description": "Consultant firm billing settings, strictly restricted to Consultant Admin."
+    }
+  }
+}

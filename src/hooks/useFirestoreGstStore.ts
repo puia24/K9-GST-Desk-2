@@ -1,0 +1,1509 @@
+import { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createSeedFeeRecords,
+  createSeedInvoices,
+  DEFAULT_FIRM_SETTINGS,
+  SEED_SHOPS,
+} from '../data/seedData';
+import {
+  buildGrantId,
+  CONSULTANT_ADMIN_EMAIL,
+  db,
+  encodeEmailKey,
+} from '../firebase';
+import {
+  ClientMonthlyFeeRecord,
+  FirmSettings,
+  GstChallanCredit,
+  GstInvoice,
+  GstRate,
+  InvoiceLineItem,
+  InvoiceTaxSlab,
+  ShopClient,
+  ShopClientGrant,
+  TaxDeskBackupPayload,
+} from '../types/gst';
+import { handleFirestoreError, OperationType } from '../utils/firestoreErrors';
+
+const LOCAL_STORAGE_KEYS = {
+  SHOPS: 'taxdesk_gst_shops_v1',
+  INVOICES: 'taxdesk_gst_invoices_v1',
+  CHALLANS: 'taxdesk_gst_challans_v1',
+  ACTIVE_SHOP: 'taxdesk_gst_active_shop_v1',
+  SELECTED_MONTH: 'taxdesk_gst_selected_month_v1',
+  FIRM_SETTINGS: 'taxdesk_gst_firm_settings_v1',
+  FEE_RECORDS: 'taxdesk_gst_fee_records_v1',
+};
+
+const OFFLINE_CLIENT_KEYS = {
+  PROFILE: 'k9_client_offline_profile_v1',
+  PENDING_QUEUE: 'k9_client_offline_invoices_v1',
+  CACHED_INVOICES: 'k9_client_cached_invoices_v1',
+};
+
+interface CachedClientProfile {
+  uid: string;
+  email: string;
+  shops: ShopClient[];
+  updatedAt: string;
+}
+
+interface QueuedOfflineInvoice {
+  uid: string;
+  email: string;
+  invoice: GstInvoice;
+}
+
+function getCurrentYearMonth(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function cleanStr(val: unknown, maxLen: number, fallback = ''): string {
+  const s = typeof val === 'string' ? val.trim() : fallback;
+  return s.slice(0, maxLen);
+}
+
+function cleanId(val: unknown, maxLen = 64): string {
+  const raw = typeof val === 'string' ? val.trim() : '';
+  const safe = raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, maxLen);
+  return safe || `id-${Date.now()}`;
+}
+
+function cleanNum(val: unknown): number {
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function cleanGstRate(val: unknown): GstRate {
+  const n = Number(val);
+  if (n === 0 || n === 5 || n === 12 || n === 18 || n === 28) return n;
+  return 18;
+}
+
+function toIsoString(val: unknown): string {
+  if (val instanceof Timestamp) {
+    return val.toDate().toISOString();
+  }
+  if (typeof val === 'string' && val) return val;
+  return new Date().toISOString();
+}
+
+function sanitizeLineItems(items?: InvoiceLineItem[]): InvoiceLineItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 50).map((li, idx) => {
+    const cleanItem: InvoiceLineItem = {
+      id: cleanId(li.id || `li-${idx + 1}`, 48),
+      description: cleanStr(li.description, 200) || 'Item',
+      hsnSac: cleanStr(li.hsnSac, 32) || '9997',
+      quantity: cleanNum(li.quantity),
+      unit: cleanStr(li.unit, 24) || 'Nos',
+      ratePerUnit: cleanNum(li.ratePerUnit),
+      taxableValue: cleanNum(li.taxableValue),
+      gstRate: cleanGstRate(li.gstRate),
+    };
+    if (typeof li.mrp === 'number' && Number.isFinite(li.mrp) && li.mrp >= 0) {
+      cleanItem.mrp = li.mrp;
+    }
+    return cleanItem;
+  });
+}
+
+function sanitizeTaxSlabs(slabs?: InvoiceTaxSlab[]): InvoiceTaxSlab[] {
+  if (!Array.isArray(slabs)) return [];
+  return slabs.slice(0, 20).map((s, idx) => {
+    const cleanSlab: InvoiceTaxSlab = {
+      id: cleanId(s.id || `slab-${idx + 1}`, 48),
+      gstRate: cleanGstRate(s.gstRate),
+      hsnCode: cleanStr(s.hsnCode, 32) || '9997',
+      taxableValue: cleanNum(s.taxableValue),
+      cgst: cleanNum(s.cgst),
+      sgst: cleanNum(s.sgst),
+      igst: cleanNum(s.igst),
+      totalTax: cleanNum(s.totalTax),
+      totalAmount: cleanNum(s.totalAmount),
+    };
+    const desc = cleanStr(s.description, 200);
+    if (desc) cleanSlab.description = desc;
+    return cleanSlab;
+  });
+}
+
+function normalizeStateCode(code: unknown): string {
+  const digits = String(code ?? '15').replace(/\D/g, '').slice(0, 2);
+  return digits.length === 2 ? digits : '15';
+}
+
+function normalizeDateStr(dateStr: unknown): string {
+  const raw = typeof dateStr === 'string' ? dateStr.trim() : '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  return new Date().toISOString().slice(0, 10);
+}
+
+function buildShopPublicDoc(shop: ShopClient, isCreate: boolean) {
+  const gstinClean = cleanStr(shop.gstin, 15).toUpperCase().replace(/[^0-9A-Z]/g, '');
+  return {
+    id: cleanId(shop.id, 64),
+    shopName: cleanStr(shop.shopName, 160) || 'Unnamed Shop',
+    gstin: gstinClean.length === 15 ? gstinClean : '15AAAAA0000A1Z5',
+    ownerName: cleanStr(shop.ownerName, 120) || 'Proprietor',
+    stateCode: normalizeStateCode(shop.stateCode),
+    stateName: cleanStr(shop.stateName, 80) || 'Mizoram',
+    address: cleanStr(shop.address, 300),
+    phone: cleanStr(shop.phone, 32),
+    registrationType:
+      shop.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+    ...(isCreate ? { createdAt: serverTimestamp() } : {}),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function buildShopSecretDoc(shop: ShopClient) {
+  return {
+    shopId: cleanId(shop.id, 64),
+    monthlyFee: Math.min(10000000, cleanNum(shop.monthlyFee)),
+    gstPortalUsername: cleanStr(shop.gstPortalUsername, 120),
+    gstPortalPassword: cleanStr(shop.gstPortalPassword, 120),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function buildInvoiceFirestoreDoc(
+  inv: Omit<GstInvoice, 'id' | 'createdAt'> & { id: string },
+  uid: string,
+  emailLower: string,
+  source: 'CONSULTANT' | 'CLIENT',
+  isCreate: boolean
+) {
+  const base: Record<string, unknown> = {
+    id: cleanId(inv.id, 64),
+    shopId: cleanId(inv.shopId, 64),
+    category:
+      inv.category === 'PURCHASE_B2B' || inv.category === 'SALES_B2C'
+        ? inv.category
+        : 'SALES_B2B',
+    invoiceNo: cleanStr(inv.invoiceNo, 80) || 'INV-1',
+    date: normalizeDateStr(inv.date),
+    partyName: cleanStr(inv.partyName, 160) || 'Customer',
+    partyGstin: cleanStr(inv.partyGstin, 15).toUpperCase(),
+    partyStateCode: normalizeStateCode(inv.partyStateCode),
+    partyStateName: cleanStr(inv.partyStateName, 80) || 'Mizoram',
+    hsnCode: cleanStr(inv.hsnCode, 100) || '9997',
+    description: cleanStr(inv.description, 500),
+    taxableValue: cleanNum(inv.taxableValue),
+    gstRate: cleanGstRate(inv.gstRate),
+    isInterState: Boolean(inv.isInterState),
+    cgst: cleanNum(inv.cgst),
+    sgst: cleanNum(inv.sgst),
+    igst: cleanNum(inv.igst),
+    totalTax: cleanNum(inv.totalTax),
+    totalAmount: cleanNum(inv.totalAmount),
+    ...(isCreate
+      ? {
+          source,
+          createdByUid: cleanStr(uid, 128),
+          createdByEmail: cleanStr(emailLower, 100),
+          createdAt: serverTimestamp(),
+        }
+      : {}),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (Array.isArray(inv.taxSlabs)) {
+    base.taxSlabs = sanitizeTaxSlabs(inv.taxSlabs);
+  }
+  if (Array.isArray(inv.lineItems)) {
+    base.lineItems = sanitizeLineItems(inv.lineItems);
+  }
+  const cleanNotes = cleanStr(inv.notes, 500);
+  if (cleanNotes) {
+    base.notes = cleanNotes;
+  }
+
+  return base;
+}
+
+function isNetworkOrOfflineError(error: unknown): boolean {
+  if (!navigator.onLine) return true;
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    msg.includes('offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('network') ||
+    msg.includes('failed to fetch')
+  );
+}
+
+export function hasLocalStorageLegacyData(): boolean {
+  try {
+    const rawShops = localStorage.getItem(LOCAL_STORAGE_KEYS.SHOPS);
+    if (!rawShops) return false;
+    const parsed = JSON.parse(rawShops);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function useFirestoreGstStore(
+  user: User | null,
+  authReady: boolean,
+  isAdmin: boolean
+) {
+  const defaultMonth = getCurrentYearMonth();
+  const uid = user?.uid ?? null;
+  const userEmailLower = (user?.email ?? '').trim().toLowerCase();
+  const emailVerified = Boolean(user?.emailVerified);
+
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [cloudLoading, setCloudLoading] = useState<boolean>(true);
+  const [syncingOffline, setSyncingOffline] = useState<boolean>(false);
+
+  // Admin collections state
+  const [publicShops, setPublicShops] = useState<ShopClient[]>([]);
+  const [shopSecretsMap, setShopSecretsMap] = useState<
+    Record<
+      string,
+      { monthlyFee: number; gstPortalUsername: string; gstPortalPassword: string }
+    >
+  >({});
+  const [shopGrants, setShopGrants] = useState<ShopClientGrant[]>([]);
+  const [cloudInvoices, setCloudInvoices] = useState<GstInvoice[]>([]);
+  const [challans, setChallans] = useState<GstChallanCredit[]>([]);
+  const [firmSettings, setFirmSettings] = useState<FirmSettings>(
+    DEFAULT_FIRM_SETTINGS
+  );
+  const [feeRecords, setFeeRecords] = useState<ClientMonthlyFeeRecord[]>([]);
+
+  // Client-only state (granted shops + offline queue + cached invoices)
+  const [clientGrantedShops, setClientGrantedShops] = useState<ShopClient[]>(() => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.PROFILE);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CachedClientProfile;
+        if (Array.isArray(parsed?.shops)) return parsed.shops;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [clientGrantsLoaded, setClientGrantsLoaded] = useState<boolean>(false);
+
+  const [pendingOfflineQueue, setPendingOfflineQueue] = useState<QueuedOfflineInvoice[]>(
+    () => {
+      try {
+        const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.PENDING_QUEUE);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {
+        // ignore
+      }
+      return [];
+    }
+  );
+
+  const [cachedClientInvoices, setCachedClientInvoices] = useState<GstInvoice[]>(() => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.CACHED_INVOICES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [activeShopId, setActiveShopId] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_KEYS.ACTIVE_SHOP);
+      if (raw) return raw;
+    } catch {
+      // ignore
+    }
+    return '';
+  });
+
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_KEYS.SELECTED_MONTH);
+      if (raw && /^\d{4}-\d{2}$/.test(raw)) return raw;
+    } catch {
+      // ignore
+    }
+    return defaultMonth;
+  });
+
+  // Track online/offline browser events
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEYS.ACTIVE_SHOP, activeShopId);
+    } catch {
+      // ignore
+    }
+  }, [activeShopId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEYS.SELECTED_MONTH, selectedMonth);
+    } catch {
+      // ignore
+    }
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        OFFLINE_CLIENT_KEYS.PENDING_QUEUE,
+        JSON.stringify(pendingOfflineQueue)
+      );
+    } catch {
+      // ignore
+    }
+  }, [pendingOfflineQueue]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        OFFLINE_CLIENT_KEYS.CACHED_INVOICES,
+        JSON.stringify(cachedClientInvoices)
+      );
+    } catch {
+      // ignore
+    }
+  }, [cachedClientInvoices]);
+
+  // ===========================================================================
+  // 1. CONSULTANT ADMIN REAL-TIME SUBSCRIPTIONS
+  // ===========================================================================
+  useEffect(() => {
+    if (!authReady || !uid || !isAdmin || !emailVerified) {
+      if (authReady && !uid) {
+        setCloudLoading(false);
+      }
+      return;
+    }
+
+    setCloudLoading(true);
+    let shopsLoaded = false;
+    let invoicesLoaded = false;
+    const maybeFinishLoading = () => {
+      if (shopsLoaded && invoicesLoaded) setCloudLoading(false);
+    };
+
+    const unsubShops = onSnapshot(
+      query(collection(db, 'shops'), limit(200)),
+      (snap) => {
+        const list: ShopClient[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopName: String(data.shopName ?? ''),
+            gstin: String(data.gstin ?? ''),
+            ownerName: String(data.ownerName ?? ''),
+            stateCode: String(data.stateCode ?? '15'),
+            stateName: String(data.stateName ?? 'Mizoram'),
+            address: String(data.address ?? ''),
+            phone: String(data.phone ?? ''),
+            monthlyFee: 1500,
+            registrationType:
+              data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+            createdAt: toIsoString(data.createdAt),
+          };
+        });
+        setPublicShops(list);
+        shopsLoaded = true;
+        maybeFinishLoading();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'shops')
+    );
+
+    const unsubSecrets = onSnapshot(
+      query(collection(db, 'shopSecrets'), limit(200)),
+      (snap) => {
+        const map: Record<
+          string,
+          { monthlyFee: number; gstPortalUsername: string; gstPortalPassword: string }
+        > = {};
+        for (const d of snap.docs) {
+          const data = d.data();
+          map[d.id] = {
+            monthlyFee: typeof data.monthlyFee === 'number' ? data.monthlyFee : 1500,
+            gstPortalUsername: String(data.gstPortalUsername ?? ''),
+            gstPortalPassword: String(data.gstPortalPassword ?? ''),
+          };
+        }
+        setShopSecretsMap(map);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'shopSecrets')
+    );
+
+    const unsubGrants = onSnapshot(
+      query(collection(db, 'shopGrants'), limit(500)),
+      (snap) => {
+        const list: ShopClientGrant[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            shopName: String(data.shopName ?? ''),
+            email: String(data.email ?? ''),
+            active: Boolean(data.active),
+            grantedBy: String(data.grantedBy ?? ''),
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        });
+        setShopGrants(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'shopGrants')
+    );
+
+    const unsubInvoices = onSnapshot(
+      query(collection(db, 'invoices'), orderBy('createdAt', 'desc'), limit(500)),
+      (snap) => {
+        const list: GstInvoice[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            category: data.category,
+            invoiceNo: String(data.invoiceNo ?? ''),
+            date: String(data.date ?? ''),
+            partyName: String(data.partyName ?? ''),
+            partyGstin: String(data.partyGstin ?? ''),
+            partyStateCode: String(data.partyStateCode ?? '15'),
+            partyStateName: String(data.partyStateName ?? 'Mizoram'),
+            hsnCode: String(data.hsnCode ?? ''),
+            description: String(data.description ?? ''),
+            taxableValue: Number(data.taxableValue ?? 0),
+            gstRate: cleanGstRate(data.gstRate),
+            isInterState: Boolean(data.isInterState),
+            cgst: Number(data.cgst ?? 0),
+            sgst: Number(data.sgst ?? 0),
+            igst: Number(data.igst ?? 0),
+            totalTax: Number(data.totalTax ?? 0),
+            totalAmount: Number(data.totalAmount ?? 0),
+            taxSlabs: Array.isArray(data.taxSlabs) ? data.taxSlabs : undefined,
+            lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
+            notes: typeof data.notes === 'string' ? data.notes : undefined,
+            source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
+            createdByUid:
+              typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
+            createdByEmail:
+              typeof data.createdByEmail === 'string'
+                ? data.createdByEmail
+                : undefined,
+            createdAt: toIsoString(data.createdAt),
+          };
+        });
+        setCloudInvoices(list);
+        invoicesLoaded = true;
+        maybeFinishLoading();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'invoices')
+    );
+
+    const unsubChallans = onSnapshot(
+      query(collection(db, 'challans'), limit(300)),
+      (snap) => {
+        const list: GstChallanCredit[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            challanNo: String(data.challanNo ?? ''),
+            date: String(data.date ?? ''),
+            partyOrBank: String(data.partyOrBank ?? ''),
+            igst: Number(data.igst ?? 0),
+            cgst: Number(data.cgst ?? 0),
+            sgst: Number(data.sgst ?? 0),
+            totalAmount: Number(data.totalAmount ?? 0),
+            notes: typeof data.notes === 'string' ? data.notes : undefined,
+            createdAt: toIsoString(data.createdAt),
+          };
+        });
+        setChallans(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'challans')
+    );
+
+    const unsubFeeRecords = onSnapshot(
+      query(collection(db, 'feeRecords'), limit(500)),
+      (snap) => {
+        const list: ClientMonthlyFeeRecord[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            month: String(data.month ?? ''),
+            gstr1Status: data.gstr1Status === 'Filed' ? 'Filed' : 'Pending',
+            gstr3bStatus: data.gstr3bStatus === 'Filed' ? 'Filed' : 'Pending',
+            portalStage: data.portalStage,
+            arn: typeof data.arn === 'string' ? data.arn : undefined,
+            feeAmount: typeof data.feeAmount === 'number' ? data.feeAmount : undefined,
+            paymentStatus: data.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid',
+            paidDate: typeof data.paidDate === 'string' ? data.paidDate : undefined,
+          };
+        });
+        setFeeRecords(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'feeRecords')
+    );
+
+    const unsubFirm = onSnapshot(
+      doc(db, 'settings', 'firm'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          setFirmSettings({
+            firmName: String(data.firmName ?? DEFAULT_FIRM_SETTINGS.firmName),
+            address: String(data.address ?? ''),
+            phone: String(data.phone ?? ''),
+            upiId: String(data.upiId ?? ''),
+            qrCodeDataUrl: String(data.qrCodeDataUrl ?? ''),
+          });
+        } else {
+          setFirmSettings(DEFAULT_FIRM_SETTINGS);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, 'settings/firm')
+    );
+
+    return () => {
+      unsubShops();
+      unsubSecrets();
+      unsubGrants();
+      unsubInvoices();
+      unsubChallans();
+      unsubFeeRecords();
+      unsubFirm();
+    };
+  }, [authReady, uid, isAdmin, emailVerified]);
+
+  // ===========================================================================
+  // 2. CLIENT USER SUBSCRIPTIONS (ONLY GRANTS + GRANTED SHOPS + SHOP SALES)
+  // ===========================================================================
+  useEffect(() => {
+    if (!authReady || !uid || isAdmin || !userEmailLower || !emailVerified) {
+      return;
+    }
+
+    setCloudLoading(true);
+    setClientGrantsLoaded(false);
+
+    const grantsQuery = query(
+      collection(db, 'shopGrants'),
+      where('email', '==', userEmailLower),
+      limit(10)
+    );
+
+    const unsubGrants = onSnapshot(
+      grantsQuery,
+      async (snap) => {
+        const activeGrants: ShopClientGrant[] = snap.docs
+          .map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              shopId: String(data.shopId ?? ''),
+              shopName: String(data.shopName ?? ''),
+              email: String(data.email ?? ''),
+              active: Boolean(data.active),
+              grantedBy: String(data.grantedBy ?? ''),
+              createdAt: toIsoString(data.createdAt),
+              updatedAt: toIsoString(data.updatedAt),
+            };
+          })
+          .filter((g) => g.active);
+
+        setShopGrants(activeGrants);
+
+        if (activeGrants.length === 0) {
+          // If online and server confirms zero active grants, clear stale offline shop cache
+          if (!snap.metadata.fromCache || navigator.onLine) {
+            setClientGrantedShops([]);
+            try {
+              localStorage.removeItem(OFFLINE_CLIENT_KEYS.PROFILE);
+            } catch {
+              // ignore
+            }
+          }
+          setClientGrantsLoaded(true);
+          setCloudLoading(false);
+          return;
+        }
+
+        // Fetch non-secret public shop metadata for each granted shop
+        const loadedShops: ShopClient[] = [];
+        for (const grant of activeGrants) {
+          try {
+            const shopSnap = await getDoc(doc(db, 'shops', grant.shopId));
+            if (shopSnap.exists()) {
+              const data = shopSnap.data();
+              loadedShops.push({
+                id: shopSnap.id,
+                shopName: String(data.shopName ?? ''),
+                gstin: String(data.gstin ?? ''),
+                ownerName: String(data.ownerName ?? ''),
+                stateCode: String(data.stateCode ?? '15'),
+                stateName: String(data.stateName ?? 'Mizoram'),
+                address: String(data.address ?? ''),
+                phone: String(data.phone ?? ''),
+                monthlyFee: 0,
+                registrationType:
+                  data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+                createdAt: toIsoString(data.createdAt),
+              });
+            }
+          } catch (err) {
+            if (!isNetworkOrOfflineError(err)) {
+              handleFirestoreError(err, OperationType.GET, `shops/${grant.shopId}`);
+            }
+          }
+        }
+
+        if (loadedShops.length > 0) {
+          setClientGrantedShops(loadedShops);
+          try {
+            const cachedProfile: CachedClientProfile = {
+              uid,
+              email: userEmailLower,
+              shops: loadedShops,
+              updatedAt: new Date().toISOString(),
+            };
+            localStorage.setItem(
+              OFFLINE_CLIENT_KEYS.PROFILE,
+              JSON.stringify(cachedProfile)
+            );
+          } catch {
+            // ignore
+          }
+        }
+
+        setClientGrantsLoaded(true);
+        setCloudLoading(false);
+      },
+      (err) => {
+        if (isNetworkOrOfflineError(err)) {
+          // Offline fallback: keep cached granted shops if UID matches
+          try {
+            const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.PROFILE);
+            if (raw) {
+              const parsed = JSON.parse(raw) as CachedClientProfile;
+              if (parsed.uid === uid && Array.isArray(parsed.shops)) {
+                setClientGrantedShops(parsed.shops);
+              }
+            }
+          } catch {
+            // ignore
+          }
+          setClientGrantsLoaded(true);
+          setCloudLoading(false);
+          return;
+        }
+        handleFirestoreError(err, OperationType.LIST, 'shopGrants');
+      }
+    );
+
+    return () => unsubGrants();
+  }, [authReady, uid, isAdmin, userEmailLower, emailVerified]);
+
+  const shops = useMemo<ShopClient[]>(() => {
+    if (isAdmin) {
+      return publicShops.map((s) => ({
+        ...s,
+        monthlyFee: shopSecretsMap[s.id]?.monthlyFee ?? 1500,
+        gstPortalUsername: shopSecretsMap[s.id]?.gstPortalUsername ?? '',
+        gstPortalPassword: shopSecretsMap[s.id]?.gstPortalPassword ?? '',
+      }));
+    }
+    return clientGrantedShops;
+  }, [isAdmin, publicShops, shopSecretsMap, clientGrantedShops]);
+
+  const activeShop = useMemo(
+    () => shops.find((s) => s.id === activeShopId) ?? shops[0] ?? null,
+    [shops, activeShopId]
+  );
+
+  // Client active shop sales invoices listener
+  const activeClientShopId = !isAdmin ? activeShop?.id ?? '' : '';
+  useEffect(() => {
+    if (!authReady || !uid || isAdmin || !activeClientShopId || !emailVerified) {
+      return;
+    }
+
+    const clientInvQuery = query(
+      collection(db, 'invoices'),
+      where('shopId', '==', activeClientShopId),
+      limit(100)
+    );
+
+    const unsub = onSnapshot(
+      clientInvQuery,
+      (snap) => {
+        const list: GstInvoice[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            category: data.category,
+            invoiceNo: String(data.invoiceNo ?? ''),
+            date: String(data.date ?? ''),
+            partyName: String(data.partyName ?? ''),
+            partyGstin: String(data.partyGstin ?? ''),
+            partyStateCode: String(data.partyStateCode ?? '15'),
+            partyStateName: String(data.partyStateName ?? 'Mizoram'),
+            hsnCode: String(data.hsnCode ?? ''),
+            description: String(data.description ?? ''),
+            taxableValue: Number(data.taxableValue ?? 0),
+            gstRate: cleanGstRate(data.gstRate),
+            isInterState: Boolean(data.isInterState),
+            cgst: Number(data.cgst ?? 0),
+            sgst: Number(data.sgst ?? 0),
+            igst: Number(data.igst ?? 0),
+            totalTax: Number(data.totalTax ?? 0),
+            totalAmount: Number(data.totalAmount ?? 0),
+            taxSlabs: Array.isArray(data.taxSlabs) ? data.taxSlabs : undefined,
+            lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
+            notes: typeof data.notes === 'string' ? data.notes : undefined,
+            source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
+            createdByUid:
+              typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
+            createdByEmail:
+              typeof data.createdByEmail === 'string'
+                ? data.createdByEmail
+                : undefined,
+            createdAt: toIsoString(data.createdAt),
+          };
+        });
+        setCloudInvoices(list);
+        setCachedClientInvoices((prev) => {
+          const otherShops = prev.filter((i) => i.shopId !== activeClientShopId);
+          return [...list, ...otherShops].slice(0, 200);
+        });
+      },
+      (err) => {
+        if (isNetworkOrOfflineError(err)) {
+          return;
+        }
+        handleFirestoreError(err, OperationType.LIST, 'invoices');
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, uid, isAdmin, activeClientShopId, emailVerified]);
+
+  // Combined invoices view (Consultant: cloud; Client: cloud + cached + pending offline queue)
+  const invoices = useMemo<GstInvoice[]>(() => {
+    if (isAdmin) return cloudInvoices;
+
+    const myPending = pendingOfflineQueue
+      .filter((q) => q.uid === uid)
+      .map((q) => ({ ...q.invoice, pendingOfflineSync: true }));
+    const seenIds = new Set<string>(myPending.map((i) => i.id));
+    const merged: GstInvoice[] = [...myPending];
+
+    const baseSource = cloudInvoices.length > 0 ? cloudInvoices : cachedClientInvoices;
+    for (const inv of baseSource) {
+      if (!seenIds.has(inv.id)) {
+        seenIds.add(inv.id);
+        merged.push(inv);
+      }
+    }
+    return merged.sort((a, b) => b.date.localeCompare(a.date));
+  }, [isAdmin, cloudInvoices, cachedClientInvoices, pendingOfflineQueue, uid]);
+
+  // Auto-sync queued offline invoices whenever online + authenticated + granted shops ready
+  const syncingRef = useRef(false);
+  const syncOfflineInvoicesNow = useCallback(async () => {
+    if (
+      syncingRef.current ||
+      !isOnline ||
+      !authReady ||
+      !uid ||
+      !userEmailLower ||
+      !emailVerified ||
+      isAdmin
+    ) {
+      return { synced: 0, remaining: pendingOfflineQueue.length };
+    }
+
+    const mine = pendingOfflineQueue.filter((q) => q.uid === uid);
+    if (mine.length === 0) return { synced: 0, remaining: 0 };
+
+    syncingRef.current = true;
+    setSyncingOffline(true);
+    let syncedCount = 0;
+    const failedItems: QueuedOfflineInvoice[] = [];
+
+    for (const item of mine) {
+      try {
+        const docPayload = buildInvoiceFirestoreDoc(
+          item.invoice,
+          uid,
+          userEmailLower,
+          'CLIENT',
+          true
+        );
+        await setDoc(doc(db, 'invoices', item.invoice.id), docPayload);
+        syncedCount += 1;
+      } catch (err) {
+        if (isNetworkOrOfflineError(err)) {
+          failedItems.push(item);
+        } else {
+          failedItems.push(item);
+          handleFirestoreError(err, OperationType.CREATE, `invoices/${item.invoice.id}`);
+        }
+      }
+    }
+
+    setPendingOfflineQueue((prev) => {
+      const others = prev.filter((q) => q.uid !== uid);
+      return [...others, ...failedItems];
+    });
+    setSyncingOffline(false);
+    syncingRef.current = false;
+
+    return { synced: syncedCount, remaining: failedItems.length };
+  }, [
+    isOnline,
+    authReady,
+    uid,
+    userEmailLower,
+    emailVerified,
+    isAdmin,
+    pendingOfflineQueue,
+  ]);
+
+  useEffect(() => {
+    if (
+      isOnline &&
+      authReady &&
+      uid &&
+      !isAdmin &&
+      clientGrantsLoaded &&
+      pendingOfflineQueue.some((q) => q.uid === uid)
+    ) {
+      void syncOfflineInvoicesNow();
+    }
+  }, [
+    isOnline,
+    authReady,
+    uid,
+    isAdmin,
+    clientGrantsLoaded,
+    pendingOfflineQueue,
+    syncOfflineInvoicesNow,
+  ]);
+
+  // ===========================================================================
+  // 3. MUTATION HANDLERS (ALL GUARDED + handleFirestoreError)
+  // ===========================================================================
+
+  const addShop = async (shop: Omit<ShopClient, 'id' | 'createdAt'>) => {
+    const id = `shop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const fullShop: ShopClient = {
+      ...shop,
+      id,
+      createdAt: new Date().toISOString(),
+    };
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'shops', id), buildShopPublicDoc(fullShop, true));
+    batch.set(doc(db, 'shopSecrets', id), buildShopSecretDoc(fullShop));
+    try {
+      await batch.commit();
+      setActiveShopId(id);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `shops/${id}`);
+    }
+    return fullShop;
+  };
+
+  const updateShop = async (
+    id: string,
+    patch: Partial<Omit<ShopClient, 'id' | 'createdAt'>>
+  ) => {
+    const existingShop = shops.find((s) => s.id === id);
+    if (!existingShop) return;
+    const merged: ShopClient = { ...existingShop, ...patch };
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'shops', id), buildShopPublicDoc(merged, false));
+    batch.set(doc(db, 'shopSecrets', id), buildShopSecretDoc(merged));
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `shops/${id}`);
+    }
+  };
+
+  const deleteShop = async (id: string) => {
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'shops', id));
+      batch.delete(doc(db, 'shopSecrets', id));
+      for (const grant of shopGrants.filter((g) => g.shopId === id)) {
+        batch.delete(doc(db, 'shopGrants', grant.id));
+      }
+      for (const inv of cloudInvoices.filter((i) => i.shopId === id)) {
+        batch.delete(doc(db, 'invoices', inv.id));
+      }
+      for (const ch of challans.filter((c) => c.shopId === id)) {
+        batch.delete(doc(db, 'challans', ch.id));
+      }
+      for (const rec of feeRecords.filter((r) => r.shopId === id)) {
+        batch.delete(doc(db, 'feeRecords', rec.id));
+      }
+      await batch.commit();
+      if (activeShopId === id) {
+        setActiveShopId(shops.find((s) => s.id !== id)?.id ?? '');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `shops/${id}`);
+    }
+  };
+
+  const addInvoice = async (
+    invoice: Omit<GstInvoice, 'id' | 'createdAt'>
+  ): Promise<GstInvoice> => {
+    if (!uid || !userEmailLower) {
+      throw new Error('Must be signed in to save invoice.');
+    }
+    const id = `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const source: 'CONSULTANT' | 'CLIENT' = isAdmin ? 'CONSULTANT' : 'CLIENT';
+    const created: GstInvoice = {
+      ...invoice,
+      id,
+      source,
+      createdByUid: uid,
+      createdByEmail: userEmailLower,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Offline path for clients (or network failure fallback)
+    if (!isAdmin && !navigator.onLine) {
+      const offlineInvoice: GstInvoice = { ...created, pendingOfflineSync: true };
+      setPendingOfflineQueue((prev) => [
+        ...prev,
+        { uid, email: userEmailLower, invoice: offlineInvoice },
+      ]);
+      return offlineInvoice;
+    }
+
+    const docPayload = buildInvoiceFirestoreDoc(
+      created,
+      uid,
+      userEmailLower,
+      source,
+      true
+    );
+    try {
+      await setDoc(doc(db, 'invoices', id), docPayload);
+      return created;
+    } catch (err) {
+      if (!isAdmin && isNetworkOrOfflineError(err)) {
+        const offlineInvoice: GstInvoice = { ...created, pendingOfflineSync: true };
+        setPendingOfflineQueue((prev) => [
+          ...prev,
+          { uid, email: userEmailLower, invoice: offlineInvoice },
+        ]);
+        return offlineInvoice;
+      }
+      handleFirestoreError(err, OperationType.CREATE, `invoices/${id}`);
+    }
+  };
+
+  const addInvoicesBulk = async (
+    items: Omit<GstInvoice, 'id' | 'createdAt'>[]
+  ): Promise<GstInvoice[]> => {
+    if (!uid || !userEmailLower || items.length === 0) return [];
+    const nowIso = new Date().toISOString();
+    const baseTs = Date.now();
+
+    const createdList: GstInvoice[] = items.map((item, idx) => {
+      const source: 'CONSULTANT' | 'CLIENT' =
+        isAdmin && item.source !== 'CLIENT' ? 'CONSULTANT' : 'CLIENT';
+      return {
+        ...item,
+        id: `inv-${baseTs}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        source,
+        createdByUid: uid,
+        createdByEmail: userEmailLower,
+        createdAt: nowIso,
+      };
+    });
+
+    try {
+      for (let i = 0; i < createdList.length; i += 400) {
+        const chunk = createdList.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const inv of chunk) {
+          const itemSource: 'CONSULTANT' | 'CLIENT' =
+            inv.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT';
+          batch.set(
+            doc(db, 'invoices', inv.id),
+            buildInvoiceFirestoreDoc(inv, uid, userEmailLower, itemSource, true)
+          );
+        }
+        await batch.commit();
+      }
+      return createdList;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'invoices');
+    }
+  };
+
+  const updateInvoice = async (
+    id: string,
+    patch: Partial<Omit<GstInvoice, 'id' | 'createdAt'>>
+  ) => {
+    if (!uid || !userEmailLower) return;
+    const existingInv = cloudInvoices.find((i) => i.id === id);
+    if (!existingInv) return;
+    const merged: GstInvoice = { ...existingInv, ...patch };
+    const docPayload = buildInvoiceFirestoreDoc(
+      merged,
+      existingInv.createdByUid ?? uid,
+      existingInv.createdByEmail ?? userEmailLower,
+      existingInv.source ?? 'CONSULTANT',
+      false
+    );
+    try {
+      await setDoc(doc(db, 'invoices', id), docPayload, { merge: true });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `invoices/${id}`);
+    }
+  };
+
+  const deleteInvoice = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'invoices', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `invoices/${id}`);
+    }
+  };
+
+  const addChallansBulk = async (
+    items: Omit<GstChallanCredit, 'id' | 'createdAt'>[]
+  ) => {
+    if (items.length === 0) return [];
+    const nowIso = new Date().toISOString();
+    const baseTs = Date.now();
+    const createdList: GstChallanCredit[] = items.map((item, idx) => ({
+      ...item,
+      id: `ch-${baseTs}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: nowIso,
+    }));
+
+    try {
+      for (let i = 0; i < createdList.length; i += 400) {
+        const chunk = createdList.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const ch of chunk) {
+          const payload: Record<string, unknown> = {
+            id: cleanId(ch.id, 64),
+            shopId: cleanId(ch.shopId, 64),
+            challanNo: cleanStr(ch.challanNo, 80) || 'CHALLAN',
+            date: normalizeDateStr(ch.date),
+            partyOrBank: cleanStr(ch.partyOrBank, 160),
+            igst: cleanNum(ch.igst),
+            cgst: cleanNum(ch.cgst),
+            sgst: cleanNum(ch.sgst),
+            totalAmount: cleanNum(ch.totalAmount),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          const cleanNotes = cleanStr(ch.notes, 400);
+          if (cleanNotes) payload.notes = cleanNotes;
+          batch.set(doc(db, 'challans', ch.id), payload);
+        }
+        await batch.commit();
+      }
+      return createdList;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'challans');
+    }
+  };
+
+  const deleteChallan = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'challans', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `challans/${id}`);
+    }
+  };
+
+  const updateFirmSettings = async (patch: Partial<FirmSettings>) => {
+    const next: FirmSettings = { ...firmSettings, ...patch };
+    const payload = {
+      firmName: cleanStr(next.firmName, 160) || 'K9 GST Desk',
+      address: cleanStr(next.address, 300),
+      phone: cleanStr(next.phone, 32),
+      upiId: cleanStr(next.upiId, 120),
+      qrCodeDataUrl: cleanStr(next.qrCodeDataUrl, 50000),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'settings', 'firm'), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/firm');
+    }
+  };
+
+  const upsertFeeRecord = async (
+    shopId: string,
+    month: string,
+    patch: Partial<Omit<ClientMonthlyFeeRecord, 'id' | 'shopId' | 'month'>>
+  ) => {
+    const id = cleanId(`${shopId}_${month}`, 96);
+    const existingRec = feeRecords.find((r) => r.id === id);
+    const merged: ClientMonthlyFeeRecord = {
+      id,
+      shopId: cleanId(shopId, 64),
+      month: cleanStr(month, 12),
+      gstr1Status: existingRec?.gstr1Status ?? 'Pending',
+      gstr3bStatus: existingRec?.gstr3bStatus ?? 'Pending',
+      paymentStatus: existingRec?.paymentStatus ?? 'Unpaid',
+      ...existingRec,
+      ...patch,
+    };
+
+    const payload: Record<string, unknown> = {
+      id: merged.id,
+      shopId: merged.shopId,
+      month: merged.month,
+      gstr1Status: merged.gstr1Status === 'Filed' ? 'Filed' : 'Pending',
+      gstr3bStatus: merged.gstr3bStatus === 'Filed' ? 'Filed' : 'Pending',
+      paymentStatus: merged.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid',
+      updatedAt: serverTimestamp(),
+    };
+    if (
+      merged.portalStage === 'PENDING' ||
+      merged.portalStage === 'GSTR1_FILED' ||
+      merged.portalStage === 'GSTR3B_PAID_FILED'
+    ) {
+      payload.portalStage = merged.portalStage;
+    }
+    const cleanArn = cleanStr(merged.arn, 80);
+    if (cleanArn) payload.arn = cleanArn;
+    if (
+      typeof merged.feeAmount === 'number' &&
+      Number.isFinite(merged.feeAmount) &&
+      merged.feeAmount >= 0
+    ) {
+      payload.feeAmount = merged.feeAmount;
+    }
+    const cleanPaidDate = cleanStr(merged.paidDate, 20);
+    if (cleanPaidDate) payload.paidDate = cleanPaidDate;
+
+    try {
+      await setDoc(doc(db, 'feeRecords', id), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `feeRecords/${id}`);
+    }
+  };
+
+  // Client Access Grants Management (Consultant Admin Only)
+  const grantClientAccess = async (shopId: string, rawEmail: string) => {
+    const email = rawEmail.trim().toLowerCase();
+    if (!email || !email.includes('@') || email.length > 80) {
+      throw new Error('Please enter a valid Google email address (max 80 chars).');
+    }
+    if (email === CONSULTANT_ADMIN_EMAIL) {
+      throw new Error('Consultant admin already has full access to all shops.');
+    }
+    const shop = shops.find((s) => s.id === shopId);
+    if (!shop) throw new Error('Selected shop not found.');
+
+    const grantId = buildGrantId(shop.id, email);
+    const emailKey = encodeEmailKey(email);
+    if (!emailKey || grantId.length > 128) {
+      throw new Error('Invalid email or shop ID format.');
+    }
+
+    try {
+      await setDoc(doc(db, 'shopGrants', grantId), {
+        id: grantId,
+        shopId: shop.id,
+        shopName: cleanStr(shop.shopName, 160),
+        email,
+        active: true,
+        grantedBy: userEmailLower || CONSULTANT_ADMIN_EMAIL,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `shopGrants/${grantId}`);
+    }
+  };
+
+  const toggleClientAccess = async (grantId: string, active: boolean) => {
+    const existingGrant = shopGrants.find((g) => g.id === grantId);
+    if (!existingGrant) return;
+    try {
+      await setDoc(
+        doc(db, 'shopGrants', grantId),
+        {
+          id: existingGrant.id,
+          shopId: existingGrant.shopId,
+          shopName: cleanStr(existingGrant.shopName, 160),
+          email: existingGrant.email.toLowerCase(),
+          active,
+          grantedBy: userEmailLower || CONSULTANT_ADMIN_EMAIL,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `shopGrants/${grantId}`);
+    }
+  };
+
+  const revokeClientAccess = async (grantId: string) => {
+    try {
+      await deleteDoc(doc(db, 'shopGrants', grantId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `shopGrants/${grantId}`);
+    }
+  };
+
+  const restoreBackupPayload = async (backup: TaxDeskBackupPayload) => {
+    if (!uid || !userEmailLower || !isAdmin) return;
+    const normalizedShops: ShopClient[] = backup.shops.map((s) => ({
+      ...s,
+      id: cleanId(s.id, 64),
+      monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
+      registrationType:
+        s.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+    }));
+
+    const ops: Array<{
+      ref: ReturnType<typeof doc>;
+      data: Record<string, unknown>;
+    }> = [];
+
+    for (const shop of normalizedShops) {
+      ops.push({
+        ref: doc(db, 'shops', shop.id),
+        data: buildShopPublicDoc(shop, true),
+      });
+      ops.push({
+        ref: doc(db, 'shopSecrets', shop.id),
+        data: buildShopSecretDoc(shop),
+      });
+    }
+
+    for (const inv of backup.invoices ?? []) {
+      const id = cleanId(inv.id, 64);
+      ops.push({
+        ref: doc(db, 'invoices', id),
+        data: buildInvoiceFirestoreDoc(
+          { ...inv, id, shopId: cleanId(inv.shopId, 64) },
+          uid,
+          userEmailLower,
+          inv.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
+          true
+        ),
+      });
+    }
+
+    for (const ch of backup.challans ?? []) {
+      const id = cleanId(ch.id, 64);
+      const payload: Record<string, unknown> = {
+        id,
+        shopId: cleanId(ch.shopId, 64),
+        challanNo: cleanStr(ch.challanNo, 80) || 'CHALLAN',
+        date: normalizeDateStr(ch.date),
+        partyOrBank: cleanStr(ch.partyOrBank, 160),
+        igst: cleanNum(ch.igst),
+        cgst: cleanNum(ch.cgst),
+        sgst: cleanNum(ch.sgst),
+        totalAmount: cleanNum(ch.totalAmount),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      const cleanNotes = cleanStr(ch.notes, 400);
+      if (cleanNotes) payload.notes = cleanNotes;
+      ops.push({ ref: doc(db, 'challans', id), data: payload });
+    }
+
+    for (const rec of backup.feeRecords ?? []) {
+      const id = cleanId(rec.id, 96);
+      const payload: Record<string, unknown> = {
+        id,
+        shopId: cleanId(rec.shopId, 64),
+        month: cleanStr(rec.month, 12),
+        gstr1Status: rec.gstr1Status === 'Filed' ? 'Filed' : 'Pending',
+        gstr3bStatus: rec.gstr3bStatus === 'Filed' ? 'Filed' : 'Pending',
+        paymentStatus: rec.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid',
+        updatedAt: serverTimestamp(),
+      };
+      if (rec.portalStage) payload.portalStage = rec.portalStage;
+      if (rec.arn) payload.arn = cleanStr(rec.arn, 80);
+      if (typeof rec.feeAmount === 'number') payload.feeAmount = rec.feeAmount;
+      if (rec.paidDate) payload.paidDate = cleanStr(rec.paidDate, 20);
+      ops.push({ ref: doc(db, 'feeRecords', id), data: payload });
+    }
+
+    if (backup.firmSettings) {
+      ops.push({
+        ref: doc(db, 'settings', 'firm'),
+        data: {
+          firmName: cleanStr(backup.firmSettings.firmName, 160) || 'K9 GST Desk',
+          address: cleanStr(backup.firmSettings.address, 300),
+          phone: cleanStr(backup.firmSettings.phone, 32),
+          upiId: cleanStr(backup.firmSettings.upiId, 120),
+          qrCodeDataUrl: cleanStr(backup.firmSettings.qrCodeDataUrl, 50000),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+
+    try {
+      for (let i = 0; i < ops.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const op of ops.slice(i, i + 400)) {
+          batch.set(op.ref, op.data);
+        }
+        await batch.commit();
+      }
+      if (backup.activeShopId) {
+        setActiveShopId(cleanId(backup.activeShopId, 64));
+      } else if (normalizedShops[0]) {
+        setActiveShopId(normalizedShops[0].id);
+      }
+      if (backup.selectedMonth && /^\d{4}-\d{2}$/.test(backup.selectedMonth)) {
+        setSelectedMonth(backup.selectedMonth);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'restoreBackup');
+    }
+  };
+
+  const resetDemoData = async () => {
+    const currentMonth = getCurrentYearMonth();
+    await restoreBackupPayload({
+      app: 'K9 GST Desk',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      shops: SEED_SHOPS,
+      invoices: createSeedInvoices(currentMonth),
+      challans: [],
+      firmSettings: DEFAULT_FIRM_SETTINGS,
+      feeRecords: createSeedFeeRecords(currentMonth),
+      activeShopId: SEED_SHOPS[0].id,
+      selectedMonth: currentMonth,
+    });
+  };
+
+  const migrateLocalStorageToCloud = async () => {
+    try {
+      const rawShops = localStorage.getItem(LOCAL_STORAGE_KEYS.SHOPS);
+      const rawInvoices = localStorage.getItem(LOCAL_STORAGE_KEYS.INVOICES);
+      const rawChallans = localStorage.getItem(LOCAL_STORAGE_KEYS.CHALLANS);
+      const rawFirm = localStorage.getItem(LOCAL_STORAGE_KEYS.FIRM_SETTINGS);
+      const rawFees = localStorage.getItem(LOCAL_STORAGE_KEYS.FEE_RECORDS);
+      const parsedShops: ShopClient[] = rawShops ? JSON.parse(rawShops) : [];
+      if (!Array.isArray(parsedShops) || parsedShops.length === 0) return false;
+
+      await restoreBackupPayload({
+        app: 'K9 GST Desk',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        shops: parsedShops,
+        invoices: rawInvoices ? JSON.parse(rawInvoices) : [],
+        challans: rawChallans ? JSON.parse(rawChallans) : [],
+        firmSettings: rawFirm
+          ? { ...DEFAULT_FIRM_SETTINGS, ...JSON.parse(rawFirm) }
+          : DEFAULT_FIRM_SETTINGS,
+        feeRecords: rawFees ? JSON.parse(rawFees) : [],
+        activeShopId:
+          localStorage.getItem(LOCAL_STORAGE_KEYS.ACTIVE_SHOP) ||
+          parsedShops[0].id,
+        selectedMonth:
+          localStorage.getItem(LOCAL_STORAGE_KEYS.SELECTED_MONTH) ||
+          getCurrentYearMonth(),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const pendingOfflineCount = useMemo(
+    () => pendingOfflineQueue.filter((q) => q.uid === uid).length,
+    [pendingOfflineQueue, uid]
+  );
+
+  return {
+    shops,
+    invoices,
+    challans,
+    firmSettings,
+    feeRecords,
+    shopGrants,
+    activeShop,
+    activeShopId: activeShop?.id ?? activeShopId,
+    setActiveShopId,
+    selectedMonth,
+    setSelectedMonth,
+    cloudLoading,
+    clientGrantsLoaded,
+    isOnline,
+    syncingOffline,
+    pendingOfflineCount,
+    syncOfflineInvoicesNow,
+    addShop,
+    updateShop,
+    deleteShop,
+    addInvoice,
+    addInvoicesBulk,
+    updateInvoice,
+    deleteInvoice,
+    addChallansBulk,
+    deleteChallan,
+    updateFirmSettings,
+    upsertFeeRecord,
+    grantClientAccess,
+    toggleClientAccess,
+    revokeClientAccess,
+    resetDemoData,
+    restoreBackupPayload,
+    migrateLocalStorageToCloud,
+  };
+}

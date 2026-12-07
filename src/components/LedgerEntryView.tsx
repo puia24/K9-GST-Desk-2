@@ -1,5 +1,5 @@
-import { Edit3, Plus, Printer, Search, Trash2 } from 'lucide-react';
-import { FormEvent, useMemo, useState } from 'react';
+import { Edit3, Plus, Printer, Search, Trash2, Upload } from 'lucide-react';
+import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
 import {
   formatINR,
   getStateByCode,
@@ -20,6 +20,7 @@ import {
   getInvoiceTaxSlabs,
   round2,
 } from '../utils/gstCalculations';
+import { parseClientOfflineJsonText } from '../utils/offlineExport';
 import { SmartUploadImportPanel } from './SmartUploadImportPanel';
 
 interface LedgerEntryViewProps {
@@ -99,6 +100,8 @@ export function LedgerEntryView({
   const [filterCategory, setFilterCategory] = useState<'ALL' | EntryCategory>('ALL');
   const [periodScope, setPeriodScope] = useState<'MONTH' | 'ALL'>('MONTH');
   const [searchQuery, setSearchQuery] = useState('');
+  const clientJsonInputRef = useRef<HTMLInputElement | null>(null);
+  const [clientImportMsg, setClientImportMsg] = useState('');
 
   const shopStateCode = shop?.stateCode ?? '15';
   const isCompositionSale = isComposition && category !== 'PURCHASE_B2B';
@@ -999,17 +1002,87 @@ export function LedgerEntryView({
             </div>
           </div>
 
-          <div className="relative w-full lg:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
             <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search invoice, party, GSTIN..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              ref={clientJsonInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file || !shop) return;
+                const text = await file.text();
+                const parsed = parseClientOfflineJsonText(text);
+                if (!parsed) {
+                  setClientImportMsg('Invalid client offline JSON export file.');
+                  return;
+                }
+                const existingKeys = new Set(
+                  invoices
+                    .filter((i) => i.shopId === shop.id)
+                    .map((i) => `${i.invoiceNo.trim().toLowerCase()}__${i.date}`)
+                );
+                const toImport = parsed.invoices
+                  .filter(
+                    (inv) =>
+                      inv.category !== 'PURCHASE_B2B' &&
+                      !existingKeys.has(
+                        `${inv.invoiceNo.trim().toLowerCase()}__${inv.date}`
+                      )
+                  )
+                  .map(
+                    ({
+                      id: _id,
+                      createdAt: _createdAt,
+                      pendingOfflineSync: _pending,
+                      ...rest
+                    }) => ({
+                      ...rest,
+                      shopId: shop.id,
+                      source: 'CLIENT' as const,
+                      createdByEmail: parsed.clientEmail || rest.createdByEmail,
+                    })
+                  );
+                if (toImport.length === 0) {
+                  setClientImportMsg(
+                    `All invoices from ${file.name} are already in ${shop.shopName} ledger.`
+                  );
+                  return;
+                }
+                onAddInvoicesBulk(toImport);
+                setClientImportMsg(
+                  `Imported ${toImport.length} offline client ${
+                    toImport.length === 1 ? 'invoice' : 'invoices'
+                  } into ${shop.shopName}.`
+                );
+              }}
             />
+            <button
+              type="button"
+              onClick={() => clientJsonInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-md hover:bg-teal-100 whitespace-nowrap cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import Client Offline JSON
+            </button>
+            <div className="relative flex-1 lg:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search invoice, party, GSTIN..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
           </div>
         </div>
+        {clientImportMsg && (
+          <div className="px-5 py-2.5 bg-teal-50/70 border-b border-teal-200 text-xs font-medium text-teal-900">
+            {clientImportMsg}
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -1059,7 +1132,12 @@ export function LedgerEntryView({
                         {typeLabel}
                       </td>
                       <td className="px-4 py-2.5 font-mono font-medium text-slate-900 whitespace-nowrap">
-                        {inv.invoiceNo}
+                        <div>{inv.invoiceNo}</div>
+                        {inv.source === 'CLIENT' && (
+                          <div className="text-[10px] font-sans font-medium text-teal-700">
+                            Via Client{inv.createdByEmail ? ` · ${inv.createdByEmail}` : ''}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="font-medium text-slate-900">{inv.partyName}</div>

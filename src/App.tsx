@@ -1,28 +1,51 @@
+import { CloudUpload, LogOut } from 'lucide-react';
 import { useState } from 'react';
+import { PendingApprovalScreen, SignInScreen } from './components/AuthGateView';
 import { ClientShopsView } from './components/ClientShopsView';
 import { ConsultantBillingView } from './components/ConsultantBillingView';
 import { DashboardReturnsView } from './components/DashboardReturnsView';
 import { InvoiceGeneratorView } from './components/InvoiceGeneratorView';
 import { LedgerEntryView } from './components/LedgerEntryView';
 import { PrintableInvoiceModal } from './components/PrintableInvoiceModal';
-import { OfflineIndicator } from './components/PWAInstallButton';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { Sidebar, WorkspaceTab } from './components/Sidebar';
-import { useGstStore } from './hooks/useGstStore';
+import { useAuth } from './hooks/useAuth';
+import {
+  hasLocalStorageLegacyData,
+  useFirestoreGstStore,
+} from './hooks/useFirestoreGstStore';
 import { useLocalDriveBackup } from './hooks/useLocalDriveBackup';
 import { GstInvoice } from './types/gst';
 
 export default function App() {
+  const {
+    user,
+    authReady,
+    isAdmin,
+    authError,
+    signingIn,
+    signInWithGoogle,
+    signOutUser,
+  } = useAuth();
+
   const {
     shops,
     invoices,
     challans,
     firmSettings,
     feeRecords,
+    shopGrants,
     activeShop,
     activeShopId,
     setActiveShopId,
     selectedMonth,
     setSelectedMonth,
+    cloudLoading,
+    clientGrantsLoaded,
+    isOnline,
+    syncingOffline,
+    pendingOfflineCount,
+    syncOfflineInvoicesNow,
     addShop,
     updateShop,
     deleteShop,
@@ -34,9 +57,13 @@ export default function App() {
     deleteChallan,
     updateFirmSettings,
     upsertFeeRecord,
+    grantClientAccess,
+    toggleClientAccess,
+    revokeClientAccess,
     resetDemoData,
     restoreBackupPayload,
-  } = useGstStore();
+    migrateLocalStorageToCloud,
+  } = useFirestoreGstStore(user, authReady, isAdmin);
 
   const backup = useLocalDriveBackup({
     shops,
@@ -50,6 +77,133 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('dashboard');
   const [previewInvoice, setPreviewInvoice] = useState<GstInvoice | null>(null);
+  const [migratingLocal, setMigratingLocal] = useState(false);
+  const [migrationNotice, setMigrationNotice] = useState('');
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-6">
+        <div className="k9-surface px-6 py-5 text-sm font-medium text-slate-700">
+          Loading K9 GST Desk...
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <SignInScreen
+        authError={authError}
+        signingIn={signingIn}
+        onSignIn={() => void signInWithGoogle()}
+      />
+    );
+  }
+
+  // Client Mode (any verified signed-in user who is NOT Consultant Admin)
+  if (!isAdmin) {
+    if (shops.length === 0 && !clientGrantsLoaded && isOnline) {
+      return (
+        <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-6">
+          <div className="k9-surface px-6 py-5 text-sm font-medium text-slate-700">
+            Checking your Invoice Generator authorization...
+          </div>
+        </div>
+      );
+    }
+
+    if (shops.length === 0) {
+      return (
+        <PendingApprovalScreen
+          userEmail={user.email ?? 'Unknown account'}
+          onSignOut={() => void signOutUser()}
+        />
+      );
+    }
+
+    return (
+      <div className="min-h-screen bg-[#f3f5f8] text-slate-900">
+        <header className="no-print bg-[#0f172a] text-white border-b border-slate-800 px-4 sm:px-6 py-3">
+          <div className="max-w-[1400px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className="w-4 h-4"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M5 4v16" />
+                  <path d="M13 4 6.5 11.5 13 20" />
+                  <path d="M17 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
+                </svg>
+              </span>
+              <div>
+                <div className="font-display text-base font-bold tracking-tight">
+                  K9 GST Desk · Client Invoice Generator
+                </div>
+                <div className="text-[11px] text-slate-300 font-mono">
+                  {user.email}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {shops.length > 1 && (
+                <select
+                  value={activeShop?.id ?? ''}
+                  onChange={(e) => setActiveShopId(e.target.value)}
+                  className="bg-slate-800 border border-slate-700 rounded-md px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                >
+                  {shops.map((s) => (
+                    <option key={s.id} value={s.id} className="bg-slate-900">
+                      {s.shopName}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <PWAInstallButton compact tone="dark" />
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 border border-slate-700 rounded-md hover:bg-slate-700 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-[1400px] mx-auto p-4 sm:p-6 lg:px-9 lg:py-8">
+          <InvoiceGeneratorView
+            key={activeShop?.id ?? 'client-no-shop'}
+            shop={activeShop}
+            invoices={invoices}
+            onSaveToSalesLedger={addInvoice}
+            onGoToClients={() => {}}
+            clientMode
+            clientEmail={user.email ?? ''}
+            isOnline={isOnline}
+            pendingOfflineCount={pendingOfflineCount}
+            syncingOffline={syncingOffline}
+            onSyncOfflineNow={syncOfflineInvoicesNow}
+          />
+        </main>
+
+        <OfflineIndicator />
+      </div>
+    );
+  }
+
+  const showLegacyMigrationBanner =
+    !cloudLoading && shops.length === 0 && hasLocalStorageLegacyData();
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-[#f3f5f8] text-slate-900">
@@ -61,10 +215,50 @@ export default function App() {
         onSelectTab={setActiveTab}
         onQuickAddShop={() => setActiveTab('clients')}
         backup={backup}
-        onRestoreBackup={restoreBackupPayload}
+        onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
+        userEmail={user.email ?? undefined}
+        isOnline={isOnline}
+        onSignOut={() => void signOutUser()}
       />
 
-      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:px-9 lg:py-8 max-w-[1400px]">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:px-9 lg:py-8 max-w-[1400px] space-y-5">
+        {showLegacyMigrationBanner && (
+          <div className="no-print k9-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-teal-200 bg-teal-50/50">
+            <div className="text-xs text-slate-700">
+              <div className="font-semibold text-slate-900">
+                Existing Browser Data Found
+              </div>
+              <p className="mt-0.5 text-slate-600">
+                Your cloud database is currently empty. Import your existing local shops and invoices into Firestore so clients can sync live with your dashboard.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={migratingLocal}
+              onClick={async () => {
+                setMigratingLocal(true);
+                const ok = await migrateLocalStorageToCloud();
+                setMigrationNotice(
+                  ok
+                    ? 'Synced local browser shops & invoices to Cloud Firestore.'
+                    : 'No local data needed migration.'
+                );
+                setMigratingLocal(false);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+            >
+              <CloudUpload className="w-4 h-4" />
+              {migratingLocal ? 'Syncing to Cloud...' : 'Sync Local Data to Cloud'}
+            </button>
+          </div>
+        )}
+
+        {migrationNotice && (
+          <div className="no-print text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2.5">
+            {migrationNotice}
+          </div>
+        )}
+
         {activeTab === 'dashboard' && (
           <DashboardReturnsView
             shop={activeShop}
@@ -73,7 +267,9 @@ export default function App() {
             feeRecords={feeRecords}
             selectedMonth={selectedMonth}
             onChangeMonth={setSelectedMonth}
-            onUpsertFeeRecord={upsertFeeRecord}
+            onUpsertFeeRecord={(shopId, month, patch) =>
+              void upsertFeeRecord(shopId, month, patch)
+            }
             onGoToEntry={() => setActiveTab('ledger')}
             onGoToClients={() => setActiveTab('clients')}
             onPreviewInvoice={setPreviewInvoice}
@@ -88,12 +284,12 @@ export default function App() {
             challans={challans}
             selectedMonth={selectedMonth}
             onChangeMonth={setSelectedMonth}
-            onAddInvoice={addInvoice}
-            onAddInvoicesBulk={addInvoicesBulk}
-            onUpdateInvoice={updateInvoice}
-            onDeleteInvoice={deleteInvoice}
-            onAddChallansBulk={addChallansBulk}
-            onDeleteChallan={deleteChallan}
+            onAddInvoice={(inv) => void addInvoice(inv)}
+            onAddInvoicesBulk={(items) => void addInvoicesBulk(items)}
+            onUpdateInvoice={(id, patch) => void updateInvoice(id, patch)}
+            onDeleteInvoice={(id) => void deleteInvoice(id)}
+            onAddChallansBulk={(items) => void addChallansBulk(items)}
+            onDeleteChallan={(id) => void deleteChallan(id)}
             onPreviewInvoice={setPreviewInvoice}
             onGoToClients={() => setActiveTab('clients')}
           />
@@ -113,14 +309,18 @@ export default function App() {
           <ClientShopsView
             shops={shops}
             invoices={invoices}
+            shopGrants={shopGrants}
             activeShopId={activeShopId}
             onSelectShop={setActiveShopId}
-            onAddShop={addShop}
-            onUpdateShop={updateShop}
-            onDeleteShop={deleteShop}
-            onResetDemo={resetDemoData}
+            onAddShop={(shop) => void addShop(shop)}
+            onUpdateShop={(id, patch) => void updateShop(id, patch)}
+            onDeleteShop={(id) => void deleteShop(id)}
+            onGrantClientAccess={grantClientAccess}
+            onToggleClientAccess={toggleClientAccess}
+            onRevokeClientAccess={revokeClientAccess}
+            onResetDemo={() => void resetDemoData()}
             backup={backup}
-            onRestoreBackup={restoreBackupPayload}
+            onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
           />
         )}
 
@@ -132,9 +332,11 @@ export default function App() {
             feeRecords={feeRecords}
             selectedMonth={selectedMonth}
             onChangeMonth={setSelectedMonth}
-            onUpdateFirmSettings={updateFirmSettings}
-            onUpdateShop={updateShop}
-            onUpsertFeeRecord={upsertFeeRecord}
+            onUpdateFirmSettings={(patch) => void updateFirmSettings(patch)}
+            onUpdateShop={(id, patch) => void updateShop(id, patch)}
+            onUpsertFeeRecord={(shopId, month, patch) =>
+              void upsertFeeRecord(shopId, month, patch)
+            }
             onGoToClients={() => setActiveTab('clients')}
           />
         )}

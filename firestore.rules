@@ -1,0 +1,399 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Master Safety Net: Default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES & IDENTITY HELPERS
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function authEmailKey() {
+      return authEmail().replace('[^a-z0-9]', '_');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && isVerified() && (
+        authEmail() == 'puia4mlbb@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function grantDocPath(shopId) {
+      return /databases/$(database)/documents/shopGrants/$(shopId + '__' + authEmailKey());
+    }
+
+    function hasShopGrant(shopId) {
+      return isSignedIn()
+        && isVerified()
+        && isValidId(shopId)
+        && exists(grantDocPath(shopId))
+        && get(grantDocPath(shopId)).data.active == true
+        && get(grantDocPath(shopId)).data.email == authEmail();
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidShopPublic(data, shopId) {
+      return data.keys().hasAll([
+          'id', 'shopName', 'gstin', 'ownerName', 'stateCode',
+          'stateName', 'address', 'phone', 'registrationType',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'shopName', 'gstin', 'ownerName', 'stateCode',
+          'stateName', 'address', 'phone', 'registrationType',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == shopId
+        && isValidId(data.id)
+        && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 160
+        && data.gstin is string && data.gstin.size() == 15 && data.gstin.matches('^[0-9A-Z]{15}$')
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.stateCode is string && data.stateCode.size() == 2 && data.stateCode.matches('^[0-9]{2}$')
+        && data.stateName is string && data.stateName.size() >= 2 && data.stateName.size() <= 80
+        && data.address is string && data.address.size() <= 300
+        && data.phone is string && data.phone.size() <= 32
+        && data.registrationType in ['REGULAR', 'COMPOSITION']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopPrivate(data, shopId) {
+      return data.keys().hasAll(['shopId', 'monthlyFee', 'gstPortalUsername', 'gstPortalPassword', 'updatedAt'])
+        && data.keys().hasOnly(['shopId', 'monthlyFee', 'gstPortalUsername', 'gstPortalPassword', 'updatedAt'])
+        && data.shopId == shopId
+        && isValidId(data.shopId)
+        && (data.monthlyFee is int || data.monthlyFee is float) && data.monthlyFee >= 0 && data.monthlyFee <= 10000000
+        && data.gstPortalUsername is string && data.gstPortalUsername.size() <= 120
+        && data.gstPortalPassword is string && data.gstPortalPassword.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopGrant(data, grantId) {
+      return data.keys().hasAll(['id', 'shopId', 'shopName', 'email', 'active', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopId', 'shopName', 'email', 'active', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.id == grantId
+        && isValidId(data.id)
+        && isValidId(data.shopId)
+        && data.id == (data.shopId + '__' + data.email.replace('[^a-z0-9]', '_'))
+        && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 160
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 80
+        && data.email == data.email.lower()
+        && data.active is bool
+        && data.grantedBy is string && data.grantedBy.size() >= 5 && data.grantedBy.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoiceArrays(data) {
+      return (!('taxSlabs' in data) || (
+          data.taxSlabs is list && data.taxSlabs.size() <= 20 && (
+            data.taxSlabs.size() == 0 ||
+            (data.taxSlabs[0] is map && data.taxSlabs[0].keys().hasAll(['id', 'gstRate', 'hsnCode', 'taxableValue']))
+          )
+        ))
+        && (!('lineItems' in data) || (
+          data.lineItems is list && data.lineItems.size() <= 50 && (
+            data.lineItems.size() == 0 ||
+            (data.lineItems[0] is map && data.lineItems[0].keys().hasAll(['id', 'description', 'hsnSac', 'quantity', 'ratePerUnit', 'taxableValue', 'gstRate']))
+          )
+        ));
+    }
+
+    function isValidInvoice(data, invoiceId) {
+      return data.keys().hasAll([
+          'id', 'shopId', 'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
+          'partyStateCode', 'partyStateName', 'hsnCode', 'description',
+          'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
+          'totalTax', 'totalAmount', 'source', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'shopId', 'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
+          'partyStateCode', 'partyStateName', 'hsnCode', 'description',
+          'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
+          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'notes',
+          'source', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == invoiceId
+        && isValidId(data.id)
+        && isValidId(data.shopId)
+        && data.category in ['SALES_B2B', 'SALES_B2C', 'PURCHASE_B2B']
+        && data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 80
+        && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 160
+        && data.partyGstin is string && data.partyGstin.size() <= 15
+        && data.partyStateCode is string && data.partyStateCode.size() == 2 && data.partyStateCode.matches('^[0-9]{2}$')
+        && data.partyStateName is string && data.partyStateName.size() >= 2 && data.partyStateName.size() <= 80
+        && data.hsnCode is string && data.hsnCode.size() <= 100
+        && data.description is string && data.description.size() <= 500
+        && (data.taxableValue is int || data.taxableValue is float) && data.taxableValue >= 0
+        && data.gstRate in [0, 5, 12, 18, 28]
+        && data.isInterState is bool
+        && (data.cgst is int || data.cgst is float) && data.cgst >= 0
+        && (data.sgst is int || data.sgst is float) && data.sgst >= 0
+        && (data.igst is int || data.igst is float) && data.igst >= 0
+        && (data.totalTax is int || data.totalTax is float) && data.totalTax >= 0
+        && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 0
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.source in ['CONSULTANT', 'CLIENT']
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdByEmail is string && data.createdByEmail.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidInvoiceArrays(data);
+    }
+
+    function isValidChallan(data, challanId) {
+      return data.keys().hasAll(['id', 'shopId', 'challanNo', 'date', 'partyOrBank', 'igst', 'cgst', 'sgst', 'totalAmount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopId', 'challanNo', 'date', 'partyOrBank', 'igst', 'cgst', 'sgst', 'totalAmount', 'notes', 'createdAt', 'updatedAt'])
+        && data.id == challanId
+        && isValidId(data.id)
+        && isValidId(data.shopId)
+        && data.challanNo is string && data.challanNo.size() >= 1 && data.challanNo.size() <= 80
+        && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.partyOrBank is string && data.partyOrBank.size() <= 160
+        && (data.igst is int || data.igst is float) && data.igst >= 0
+        && (data.cgst is int || data.cgst is float) && data.cgst >= 0
+        && (data.sgst is int || data.sgst is float) && data.sgst >= 0
+        && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 0
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeeRecord(data, recordId) {
+      return data.keys().hasAll(['id', 'shopId', 'month', 'gstr1Status', 'gstr3bStatus', 'paymentStatus', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopId', 'month', 'gstr1Status', 'gstr3bStatus', 'portalStage', 'arn', 'feeAmount', 'paymentStatus', 'paidDate', 'updatedAt'])
+        && data.id == recordId
+        && isValidId(data.id)
+        && isValidId(data.shopId)
+        && data.month is string && data.month.size() >= 7 && data.month.size() <= 12
+        && data.gstr1Status in ['Pending', 'Filed']
+        && data.gstr3bStatus in ['Pending', 'Filed']
+        && (!('portalStage' in data) || data.portalStage in ['PENDING', 'GSTR1_FILED', 'GSTR3B_PAID_FILED'])
+        && (!('arn' in data) || (data.arn is string && data.arn.size() <= 80))
+        && (!('feeAmount' in data) || ((data.feeAmount is int || data.feeAmount is float) && data.feeAmount >= 0))
+        && data.paymentStatus in ['Paid', 'Unpaid']
+        && (!('paidDate' in data) || (data.paidDate is string && data.paidDate.size() <= 20))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFirmSettings(data) {
+      return data.keys().hasAll(['firmName', 'address', 'phone', 'upiId', 'qrCodeDataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['firmName', 'address', 'phone', 'upiId', 'qrCodeDataUrl', 'updatedAt'])
+        && data.firmName is string && data.firmName.size() >= 1 && data.firmName.size() <= 160
+        && data.address is string && data.address.size() <= 300
+        && data.phone is string && data.phone.size() <= 32
+        && data.upiId is string && data.upiId.size() <= 120
+        && data.qrCodeDataUrl is string && data.qrCodeDataUrl.size() <= 50000
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTIONS
+    // =========================================================================
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isVerified() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, write: if false;
+    }
+
+    match /shops/{shopId} {
+      allow get: if isSignedIn() && isVerified() && isValidId(shopId) && (isAdmin() || hasShopGrant(shopId));
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(shopId)
+        && isValidShopPublic(incoming(), shopId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(shopId)
+        && isValidShopPublic(incoming(), shopId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shopName', 'gstin', 'ownerName', 'stateCode', 'stateName',
+          'address', 'phone', 'registrationType', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(shopId);
+    }
+
+    // Sensitive GST Portal credentials & monthly consultant fee (Consultant Admin ONLY)
+    match /shopSecrets/{shopId} {
+      allow get: if isAdmin() && isValidId(shopId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(shopId)
+        && existsAfter(/databases/$(database)/documents/shops/$(shopId))
+        && isValidShopPrivate(incoming(), shopId)
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(shopId)
+        && isValidShopPrivate(incoming(), shopId)
+        && incoming().shopId == existing().shopId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'monthlyFee', 'gstPortalUsername', 'gstPortalPassword', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(shopId);
+    }
+
+    match /shopGrants/{grantId} {
+      allow get: if isSignedIn() && isVerified() && isValidId(grantId) && (isAdmin() || existing().email == authEmail());
+      allow list: if isSignedIn() && isVerified() && (isAdmin() || resource.data.email == authEmail());
+      allow create: if isAdmin()
+        && isValidId(grantId)
+        && isValidShopGrant(incoming(), grantId)
+        && existsAfter(/databases/$(database)/documents/shops/$(incoming().shopId))
+        && incoming().grantedBy == authEmail()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(grantId)
+        && isValidShopGrant(incoming(), grantId)
+        && incoming().id == existing().id
+        && incoming().shopId == existing().shopId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'active', 'grantedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(grantId);
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isSignedIn() && isVerified() && isValidId(invoiceId) && (
+        isAdmin() ||
+        hasShopGrant(existing().shopId)
+      );
+      allow list: if isSignedIn() && isVerified() && (
+        isAdmin() ||
+        hasShopGrant(resource.data.shopId)
+      );
+      allow create: if isSignedIn() && isVerified() && isValidId(invoiceId)
+        && isValidInvoice(incoming(), invoiceId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == authEmail()
+        && existsAfter(/databases/$(database)/documents/shops/$(incoming().shopId))
+        && (
+          (isAdmin() && incoming().source in ['CONSULTANT', 'CLIENT']) ||
+          (
+            hasShopGrant(incoming().shopId)
+            && incoming().source == 'CLIENT'
+            && incoming().category in ['SALES_B2B', 'SALES_B2C']
+          )
+        );
+      allow update: if isAdmin()
+        && isValidId(invoiceId)
+        && isValidInvoice(incoming(), invoiceId)
+        && incoming().id == existing().id
+        && incoming().shopId == existing().shopId
+        && incoming().source == existing().source
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByEmail == existing().createdByEmail
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
+          'partyStateCode', 'partyStateName', 'hsnCode', 'description',
+          'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
+          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(invoiceId);
+    }
+
+    match /challans/{challanId} {
+      allow get: if isAdmin() && isValidId(challanId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(challanId)
+        && isValidChallan(incoming(), challanId)
+        && existsAfter(/databases/$(database)/documents/shops/$(incoming().shopId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(challanId)
+        && isValidChallan(incoming(), challanId)
+        && incoming().id == existing().id
+        && incoming().shopId == existing().shopId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'challanNo', 'date', 'partyOrBank', 'igst', 'cgst', 'sgst',
+          'totalAmount', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(challanId);
+    }
+
+    match /feeRecords/{recordId} {
+      allow get: if isAdmin() && isValidId(recordId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(recordId)
+        && isValidFeeRecord(incoming(), recordId)
+        && existsAfter(/databases/$(database)/documents/shops/$(incoming().shopId))
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(recordId)
+        && isValidFeeRecord(incoming(), recordId)
+        && incoming().id == existing().id
+        && incoming().shopId == existing().shopId
+        && incoming().month == existing().month
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gstr1Status', 'gstr3bStatus', 'portalStage', 'arn',
+          'feeAmount', 'paymentStatus', 'paidDate', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    match /settings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && settingId == 'firm'
+        && isValidFirmSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && settingId == 'firm'
+        && isValidFirmSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'firmName', 'address', 'phone', 'upiId', 'qrCodeDataUrl', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+  }
+}

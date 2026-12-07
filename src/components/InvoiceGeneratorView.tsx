@@ -1,4 +1,14 @@
-import { Download, Plus, Printer, Save, Sparkles, Trash2 } from 'lucide-react';
+import {
+  CloudOff,
+  Download,
+  FileSpreadsheet,
+  Plus,
+  Printer,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import {
   getItemSuggestions,
@@ -19,13 +29,25 @@ import {
 } from '../types/gst';
 import { exportTaxInvoicePdf } from '../utils/exports';
 import { calculateTaxSplit, round2 } from '../utils/gstCalculations';
+import {
+  downloadClientOfflineExcel,
+  downloadClientOfflineJson,
+} from '../utils/offlineExport';
 import { TaxInvoiceSheet } from './TaxInvoiceSheet';
 
 interface InvoiceGeneratorViewProps {
   shop: ShopClient | null;
   invoices: GstInvoice[];
-  onSaveToSalesLedger: (invoice: Omit<GstInvoice, 'id' | 'createdAt'>) => GstInvoice;
+  onSaveToSalesLedger: (
+    invoice: Omit<GstInvoice, 'id' | 'createdAt'>
+  ) => Promise<GstInvoice> | GstInvoice;
   onGoToClients: () => void;
+  clientMode?: boolean;
+  clientEmail?: string;
+  isOnline?: boolean;
+  pendingOfflineCount?: number;
+  syncingOffline?: boolean;
+  onSyncOfflineNow?: () => Promise<{ synced: number; remaining: number }>;
 }
 
 const RATES: GstRate[] = [5, 12, 18, 28, 0];
@@ -83,6 +105,12 @@ export function InvoiceGeneratorView({
   invoices,
   onSaveToSalesLedger,
   onGoToClients,
+  clientMode = false,
+  clientEmail = '',
+  isOnline = true,
+  pendingOfflineCount = 0,
+  syncingOffline = false,
+  onSyncOfflineNow,
 }: InvoiceGeneratorViewProps) {
   const today = new Date().toISOString().slice(0, 10);
   const [invoiceNo, setInvoiceNo] = useState(
@@ -100,6 +128,7 @@ export function InvoiceGeneratorView({
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [autoMatchedRowId, setAutoMatchedRowId] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState('');
+  const [saving, setSaving] = useState(false);
   const manualOverridesRef = useRef<
     Record<string, { hsn?: boolean; rate?: boolean; unit?: boolean }>
   >({});
@@ -418,7 +447,7 @@ export function InvoiceGeneratorView({
     createdAt: new Date().toISOString(),
   };
 
-  const handleSaveLedger = () => {
+  const handleSaveLedger = async () => {
     setSavedMessage('');
     if (!isComposition && supplyMode === 'SALES_B2B') {
       const check = validateGstin(buyerGstin);
@@ -432,8 +461,31 @@ export function InvoiceGeneratorView({
       return;
     }
     const { id: _id, createdAt: _createdAt, ...payload } = previewInvoice;
-    onSaveToSalesLedger(payload);
-    setSavedMessage(`Saved ${previewInvoice.invoiceNo} to ${shop.shopName} Sales Ledger.`);
+    setSaving(true);
+    try {
+      const saved = await onSaveToSalesLedger(payload);
+      if (saved?.pendingOfflineSync) {
+        setSavedMessage(
+          `Saved ${previewInvoice.invoiceNo} offline on this device. It will sync to the Consultant Portal automatically when back online, or you can export it below.`
+        );
+      } else if (clientMode) {
+        setSavedMessage(
+          `Saved ${previewInvoice.invoiceNo} and synced live to Consultant Portal & GST Return Dashboard.`
+        );
+      } else {
+        setSavedMessage(
+          `Saved ${previewInvoice.invoiceNo} to ${shop.shopName} Sales Ledger.`
+        );
+      }
+    } catch (err) {
+      setSavedMessage(
+        err instanceof Error
+          ? err.message
+          : 'Could not save invoice. Please try again.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -466,6 +518,7 @@ export function InvoiceGeneratorView({
               {shopInvoices.map((inv) => (
                 <option key={inv.id} value={inv.id}>
                   {inv.invoiceNo} · {inv.partyName} ({formatINR(inv.totalAmount)})
+                  {inv.pendingOfflineSync ? ' [Offline]' : ''}
                 </option>
               ))}
             </select>
@@ -473,11 +526,18 @@ export function InvoiceGeneratorView({
 
           <button
             type="button"
-            onClick={handleSaveLedger}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            disabled={saving}
+            onClick={() => void handleSaveLedger()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            Save to Sales Ledger
+            {saving
+              ? 'Saving...'
+              : clientMode
+                ? isOnline
+                  ? 'Save & Sync to Portal'
+                  : 'Save Offline (Sync Later)'
+                : 'Save to Sales Ledger'}
           </button>
 
           <button
@@ -499,6 +559,83 @@ export function InvoiceGeneratorView({
           </button>
         </div>
       </div>
+
+      {clientMode && (
+        <div className="no-print k9-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs">
+            {!isOnline ? (
+              <CloudOff className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <RefreshCw
+                className={`w-4 h-4 text-teal-700 shrink-0 mt-0.5 sm:mt-0 ${
+                  syncingOffline ? 'animate-spin' : ''
+                }`}
+              />
+            )}
+            <div>
+              <div className="font-semibold text-slate-900">
+                {!isOnline
+                  ? 'Working Offline — Invoices Saved Locally on This Device'
+                  : pendingOfflineCount > 0
+                    ? `${pendingOfflineCount} Offline ${
+                        pendingOfflineCount === 1 ? 'Invoice' : 'Invoices'
+                      } Ready to Sync`
+                    : `Connected Live to Consultant Portal (${shopInvoices.length} ${
+                        shopInvoices.length === 1 ? 'Invoice' : 'Invoices'
+                      })`}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Export your invoice data anytime (even offline) to share with your GST consultant.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isOnline && pendingOfflineCount > 0 && onSyncOfflineNow && (
+              <button
+                type="button"
+                disabled={syncingOffline}
+                onClick={async () => {
+                  const res = await onSyncOfflineNow();
+                  setSavedMessage(
+                    res.synced > 0
+                      ? `Synced ${res.synced} offline ${
+                          res.synced === 1 ? 'invoice' : 'invoices'
+                        } to Consultant Portal.`
+                      : 'No pending offline invoices left.'
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${syncingOffline ? 'animate-spin' : ''}`}
+                />
+                {syncingOffline ? 'Syncing...' : `Sync Now (${pendingOfflineCount})`}
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={shopInvoices.length === 0}
+              onClick={() => downloadClientOfflineJson(clientEmail, shop, shopInvoices)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Offline JSON ({shopInvoices.length})
+            </button>
+
+            <button
+              type="button"
+              disabled={shopInvoices.length === 0}
+              onClick={() => downloadClientOfflineExcel(shop, shopInvoices)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Export Excel
+            </button>
+          </div>
+        </div>
+      )}
 
       {isComposition && (
         <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-amber-50 border-amber-200 text-amber-900">

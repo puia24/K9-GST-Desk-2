@@ -1,9 +1,11 @@
 import {
   Building2,
   ChevronDown,
+  Cloud,
   FileSpreadsheet,
   FileText,
   LayoutDashboard,
+  LogOut,
   Plus,
   ReceiptText,
   Wallet,
@@ -28,6 +30,9 @@ interface SidebarProps {
   onQuickAddShop: () => void;
   backup: LocalBackupController;
   onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
+  userEmail?: string;
+  isOnline?: boolean;
+  onSignOut?: () => void;
 }
 
 const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -47,6 +52,9 @@ export function Sidebar({
   onQuickAddShop,
   backup,
   onRestoreBackup,
+  userEmail,
+  isOnline = true,
+  onSignOut,
 }: SidebarProps) {
   return (
     <aside className="no-print w-full lg:w-[272px] lg:shrink-0 bg-[#0f172a] text-slate-100 border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col justify-between">
@@ -176,14 +184,35 @@ export function Sidebar({
           tone="dark"
         />
         <PWAInstallButton tone="dark" />
-        <div className="space-y-1 px-1">
+        <div className="space-y-2 px-1">
           <div className="flex items-center gap-1.5 text-slate-200 font-medium">
             <FileText className="w-3.5 h-3.5 text-teal-400" />
             <span>
               {shops.length} Registered {shops.length === 1 ? 'Client' : 'Clients'}
             </span>
           </div>
-          <div className="text-slate-400">Auto-saved locally in browser</div>
+          <div className="flex items-center gap-1.5 text-slate-400">
+            <Cloud className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+            <span>{isOnline ? 'Cloud Sync Active' : 'Offline Mode'}</span>
+          </div>
+          {userEmail && (
+            <div className="pt-2 border-t border-slate-800/90 flex items-center justify-between gap-2">
+              <span className="truncate text-[11px] font-mono text-slate-300">
+                {userEmail}
+              </span>
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  title="Sign Out"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 hover:text-white px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-3 h-3" />
+                  Out
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </aside>

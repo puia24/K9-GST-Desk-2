@@ -93,6 +93,27 @@ export interface InvoiceTaxSlab {
   totalAmount: number;
 }
 
+export interface ShopClientGrant {
+  id: string;
+  shopId: string;
+  shopName: string;
+  email: string;
+  active: boolean;
+  grantedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientOfflineExportPayload {
+  app: 'K9 GST Desk';
+  kind: 'CLIENT_OFFLINE_INVOICES';
+  version: number;
+  exportedAt: string;
+  clientEmail: string;
+  shop: ShopClient;
+  invoices: GstInvoice[];
+}
+
 export interface GstInvoice {
   id: string;
   shopId: string;
@@ -116,6 +137,10 @@ export interface GstInvoice {
   taxSlabs?: InvoiceTaxSlab[];
   lineItems?: InvoiceLineItem[];
   notes?: string;
+  source?: 'CONSULTANT' | 'CLIENT';
+  createdByUid?: string;
+  createdByEmail?: string;
+  pendingOfflineSync?: boolean;
   createdAt: string;
 }
 
