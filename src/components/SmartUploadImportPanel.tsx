@@ -16,6 +16,7 @@ import {
   validateGstin,
 } from '../data/indianStates';
 import {
+  AiExtractorModelOption,
   EntryCategory,
   GstChallanCredit,
   GstInvoice,
@@ -78,6 +79,24 @@ function getTypeBadgeMeta(docType: SmartImportDocType): {
   }
 }
 
+const AI_MODEL_STORAGE_KEY = 'k9_ai_extractor_model';
+
+function loadSavedAiModel(): AiExtractorModelOption {
+  try {
+    const saved = localStorage.getItem(AI_MODEL_STORAGE_KEY);
+    if (
+      saved === 'auto' ||
+      saved === 'gemini-3.1-flash-lite' ||
+      saved === 'gemini-4-hydrogen'
+    ) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+  return 'auto';
+}
+
 export function SmartUploadImportPanel({
   shop,
   selectedMonth,
@@ -85,6 +104,8 @@ export function SmartUploadImportPanel({
 }: SmartUploadImportPanelProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [importMode, setImportMode] = useState<SmartImportMode>('PURCHASE');
+  const [selectedAiModel, setSelectedAiModel] =
+    useState<AiExtractorModelOption>(loadSavedAiModel);
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingLabel, setProcessingLabel] = useState('');
@@ -92,6 +113,15 @@ export function SmartUploadImportPanel({
   const [uploadError, setUploadError] = useState('');
   const [failedFiles, setFailedFiles] = useState<File[]>([]);
   const [saveNotice, setSaveNotice] = useState('');
+
+  const handleModelChange = (model: AiExtractorModelOption) => {
+    setSelectedAiModel(model);
+    try {
+      localStorage.setItem(AI_MODEL_STORAGE_KEY, model);
+    } catch {
+      // Ignore storage write failure
+    }
+  };
 
   const defaultDate = `${selectedMonth}-15`;
 
@@ -133,7 +163,8 @@ export function SmartUploadImportPanel({
             file,
             shop,
             defaultDate,
-            importMode
+            importMode,
+            selectedAiModel
           );
           newRows.push(...aiRows);
         } else {
@@ -466,45 +497,73 @@ export function SmartUploadImportPanel({
           </p>
         </div>
 
-        {/* Transaction Type Toggle */}
-        <div
-          role="group"
-          aria-label="Transaction import mode"
-          className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 border border-slate-200/80 rounded-lg self-start"
-        >
-          <button
-            type="button"
-            onClick={() => setImportMode('PURCHASE')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              importMode === 'PURCHASE'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+        {/* Transaction Type Toggle & AI Model Selector */}
+        <div className="flex flex-col items-start lg:items-end gap-2 max-w-full">
+          <div
+            role="group"
+            aria-label="Transaction import mode"
+            className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 border border-slate-200/80 rounded-lg max-w-full"
           >
-            Upload Purchase Bills (ITC)
-          </button>
-          <button
-            type="button"
-            onClick={() => setImportMode('SALES')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              importMode === 'SALES'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Upload Sales Bills (Outward B2B &amp; B2C)
-          </button>
-          <button
-            type="button"
-            onClick={() => setImportMode('AUTO')}
-            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-              importMode === 'AUTO'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Auto-Detect
-          </button>
+            <button
+              type="button"
+              onClick={() => setImportMode('PURCHASE')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                importMode === 'PURCHASE'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Upload Purchase Bills (ITC)
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportMode('SALES')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                importMode === 'SALES'
+                  ? 'bg-teal-700 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Upload Sales Bills (Outward B2B &amp; B2C)
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportMode('AUTO')}
+              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                importMode === 'AUTO'
+                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Auto-Detect
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
+            <label
+              htmlFor="ai-scan-model-select"
+              className="text-xs font-medium text-slate-600 whitespace-nowrap"
+            >
+              AI Model:
+            </label>
+            <select
+              id="ai-scan-model-select"
+              value={selectedAiModel}
+              onChange={(e) =>
+                handleModelChange(e.target.value as AiExtractorModelOption)
+              }
+              disabled={isProcessing}
+              className="max-w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer disabled:opacity-50"
+            >
+              <option value="auto">Auto (Smart Fallback)</option>
+              <option value="gemini-3.1-flash-lite">
+                Gemini 3.1 Flash Lite (Fast · Higher Quota)
+              </option>
+              <option value="gemini-4-hydrogen">
+                Gemini 4 Hydrogen (High Precision)
+              </option>
+            </select>
+          </div>
         </div>
       </div>
 

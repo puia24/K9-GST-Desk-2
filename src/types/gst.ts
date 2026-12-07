@@ -160,6 +160,11 @@ export interface GstChallanCredit {
 
 export type SmartImportMode = 'PURCHASE' | 'SALES' | 'AUTO';
 
+export type AiExtractorModelOption =
+  | 'auto'
+  | 'gemini-3.1-flash-lite'
+  | 'gemini-4-hydrogen';
+
 export type SmartImportDocType =
   | 'PURCHASE_INVOICE'
   | 'CHALLAN_CREDIT'

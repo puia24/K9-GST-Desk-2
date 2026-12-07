@@ -28,6 +28,8 @@ function getAiClient(): GoogleGenAI {
   });
 }
 
+type PreferredAiModel = 'auto' | 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
+
 interface ExtractRequestBody {
   fileBase64?: string;
   mimeType?: string;
@@ -36,6 +38,7 @@ interface ExtractRequestBody {
   shopGstin?: string;
   shopStateCode?: string;
   importMode?: 'PURCHASE' | 'SALES' | 'AUTO';
+  preferredModel?: PreferredAiModel;
 }
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -51,6 +54,9 @@ interface ParsedGeminiError {
   statusText: string;
   message: string;
 }
+
+let hydrogenQuotaCooldownUntil = 0;
+let flashLiteQuotaCooldownUntil = 0;
 
 function parseGeminiErrorDetails(err: unknown): ParsedGeminiError {
   const errObj = err as {
@@ -73,9 +79,11 @@ function parseGeminiErrorDetails(err: unknown): ParsedGeminiError {
         : 'Failed to process document with Gemini API.';
 
   const trimmed = message.trim();
-  if (trimmed.startsWith('{')) {
+  const jsonStart = trimmed.indexOf('{');
+  const jsonEnd = trimmed.lastIndexOf('}');
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
     try {
-      const parsed = JSON.parse(trimmed) as {
+      const parsed = JSON.parse(trimmed.slice(jsonStart, jsonEnd + 1)) as {
         error?: { code?: number; message?: string; status?: string };
         code?: number;
         message?: string;
@@ -96,17 +104,48 @@ function parseGeminiErrorDetails(err: unknown): ParsedGeminiError {
     }
   }
 
+  const lowerMsg = message.toLowerCase();
+  if (
+    statusCode === 500 &&
+    (lowerMsg.includes('exceeded your current quota') ||
+      lowerMsg.includes('quota exceeded') ||
+      lowerMsg.includes('rate limit'))
+  ) {
+    statusCode = 429;
+    if (!statusText) statusText = 'RESOURCE_EXHAUSTED';
+  }
+
   return { statusCode, statusText, message };
 }
 
-function isTransientGeminiError(details: ParsedGeminiError): boolean {
-  if ([429, 500, 502, 503, 504].includes(details.statusCode)) {
+function isQuotaOrRateLimitError(details: ParsedGeminiError): boolean {
+  if (details.statusCode === 429) return true;
+  if (details.statusText.toUpperCase() === 'RESOURCE_EXHAUSTED') return true;
+  const lower = details.message.toLowerCase();
+  return (
+    lower.includes('exceeded your current quota') ||
+    lower.includes('quota exceeded') ||
+    lower.includes('free_tier')
+  );
+}
+
+function isDailyQuotaExhausted(details: ParsedGeminiError): boolean {
+  const lower = details.message.toLowerCase();
+  return (
+    lower.includes('per day') ||
+    lower.includes('perday') ||
+    lower.includes('free_tier_requests') ||
+    lower.includes('limit: 20')
+  );
+}
+
+function isTransientServerError(details: ParsedGeminiError): boolean {
+  if ([500, 502, 503, 504].includes(details.statusCode)) {
     return true;
   }
   const upperStatus = details.statusText.toUpperCase();
   if (
     upperStatus === 'UNAVAILABLE' ||
-    upperStatus === 'RESOURCE_EXHAUSTED' ||
     upperStatus === 'INTERNAL' ||
     upperStatus === 'DEADLINE_EXCEEDED'
   ) {
@@ -118,7 +157,6 @@ function isTransientGeminiError(details: ParsedGeminiError): boolean {
     lowerMsg.includes('overloaded') ||
     lowerMsg.includes('unavailable') ||
     lowerMsg.includes('temporarily') ||
-    lowerMsg.includes('try again') ||
     lowerMsg.includes('econnreset') ||
     lowerMsg.includes('etimedout') ||
     lowerMsg.includes('fetch failed')
@@ -131,6 +169,7 @@ function sleep(ms: number): Promise<void> {
 
 async function generateWithRetryAndFallback(
   ai: GoogleGenAI,
+  preferredModel: PreferredAiModel,
   params: {
     contents: {
       parts: Array<
@@ -145,33 +184,71 @@ async function generateWithRetryAndFallback(
     };
   }
 ) {
-  const attemptsPlan: Array<{ model: string; delayBeforeMs: number }> = [
-    { model: 'gemini-4-hydrogen', delayBeforeMs: 0 },
-    { model: 'gemini-4-hydrogen', delayBeforeMs: 700 },
-    { model: 'gemini-4-hydrogen', delayBeforeMs: 1500 },
-    { model: 'gemini-3.1-flash-lite', delayBeforeMs: 400 },
-    { model: 'gemini-3.1-flash-lite', delayBeforeMs: 1200 },
-  ];
+  const now = Date.now();
+  const hydrogenReady = now >= hydrogenQuotaCooldownUntil;
+  const flashLiteReady = now >= flashLiteQuotaCooldownUntil;
+
+  let modelsToTry: Array<{ model: string; maxAttempts: number }>;
+
+  if (preferredModel === 'gemini-3.1-flash-lite') {
+    modelsToTry = [
+      { model: 'gemini-3.1-flash-lite', maxAttempts: 2 },
+      ...(hydrogenReady ? [{ model: 'gemini-4-hydrogen', maxAttempts: 1 }] : []),
+    ];
+  } else if (preferredModel === 'gemini-4-hydrogen') {
+    modelsToTry = [
+      { model: 'gemini-4-hydrogen', maxAttempts: 2 },
+      ...(flashLiteReady ? [{ model: 'gemini-3.1-flash-lite', maxAttempts: 1 }] : []),
+    ];
+  } else {
+    // 'auto' mode: respect cooldowns and fall back automatically
+    if (!hydrogenReady && flashLiteReady) {
+      modelsToTry = [{ model: 'gemini-3.1-flash-lite', maxAttempts: 2 }];
+    } else if (!flashLiteReady && hydrogenReady) {
+      modelsToTry = [{ model: 'gemini-4-hydrogen', maxAttempts: 2 }];
+    } else {
+      modelsToTry = [
+        { model: 'gemini-3.1-flash-lite', maxAttempts: 2 },
+        { model: 'gemini-4-hydrogen', maxAttempts: 2 },
+      ];
+    }
+  }
 
   let lastError: unknown;
 
-  for (const attempt of attemptsPlan) {
-    if (attempt.delayBeforeMs > 0) {
-      const jitter = Math.floor(Math.random() * 250);
-      await sleep(attempt.delayBeforeMs + jitter);
-    }
+  for (const target of modelsToTry) {
+    for (let attempt = 0; attempt < target.maxAttempts; attempt++) {
+      if (attempt > 0) {
+        const delayMs = 700 * attempt + Math.floor(Math.random() * 250);
+        await sleep(delayMs);
+      }
 
-    try {
-      return await ai.models.generateContent({
-        model: attempt.model,
-        contents: params.contents,
-        config: params.config,
-      });
-    } catch (err: unknown) {
-      lastError = err;
-      const details = parseGeminiErrorDetails(err);
-      if (!isTransientGeminiError(details)) {
-        throw err;
+      try {
+        return await ai.models.generateContent({
+          model: target.model,
+          contents: params.contents,
+          config: params.config,
+        });
+      } catch (err: unknown) {
+        lastError = err;
+        const details = parseGeminiErrorDetails(err);
+
+        // On 429 quota/rate limit, do NOT retry the same model; immediately try the fallback model
+        if (isQuotaOrRateLimitError(details)) {
+          if (isDailyQuotaExhausted(details)) {
+            if (target.model === 'gemini-4-hydrogen') {
+              hydrogenQuotaCooldownUntil = Date.now() + 30 * 60 * 1000;
+            } else if (target.model === 'gemini-3.1-flash-lite') {
+              flashLiteQuotaCooldownUntil = Date.now() + 30 * 60 * 1000;
+            }
+          }
+          break;
+        }
+
+        // On non-transient errors (e.g. 400, 403, 404), abort immediately
+        if (!isTransientServerError(details)) {
+          throw err;
+        }
       }
     }
   }
@@ -195,6 +272,11 @@ async function startServer() {
         body.importMode === 'SALES' || body.importMode === 'PURCHASE'
           ? body.importMode
           : 'AUTO';
+      const preferredModel: PreferredAiModel =
+        body.preferredModel === 'gemini-3.1-flash-lite' ||
+        body.preferredModel === 'gemini-4-hydrogen'
+          ? body.preferredModel
+          : 'auto';
       const shopGstin =
         typeof body.shopGstin === 'string' ? body.shopGstin.trim().toUpperCase() : '';
 
@@ -345,7 +427,7 @@ async function startServer() {
         ],
       };
 
-      const response = await generateWithRetryAndFallback(ai, {
+      const response = await generateWithRetryAndFallback(ai, preferredModel, {
         contents: {
           parts: [
             {
@@ -393,11 +475,11 @@ async function startServer() {
         });
         return;
       }
-      if (details.statusCode === 429 || details.statusText.toUpperCase() === 'RESOURCE_EXHAUSTED') {
-        res.status(429).json({
-          error:
-            'AI document reader rate limit reached temporarily. Please wait a few seconds and tap Retry.',
-        });
+      if (isQuotaOrRateLimitError(details)) {
+        const errorMsg = isDailyQuotaExhausted(details)
+          ? 'Free-tier daily AI scan quota is exhausted for today. You can still upload Excel/CSV files (no limit), enter bills manually, or select a billing-enabled Gemini API key in Settings > Secrets.'
+          : 'AI document reader rate limit reached temporarily. Please wait 20–30 seconds and tap Retry.';
+        res.status(429).json({ error: errorMsg });
         return;
       }
       const httpStatus =
@@ -406,7 +488,17 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  app.get('/healthz', (_req, res) => {
+    res.status(200).json({ ok: true });
+  });
+
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndex = path.join(distDir, 'index.html');
+  const shouldRunViteDev =
+    process.env.NODE_ENV === 'development' ||
+    (process.env.NODE_ENV !== 'production' && !fs.existsSync(distIndex));
+
+  if (shouldRunViteDev) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -418,12 +510,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      const indexHtml = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexHtml)) {
-        res.sendFile(indexHtml);
+      if (fs.existsSync(distIndex)) {
+        res.sendFile(distIndex);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');
       }
@@ -433,6 +523,15 @@ async function startServer() {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`K9 GST Desk server listening on http://0.0.0.0:${PORT}`);
   });
+
+  process.on('SIGTERM', () => {
+    httpServer.close(() => {
+      process.exit(0);
+    });
+  });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start K9 GST Desk server:', err);
+  process.exit(1);
+});

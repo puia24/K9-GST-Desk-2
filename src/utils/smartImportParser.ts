@@ -5,6 +5,7 @@ import {
   validateGstin,
 } from '../data/indianStates';
 import {
+  AiExtractorModelOption,
   GstRate,
   ShopClient,
   SmartImportDocType,
@@ -946,35 +947,51 @@ function extractReadableApiError(
   fileName: string
 ): string {
   if (!rawError) {
-    if (status === 503 || status === 429) {
+    if (status === 503) {
       return 'AI document reader is temporarily busy due to high server demand. Please tap Retry in a few seconds.';
+    }
+    if (status === 429) {
+      return 'Free-tier AI scan limit reached. You can upload Excel/CSV files (unlimited) or try again shortly.';
     }
     return `Gemini API could not extract data from "${fileName}" (HTTP ${status}).`;
   }
 
-  const trimmed = rawError.trim();
-  if (trimmed.startsWith('{')) {
+  let message = rawError.trim();
+  const jsonStart = message.indexOf('{');
+  const jsonEnd = message.lastIndexOf('}');
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
     try {
-      const parsed = JSON.parse(trimmed) as {
+      const parsed = JSON.parse(message.slice(jsonStart, jsonEnd + 1)) as {
         error?: { code?: number; message?: string; status?: string };
         message?: string;
       };
       const msg = parsed.error?.message || parsed.message;
       if (typeof msg === 'string' && msg.trim()) {
-        return msg.trim();
+        message = msg.trim();
       }
     } catch {
-      // Fall back to rawError
+      // Keep original message
     }
   }
-  return trimmed;
+
+  const lower = message.toLowerCase();
+  if (
+    lower.includes('exceeded your current quota') ||
+    lower.includes('free_tier_requests') ||
+    lower.includes('per day limit exceeded')
+  ) {
+    return 'Free-tier daily AI scan quota is exhausted for today. You can still upload Excel/CSV files (no limit), enter bills manually, or switch to a billing-enabled Gemini API key in Settings > Secrets.';
+  }
+
+  return message;
 }
 
 export async function extractDocumentWithGemini(
   file: File,
   shop: ShopClient,
   defaultDate: string,
-  importMode: SmartImportMode = 'AUTO'
+  importMode: SmartImportMode = 'AUTO',
+  preferredModel: AiExtractorModelOption = 'auto'
 ): Promise<SmartImportRow[]> {
   const initialMime = inferUploadMimeType(file);
 
@@ -991,6 +1008,7 @@ export async function extractDocumentWithGemini(
     shopGstin: shop.gstin,
     shopStateCode: shop.stateCode,
     importMode,
+    preferredModel,
   });
 
   let response: Response | null = null;
