@@ -1,4 +1,5 @@
 import {
+  Bell,
   Check,
   Copy,
   Edit3,
@@ -10,6 +11,7 @@ import {
   RotateCcw,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
 import {
@@ -20,6 +22,7 @@ import {
   validateGstin,
 } from '../data/indianStates';
 import {
+  ClientAccessRequest,
   GstInvoice,
   GstRegistrationType,
   ShopClient,
@@ -32,6 +35,7 @@ interface ClientShopsViewProps {
   shops: ShopClient[];
   invoices: GstInvoice[];
   shopGrants: ShopClientGrant[];
+  accessRequests: ClientAccessRequest[];
   activeShopId: string;
   onSelectShop: (shopId: string) => void;
   onAddShop: (shop: Omit<ShopClient, 'id' | 'createdAt'>) => void;
@@ -43,6 +47,9 @@ interface ClientShopsViewProps {
   onGrantClientAccess: (shopId: string, email: string) => Promise<void>;
   onToggleClientAccess: (grantId: string, active: boolean) => Promise<void>;
   onRevokeClientAccess: (grantId: string) => Promise<void>;
+  onApproveAccessRequest: (requestId: string, shopId: string) => Promise<void>;
+  onDismissAccessRequest: (requestId: string) => Promise<void>;
+  onDeleteAccessRequest: (requestId: string) => Promise<void>;
   onResetDemo: () => void;
   backup: LocalBackupController;
   onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
@@ -52,6 +59,7 @@ export function ClientShopsView({
   shops,
   invoices,
   shopGrants,
+  accessRequests,
   activeShopId,
   onSelectShop,
   onAddShop,
@@ -60,6 +68,9 @@ export function ClientShopsView({
   onGrantClientAccess,
   onToggleClientAccess,
   onRevokeClientAccess,
+  onApproveAccessRequest,
+  onDismissAccessRequest,
+  onDeleteAccessRequest,
   onResetDemo,
   backup,
   onRestoreBackup,
@@ -85,6 +96,17 @@ export function ClientShopsView({
   const [grantStatusMsg, setGrantStatusMsg] = useState('');
   const [grantBusy, setGrantBusy] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [requestShopMap, setRequestShopMap] = useState<Record<string, string>>({});
+  const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
+
+  const pendingRequests = useMemo(
+    () => accessRequests.filter((r) => r.status === 'PENDING'),
+    [accessRequests]
+  );
+  const resolvedRequests = useMemo(
+    () => accessRequests.filter((r) => r.status !== 'PENDING'),
+    [accessRequests]
+  );
 
   const gstinCheck = useMemo(() => {
     if (!gstin.trim()) return null;
@@ -606,6 +628,197 @@ export function ClientShopsView({
               </>
             )}
           </button>
+        </div>
+
+        {/* Incoming Login Requests */}
+        <div
+          className={`rounded-lg border p-4 space-y-3 ${
+            pendingRequests.length > 0
+              ? 'border-amber-300 bg-amber-50/70'
+              : 'border-slate-200 bg-slate-50/70'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Bell
+                className={`w-4 h-4 ${
+                  pendingRequests.length > 0 ? 'text-amber-700' : 'text-slate-500'
+                }`}
+              />
+              <h3 className="text-xs font-semibold text-slate-900">
+                Incoming Login Requests ({pendingRequests.length} pending)
+              </h3>
+            </div>
+            <span className="text-[11px] text-slate-600">
+              Unapproved Google sign-ins appear here live for one-click shop approval
+            </span>
+          </div>
+
+          {pendingRequests.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              No pending login requests right now.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {pendingRequests.map((req) => {
+                const selectedShop =
+                  requestShopMap[req.id] ||
+                  grantShopId ||
+                  activeShopId ||
+                  shops[0]?.id ||
+                  '';
+                const isBusy = requestBusyId === req.id;
+                return (
+                  <div
+                    key={req.id}
+                    className="bg-white border border-amber-200 rounded-md p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span className="font-mono text-xs font-semibold text-slate-900 break-all">
+                          {req.email}
+                        </span>
+                        {req.displayName && (
+                          <span className="text-xs text-slate-600">
+                            · {req.displayName}
+                          </span>
+                        )}
+                      </div>
+                      {req.shopNote && (
+                        <div className="text-xs text-teal-800 font-medium">
+                          Shop Note: {req.shopNote}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-slate-500">
+                        Requested:{' '}
+                        {new Date(req.updatedAt).toLocaleString('en-IN', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+                      <select
+                        value={selectedShop}
+                        onChange={(e) =>
+                          setRequestShopMap((prev) => ({
+                            ...prev,
+                            [req.id]: e.target.value,
+                          }))
+                        }
+                        aria-label={`Assign shop for ${req.email}`}
+                        className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md cursor-pointer max-w-full sm:max-w-[220px]"
+                      >
+                        {shops.length === 0 ? (
+                          <option value="">Add a shop first</option>
+                        ) : (
+                          shops.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.shopName}
+                            </option>
+                          ))
+                        )}
+                      </select>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy || !selectedShop || shops.length === 0}
+                          onClick={async () => {
+                            if (!selectedShop) return;
+                            setRequestBusyId(req.id);
+                            setGrantStatusMsg('');
+                            try {
+                              await onApproveAccessRequest(req.id, selectedShop);
+                              setGrantStatusMsg(
+                                `Approved login request for ${req.email}.`
+                              );
+                            } catch (err) {
+                              setGrantStatusMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Could not approve request.'
+                              );
+                            } finally {
+                              setRequestBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          {isBusy ? 'Approving...' : 'Approve'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          title="Dismiss request"
+                          onClick={async () => {
+                            setRequestBusyId(req.id);
+                            try {
+                              await onDismissAccessRequest(req.id);
+                            } finally {
+                              setRequestBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {resolvedRequests.length > 0 && (
+            <details className="pt-1">
+              <summary className="text-[11px] font-medium text-slate-600 cursor-pointer hover:text-slate-900 select-none">
+                Recent handled requests ({resolvedRequests.length})
+              </summary>
+              <div className="mt-2 space-y-1.5">
+                {resolvedRequests.slice(0, 10).map((req) => (
+                  <div
+                    key={req.id}
+                    className="bg-white border border-slate-200 rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono font-medium text-slate-800 break-all">
+                        {req.email}
+                      </span>
+                      {req.assignedShopName && (
+                        <span className="text-slate-500 ml-2">
+                          → {req.assignedShopName}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`font-semibold text-[11px] ${
+                          req.status === 'APPROVED'
+                            ? 'text-emerald-700'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {req.status === 'APPROVED' ? 'Approved' : 'Dismissed'}
+                      </span>
+                      <button
+                        type="button"
+                        title="Remove request log"
+                        onClick={() => void onDeleteAccessRequest(req.id)}
+                        className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">

@@ -1,4 +1,4 @@
-import { CloudUpload, LogOut } from 'lucide-react';
+import { Bell, CloudUpload, LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { PendingApprovalScreen, SignInScreen } from './components/AuthGateView';
 import { ClientShopsView } from './components/ClientShopsView';
@@ -36,6 +36,9 @@ export default function App() {
     firmSettings,
     feeRecords,
     shopGrants,
+    accessRequests,
+    myAccessRequest,
+    accessRequestSynced,
     activeShop,
     activeShopId,
     setActiveShopId,
@@ -61,6 +64,10 @@ export default function App() {
     grantClientAccess,
     toggleClientAccess,
     revokeClientAccess,
+    submitMyAccessRequest,
+    approveAccessRequest,
+    dismissAccessRequest,
+    deleteAccessRequest,
     resetDemoData,
     restoreBackupPayload,
     migrateLocalStorageToCloud,
@@ -118,6 +125,11 @@ export default function App() {
       return (
         <PendingApprovalScreen
           userEmail={user.email ?? 'Unknown account'}
+          displayName={user.displayName ?? undefined}
+          myAccessRequest={myAccessRequest}
+          accessRequestSynced={accessRequestSynced}
+          isOnline={isOnline}
+          onSubmitRequest={submitMyAccessRequest}
           onSignOut={() => void signOutUser()}
         />
       );
@@ -206,6 +218,9 @@ export default function App() {
 
   const showLegacyMigrationBanner =
     !cloudLoading && shops.length === 0 && hasLocalStorageLegacyData();
+  const pendingRequestCount = accessRequests.filter(
+    (r) => r.status === 'PENDING'
+  ).length;
 
   return (
     <div className="min-h-screen w-full max-w-[1440px] mx-auto overflow-x-clip flex flex-col lg:flex-row bg-[#f3f5f8] text-slate-900 2xl:border-x 2xl:border-slate-200/80">
@@ -220,10 +235,32 @@ export default function App() {
         onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
         userEmail={user.email ?? undefined}
         isOnline={isOnline}
+        pendingRequestCount={pendingRequestCount}
         onSignOut={() => void signOutUser()}
       />
 
       <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:px-8 lg:py-8 space-y-5">
+        {pendingRequestCount > 0 && activeTab !== 'clients' && (
+          <div className="no-print k9-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-amber-300 bg-amber-50/90">
+            <div className="flex items-center gap-2.5 text-xs text-amber-950">
+              <Bell className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                <strong className="font-semibold">
+                  {pendingRequestCount} incoming login{' '}
+                  {pendingRequestCount === 1 ? 'request' : 'requests'}
+                </strong>{' '}
+                awaiting your approval to access the Invoice Generator.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('clients')}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 whitespace-nowrap self-start sm:self-auto cursor-pointer"
+            >
+              Review Requests
+            </button>
+          </div>
+        )}
         {showLegacyMigrationBanner && (
           <div className="no-print k9-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-teal-200 bg-teal-50/50">
             <div className="text-xs text-slate-700">
@@ -312,6 +349,7 @@ export default function App() {
             shops={shops}
             invoices={invoices}
             shopGrants={shopGrants}
+            accessRequests={accessRequests}
             activeShopId={activeShopId}
             onSelectShop={setActiveShopId}
             onAddShop={(shop) => void addShop(shop)}
@@ -320,6 +358,9 @@ export default function App() {
             onGrantClientAccess={grantClientAccess}
             onToggleClientAccess={toggleClientAccess}
             onRevokeClientAccess={revokeClientAccess}
+            onApproveAccessRequest={approveAccessRequest}
+            onDismissAccessRequest={dismissAccessRequest}
+            onDeleteAccessRequest={deleteAccessRequest}
             onResetDemo={() => void resetDemoData()}
             backup={backup}
             onRestoreBackup={(payload) => void restoreBackupPayload(payload)}

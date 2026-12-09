@@ -11,6 +11,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -28,6 +29,7 @@ import {
   encodeEmailKey,
 } from '../firebase';
 import {
+  ClientAccessRequest,
   ClientMonthlyFeeRecord,
   FirmSettings,
   GstChallanCredit,
@@ -288,6 +290,10 @@ export function useFirestoreGstStore(
     >
   >({});
   const [shopGrants, setShopGrants] = useState<ShopClientGrant[]>([]);
+  const [accessRequests, setAccessRequests] = useState<ClientAccessRequest[]>([]);
+  const [myAccessRequest, setMyAccessRequest] = useState<ClientAccessRequest | null>(null);
+  const [accessRequestSynced, setAccessRequestSynced] = useState<boolean>(false);
+  const autoLoggedRequestUidRef = useRef<string | null>(null);
   const [cloudInvoices, setCloudInvoices] = useState<GstInvoice[]>([]);
   const [challans, setChallans] = useState<GstChallanCredit[]>([]);
   const [firmSettings, setFirmSettings] = useState<FirmSettings>(
@@ -415,6 +421,10 @@ export function useFirestoreGstStore(
     if (!authReady || !uid || !isAdmin || !emailVerified) {
       if (authReady && !uid) {
         setCloudLoading(false);
+        setAccessRequests([]);
+        setMyAccessRequest(null);
+        setAccessRequestSynced(false);
+        autoLoggedRequestUidRef.current = null;
       }
       return;
     }
@@ -607,6 +617,42 @@ export function useFirestoreGstStore(
       (err) => handleFirestoreError(err, OperationType.GET, 'settings/firm')
     );
 
+    const unsubAccessRequests = onSnapshot(
+      query(
+        collection(db, 'accessRequests'),
+        orderBy('updatedAt', 'desc'),
+        limit(100)
+      ),
+      (snap) => {
+        const list: ClientAccessRequest[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            uid: String(data.uid ?? ''),
+            email: String(data.email ?? ''),
+            displayName: String(data.displayName ?? ''),
+            shopNote: String(data.shopNote ?? ''),
+            status:
+              data.status === 'APPROVED' || data.status === 'DISMISSED'
+                ? data.status
+                : 'PENDING',
+            assignedShopId:
+              typeof data.assignedShopId === 'string'
+                ? data.assignedShopId
+                : undefined,
+            assignedShopName:
+              typeof data.assignedShopName === 'string'
+                ? data.assignedShopName
+                : undefined,
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        });
+        setAccessRequests(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'accessRequests')
+    );
+
     return () => {
       unsubShops();
       unsubSecrets();
@@ -615,6 +661,7 @@ export function useFirestoreGstStore(
       unsubChallans();
       unsubFeeRecords();
       unsubFirm();
+      unsubAccessRequests();
     };
   }, [authReady, uid, isAdmin, emailVerified]);
 
@@ -745,6 +792,116 @@ export function useFirestoreGstStore(
 
     return () => unsubGrants();
   }, [authReady, uid, isAdmin, userEmailLower, emailVerified]);
+
+  // Automatically record incoming login request when a verified non-admin user has 0 active shop grants
+  useEffect(() => {
+    if (
+      !authReady ||
+      !uid ||
+      isAdmin ||
+      !userEmailLower ||
+      !emailVerified ||
+      !clientGrantsLoaded ||
+      clientGrantedShops.length > 0 ||
+      !isOnline
+    ) {
+      return;
+    }
+
+    const requestId = encodeEmailKey(userEmailLower);
+    if (!requestId || userEmailLower.length < 5 || userEmailLower.length > 80) {
+      return;
+    }
+
+    let cancelled = false;
+    const ensureRequestLogged = async () => {
+      try {
+        const ref = doc(db, 'accessRequests', requestId);
+        const snap = await getDoc(ref);
+        if (cancelled) return;
+
+        if (!snap.exists()) {
+          if (autoLoggedRequestUidRef.current === uid) return;
+          autoLoggedRequestUidRef.current = uid;
+          const displayName = cleanStr(user?.displayName, 120);
+          await setDoc(ref, {
+            id: requestId,
+            uid,
+            email: userEmailLower,
+            displayName,
+            shopNote: '',
+            status: 'PENDING',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          if (!cancelled) {
+            const nowIso = new Date().toISOString();
+            setMyAccessRequest({
+              id: requestId,
+              uid,
+              email: userEmailLower,
+              displayName,
+              shopNote: '',
+              status: 'PENDING',
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            });
+            setAccessRequestSynced(true);
+          }
+        } else {
+          autoLoggedRequestUidRef.current = uid;
+          const data = snap.data();
+          if (!cancelled) {
+            setMyAccessRequest({
+              id: snap.id,
+              uid: String(data.uid ?? uid),
+              email: String(data.email ?? userEmailLower),
+              displayName: String(data.displayName ?? ''),
+              shopNote: String(data.shopNote ?? ''),
+              status:
+                data.status === 'APPROVED' || data.status === 'DISMISSED'
+                  ? data.status
+                  : 'PENDING',
+              assignedShopId:
+                typeof data.assignedShopId === 'string'
+                  ? data.assignedShopId
+                  : undefined,
+              assignedShopName:
+                typeof data.assignedShopName === 'string'
+                  ? data.assignedShopName
+                  : undefined,
+              createdAt: toIsoString(data.createdAt),
+              updatedAt: toIsoString(data.updatedAt),
+            });
+            setAccessRequestSynced(true);
+          }
+        }
+      } catch (err) {
+        if (!isNetworkOrOfflineError(err)) {
+          handleFirestoreError(
+            err,
+            OperationType.WRITE,
+            `accessRequests/${requestId}`
+          );
+        }
+      }
+    };
+
+    void ensureRequestLogged();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    uid,
+    isAdmin,
+    userEmailLower,
+    emailVerified,
+    clientGrantsLoaded,
+    clientGrantedShops.length,
+    isOnline,
+    user?.displayName,
+  ]);
 
   const shops = useMemo<ShopClient[]>(() => {
     if (isAdmin) {
@@ -1272,17 +1429,29 @@ export function useFirestoreGstStore(
       throw new Error('Invalid email or shop ID format.');
     }
 
-    try {
-      await setDoc(doc(db, 'shopGrants', grantId), {
-        id: grantId,
-        shopId: shop.id,
-        shopName: cleanStr(shop.shopName, 160),
-        email,
-        active: true,
-        grantedBy: userEmailLower || CONSULTANT_ADMIN_EMAIL,
-        createdAt: serverTimestamp(),
+    const matchingReq = accessRequests.find((r) => r.id === emailKey);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'shopGrants', grantId), {
+      id: grantId,
+      shopId: shop.id,
+      shopName: cleanStr(shop.shopName, 160),
+      email,
+      active: true,
+      grantedBy: userEmailLower || CONSULTANT_ADMIN_EMAIL,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    if (matchingReq) {
+      batch.update(doc(db, 'accessRequests', matchingReq.id), {
+        status: 'APPROVED',
+        assignedShopId: shop.id,
+        assignedShopName: cleanStr(shop.shopName, 160),
         updatedAt: serverTimestamp(),
       });
+    }
+
+    try {
+      await batch.commit();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `shopGrants/${grantId}`);
     }
@@ -1315,6 +1484,79 @@ export function useFirestoreGstStore(
       await deleteDoc(doc(db, 'shopGrants', grantId));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `shopGrants/${grantId}`);
+    }
+  };
+
+  const submitMyAccessRequest = async (rawNote: string) => {
+    if (!uid || !userEmailLower || !emailVerified || isAdmin) return;
+    const requestId = encodeEmailKey(userEmailLower);
+    if (!requestId || userEmailLower.length < 5 || userEmailLower.length > 80) {
+      throw new Error('Invalid Google email address.');
+    }
+    const displayName = cleanStr(user?.displayName, 120);
+    const shopNote = cleanStr(rawNote, 200);
+    const ref = doc(db, 'accessRequests', requestId);
+
+    try {
+      const existingSnap = await getDoc(ref);
+      if (!existingSnap.exists()) {
+        await setDoc(ref, {
+          id: requestId,
+          uid,
+          email: userEmailLower,
+          displayName,
+          shopNote,
+          status: 'PENDING',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(ref, {
+          displayName,
+          shopNote,
+          status: 'PENDING',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      const nowIso = new Date().toISOString();
+      setMyAccessRequest((prev) => ({
+        id: requestId,
+        uid,
+        email: userEmailLower,
+        displayName,
+        shopNote,
+        status: 'PENDING',
+        createdAt: prev?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+      }));
+      setAccessRequestSynced(true);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `accessRequests/${requestId}`);
+    }
+  };
+
+  const approveAccessRequest = async (requestId: string, shopId: string) => {
+    const req = accessRequests.find((r) => r.id === requestId);
+    if (!req) throw new Error('Access request not found.');
+    await grantClientAccess(shopId, req.email);
+  };
+
+  const dismissAccessRequest = async (requestId: string) => {
+    try {
+      await updateDoc(doc(db, 'accessRequests', requestId), {
+        status: 'DISMISSED',
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `accessRequests/${requestId}`);
+    }
+  };
+
+  const deleteAccessRequest = async (requestId: string) => {
+    try {
+      await deleteDoc(doc(db, 'accessRequests', requestId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `accessRequests/${requestId}`);
     }
   };
 
@@ -1499,6 +1741,9 @@ export function useFirestoreGstStore(
     firmSettings,
     feeRecords,
     shopGrants,
+    accessRequests,
+    myAccessRequest,
+    accessRequestSynced,
     activeShop,
     activeShopId: activeShop?.id ?? activeShopId,
     setActiveShopId,
@@ -1524,6 +1769,10 @@ export function useFirestoreGstStore(
     grantClientAccess,
     toggleClientAccess,
     revokeClientAccess,
+    submitMyAccessRequest,
+    approveAccessRequest,
+    dismissAccessRequest,
+    deleteAccessRequest,
     resetDemoData,
     restoreBackupPayload,
     migrateLocalStorageToCloud,

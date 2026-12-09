@@ -32,6 +32,7 @@ interface SidebarProps {
   onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
   userEmail?: string;
   isOnline?: boolean;
+  pendingRequestCount?: number;
   onSignOut?: () => void;
 }
 
@@ -54,6 +55,7 @@ export function Sidebar({
   onRestoreBackup,
   userEmail,
   isOnline = true,
+  pendingRequestCount = 0,
   onSignOut,
 }: SidebarProps) {
   return (
@@ -169,6 +171,14 @@ export function Sidebar({
                   }`}
                 />
                 <span>{item.label}</span>
+                {item.id === 'clients' && pendingRequestCount > 0 && (
+                  <span
+                    aria-label={`${pendingRequestCount} pending login requests`}
+                    className="ml-auto inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded bg-amber-400 text-slate-950 font-mono text-[11px] font-bold leading-none"
+                  >
+                    {pendingRequestCount}
+                  </span>
+                )}
               </button>
             );
           })}

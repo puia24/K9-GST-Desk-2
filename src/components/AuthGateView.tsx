@@ -1,7 +1,18 @@
-import { Check, Clock, Copy, ExternalLink, LogIn, LogOut, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  LogIn,
+  LogOut,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
+import { FormEvent, useEffect, useState } from 'react';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { CONSULTANT_ADMIN_EMAIL } from '../firebase';
+import { ClientAccessRequest } from '../types/gst';
 
 interface SignInScreenProps {
   authError: string;
@@ -139,18 +150,58 @@ export function SignInScreen({
 
 interface PendingApprovalScreenProps {
   userEmail: string;
+  displayName?: string;
+  myAccessRequest: ClientAccessRequest | null;
+  accessRequestSynced: boolean;
+  isOnline: boolean;
+  onSubmitRequest: (shopNote: string) => Promise<void>;
   onSignOut: () => void;
 }
 
 export function PendingApprovalScreen({
   userEmail,
+  displayName,
+  myAccessRequest,
+  accessRequestSynced,
+  isOnline,
+  onSubmitRequest,
   onSignOut,
 }: PendingApprovalScreenProps) {
+  const [shopNote, setShopNote] = useState(myAccessRequest?.shopNote ?? '');
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (myAccessRequest?.shopNote !== undefined) {
+      setShopNote((prev) => (prev ? prev : myAccessRequest.shopNote));
+    }
+  }, [myAccessRequest?.shopNote]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      await onSubmitRequest(shopNote);
+      setFeedback('Your shop details and login request were sent to the consultant.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Could not send login request.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isPending = myAccessRequest?.status === 'PENDING';
+
   return (
     <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-5">
       <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl shadow-sm p-7 space-y-5">
         <div className="flex items-center gap-3">
-          <span className="w-10 h-10 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+          <span className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
             <Clock className="w-5 h-5" />
           </span>
           <div>
@@ -163,20 +214,82 @@ export function PendingApprovalScreen({
           </div>
         </div>
 
-        <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs text-slate-700">
+        <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-2.5 text-xs text-slate-700">
           <div>
             Signed in as:{' '}
-            <span className="font-mono font-semibold text-slate-900">
+            <span className="font-mono font-semibold text-slate-900 break-all">
               {userEmail}
             </span>
           </div>
-          <p className="text-slate-600 leading-relaxed">
-            This Google account does not have active Invoice Generator permission
-            yet. Please send this email address to your GST Consultant (
-            <span className="font-mono text-slate-800">{CONSULTANT_ADMIN_EMAIL}</span>
-            ) so they can authorize your shop under Client Shops.
-          </p>
+          {displayName && (
+            <div className="text-slate-600">
+              Name: <span className="font-medium text-slate-900">{displayName}</span>
+            </div>
+          )}
+
+          {accessRequestSynced && isPending ? (
+            <div className="flex items-start gap-2 rounded-md bg-emerald-50 border border-emerald-200 px-3 py-2 text-emerald-900">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              <span>
+                Your login request has been sent to the GST Consultant (
+                <span className="font-mono">{CONSULTANT_ADMIN_EMAIL}</span>). Once
+                approved, this screen will unlock your Invoice Generator
+                automatically.
+              </span>
+            </div>
+          ) : (
+            <p className="text-slate-600 leading-relaxed">
+              This Google account does not have active Invoice Generator permission
+              yet. Submit your request below or contact your GST Consultant (
+              <span className="font-mono text-slate-800">{CONSULTANT_ADMIN_EMAIL}</span>
+              ) to authorize your shop.
+            </p>
+          )}
         </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label
+              htmlFor="client-shop-note"
+              className="block text-xs font-medium text-slate-700 mb-1"
+            >
+              Shop / Firm Name &amp; Phone (helps consultant identify you)
+            </label>
+            <input
+              id="client-shop-note"
+              type="text"
+              maxLength={200}
+              value={shopNote}
+              onChange={(e) => setShopNote(e.target.value)}
+              placeholder="e.g. Zoram Hardware, 98620xxxxx"
+              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+            />
+          </div>
+
+          {feedback && (
+            <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+              {feedback}
+            </div>
+          )}
+          {errorMsg && (
+            <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+              {errorMsg}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting || !isOnline}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {submitting
+              ? 'Sending Request...'
+              : isPending
+              ? 'Update Shop Note for Consultant'
+              : 'Send Login Request to Consultant'}
+          </button>
+        </form>
 
         <button
           type="button"

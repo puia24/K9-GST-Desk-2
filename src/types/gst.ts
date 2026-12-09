@@ -106,6 +106,21 @@ export interface ShopClientGrant {
   updatedAt: string;
 }
 
+export type AccessRequestStatus = 'PENDING' | 'APPROVED' | 'DISMISSED';
+
+export interface ClientAccessRequest {
+  id: string;
+  uid: string;
+  email: string;
+  displayName: string;
+  shopNote: string;
+  status: AccessRequestStatus;
+  assignedShopId?: string;
+  assignedShopName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ClientOfflineExportPayload {
   app: 'K9 GST Desk';
   kind: 'CLIENT_OFFLINE_INVOICES';

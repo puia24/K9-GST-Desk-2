@@ -162,6 +162,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["firmName", "address", "phone", "upiId", "qrCodeDataUrl", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Incoming Google login access request submitted by an unapproved client awaiting Consultant Admin authorization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 80 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "shopNote": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DISMISSED"] },
+        "assignedShopId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedShopName": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "email", "displayName", "shopNote", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -176,6 +194,10 @@
     "/shopGrants/{grantId}": {
       "schema": { "$ref": "#/entities/ShopGrant" },
       "description": "Client Google email authorization records granting Invoice Generator access per shop."
+    },
+    "/accessRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Incoming client Google login requests pending Consultant Admin approval."
     },
     "/invoices/{invoiceId}": {
       "schema": { "$ref": "#/entities/GstInvoice" },

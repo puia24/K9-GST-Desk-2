@@ -221,6 +221,29 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAccessRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'email', 'displayName', 'shopNote', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'email', 'displayName', 'shopNote', 'status',
+          'assignedShopId', 'assignedShopName', 'createdAt', 'updatedAt'
+        ])
+        && data.id == requestId
+        && isValidId(data.id)
+        && data.id == data.email.replace('[^a-z0-9]', '_')
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 80
+        && data.email == data.email.lower()
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.shopNote is string && data.shopNote.size() <= 200
+        && data.status in ['PENDING', 'APPROVED', 'DISMISSED']
+        && (!('assignedShopId' in data) || isValidId(data.assignedShopId))
+        && (!('assignedShopName' in data) || (data.assignedShopName is string && data.assignedShopName.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // COLLECTIONS
     // =========================================================================
@@ -291,6 +314,56 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'active', 'grantedBy', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(grantId);
+    }
+
+    match /accessRequests/{requestId} {
+      allow get: if isAdmin() || (
+        isSignedIn() && isVerified() && isValidId(requestId) && requestId == authEmailKey()
+      );
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidId(requestId)
+        && requestId == authEmailKey()
+        && isValidAccessRequest(incoming(), requestId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == authEmail()
+        && incoming().status == 'PENDING'
+        && !('assignedShopId' in incoming())
+        && !('assignedShopName' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if (
+        isAdmin()
+        && isValidId(requestId)
+        && isValidAccessRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'assignedShopId', 'assignedShopName', 'updatedAt'
+        ])
+      ) || (
+        isSignedIn()
+        && isVerified()
+        && isValidId(requestId)
+        && requestId == authEmailKey()
+        && isValidAccessRequest(incoming(), requestId)
+        && existing().uid == request.auth.uid
+        && existing().email == authEmail()
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().status == 'PENDING'
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'shopNote', 'status', 'updatedAt'
+        ])
+      );
+      allow delete: if isAdmin() && isValidId(requestId);
     }
 
     match /invoices/{invoiceId} {
