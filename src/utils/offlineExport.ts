@@ -49,24 +49,59 @@ export function downloadClientOfflineExcel(
   shop: ShopClient,
   invoices: GstInvoice[]
 ): void {
-  const rows = invoices.map((inv) => ({
-    Date: inv.date,
-    'Invoice No': inv.invoiceNo,
-    Category: inv.category,
-    'Party / Customer Name': inv.partyName,
-    'Party GSTIN': inv.partyGstin || 'Unregistered',
-    'Place of Supply': `${inv.partyStateCode}-${inv.partyStateName}`,
-    HSN: inv.hsnCode,
-    Description: inv.description,
-    'Taxable Value': inv.taxableValue,
-    'GST Rate': formatInvoiceRatesSummary(inv),
-    CGST: inv.cgst,
-    SGST: inv.sgst,
-    IGST: inv.igst,
-    'Total Tax': inv.totalTax,
-    'Total Amount': inv.totalAmount,
-    'Sync Status': inv.pendingOfflineSync ? 'Offline Pending' : 'Synced to Cloud',
-  }));
+  const isArmsShop =
+    shop.businessMode === 'ARMS_DEALER' ||
+    invoices.some(
+      (inv) =>
+        Boolean(inv.armsBuyerDetails) ||
+        inv.lineItems?.some((li) => Boolean(li.weaponSerialNo || li.boreCaliber))
+    );
+
+  const rows = invoices.map((inv) => {
+    const baseRow: Record<string, string | number> = {
+      Date: inv.date,
+      'Invoice No': inv.invoiceNo,
+      Category: inv.category,
+      'Party / Customer Name': inv.partyName,
+      'Party GSTIN': inv.partyGstin || 'Unregistered',
+      'Place of Supply': `${inv.partyStateCode}-${inv.partyStateName}`,
+      HSN: inv.hsnCode,
+      Description: inv.description,
+    };
+
+    if (isArmsShop) {
+      const bores = (inv.lineItems ?? [])
+        .map((li) => li.boreCaliber)
+        .filter(Boolean)
+        .join(', ');
+      const serials = (inv.lineItems ?? [])
+        .map((li) => li.weaponSerialNo)
+        .filter(Boolean)
+        .join(', ');
+      baseRow['Buyer Phone'] = inv.partyPhone ?? '';
+      baseRow['Arms License No'] = inv.armsBuyerDetails?.armsLicenseNo ?? '';
+      baseRow['Buyer UIN'] = inv.armsBuyerDetails?.uin ?? '';
+      baseRow['License Valid Upto'] = inv.armsBuyerDetails?.licenseValidUpto ?? '';
+      baseRow['ID Proof'] = inv.armsBuyerDetails?.idProofNumber
+        ? `${inv.armsBuyerDetails.idProofType || 'ID'}: ${inv.armsBuyerDetails.idProofNumber}`
+        : '';
+      baseRow['NOC / Permit No'] = inv.armsBuyerDetails?.nocPermitNo ?? '';
+      baseRow['Bore / Caliber'] = bores;
+      baseRow['Weapon Serial Nos'] = serials;
+    }
+
+    return {
+      ...baseRow,
+      'Taxable Value': inv.taxableValue,
+      'GST Rate': formatInvoiceRatesSummary(inv),
+      CGST: inv.cgst,
+      SGST: inv.sgst,
+      IGST: inv.igst,
+      'Total Tax': inv.totalTax,
+      'Total Amount': inv.totalAmount,
+      'Sync Status': inv.pendingOfflineSync ? 'Offline Pending' : 'Synced to Cloud',
+    };
+  });
 
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows);

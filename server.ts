@@ -344,9 +344,9 @@ async function startServer() {
         '- Extract the final Grand Total Tax Summary from the LAST page of the invoice (so taxableValue, igst, cgst, sgst, and totalAmount match the final Grand Total on the last page), and return 1 entry for that invoice (do NOT emit duplicate entries per page).',
         '- Only return multiple items in "entries" when the document is a multi-invoice Sales/Purchase Register or statement listing multiple distinct invoice numbers.',
         '',
-        'GST SLAB SPLITTING RULES (0%, 5%, 12%, 18%, 28%):',
+        'GST SLAB SPLITTING RULES (0%, 5%, 12%, 18%, 28%, 40%):',
         '- Inspect the invoice Tax Summary / HSN-wise Tax Breakup / Rate-wise GST Table (usually on the last page).',
-        '- Accurately split the taxable amounts and tax amounts into their exact GST slabs (0, 5, 12, 18, 28) in "taxSlabs", with one object per GST rate slab present in the invoice.',
+        '- Accurately split the taxable amounts and tax amounts into their exact GST slabs (0, 5, 12, 18, 28, 40) in "taxSlabs", with one object per GST rate slab present in the invoice.',
         '- Ensure the sum of taxSlabs[].taxableValue matches the invoice final taxableValue, and the sum of taxSlabs[].igst / cgst / sgst matches the invoice final igst / cgst / sgst.',
         '',
         'Extract exact values for each entry:',
@@ -359,7 +359,7 @@ async function startServer() {
         '- hsnCode: Primary HSN/SAC code if visible, else empty string',
         '- description: Concise item summary or challan deposit note',
         '- taxableValue: Final Grand Total taxable base value before GST in INR (0 for PMT-06 challan)',
-        '- gstRate: Primary or highest-share GST percentage (0, 5, 12, 18, or 28; 0 if unknown or challan)',
+        '- gstRate: Primary or highest-share GST percentage (0, 5, 12, 18, 28, or 40; 0 if unknown or challan)',
         '- igst: Final Grand Total IGST amount in INR (0 if none)',
         '- cgst: Final Grand Total CGST amount in INR (0 if none)',
         '- sgst: Final Grand Total SGST / UTGST amount in INR (0 if none)',
@@ -414,7 +414,7 @@ async function startServer() {
           },
           gstRate: {
             type: Type.NUMBER,
-            description: 'GST rate percentage (0, 5, 12, 18, or 28).',
+            description: 'GST rate percentage (0, 5, 12, 18, 28, or 40).',
           },
           igst: { type: Type.NUMBER, description: 'IGST amount in INR.' },
           cgst: { type: Type.NUMBER, description: 'CGST amount in INR.' },
@@ -426,13 +426,13 @@ async function startServer() {
           taxSlabs: {
             type: Type.ARRAY,
             description:
-              'Rate-wise GST slab breakdown (0, 5, 12, 18, 28) from the final invoice Grand Total tax summary table.',
+              'Rate-wise GST slab breakdown (0, 5, 12, 18, 28, 40) from the final invoice Grand Total tax summary table.',
             items: {
               type: Type.OBJECT,
               properties: {
                 gstRate: {
                   type: Type.NUMBER,
-                  description: 'GST slab percentage (0, 5, 12, 18, or 28).',
+                  description: 'GST slab percentage (0, 5, 12, 18, 28, or 40).',
                 },
                 hsnCode: {
                   type: Type.STRING,

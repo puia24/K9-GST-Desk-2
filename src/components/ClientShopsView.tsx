@@ -22,6 +22,7 @@ import {
   validateGstin,
 } from '../data/indianStates';
 import {
+  BusinessMode,
   ClientAccessRequest,
   GstInvoice,
   GstRegistrationType,
@@ -85,6 +86,9 @@ export function ClientShopsView({
   const [monthlyFeeStr, setMonthlyFeeStr] = useState('1500');
   const [registrationType, setRegistrationType] =
     useState<GstRegistrationType>('REGULAR');
+  const [businessMode, setBusinessMode] = useState<BusinessMode>('GENERAL');
+  const [armsLicenseNumber, setArmsLicenseNumber] = useState('');
+  const [ndalAlisDealerId, setNdalAlisDealerId] = useState('');
   const [gstPortalUsername, setGstPortalUsername] = useState('');
   const [gstPortalPassword, setGstPortalPassword] = useState('');
   const [showPortalPassword, setShowPortalPassword] = useState(false);
@@ -131,6 +135,9 @@ export function ClientShopsView({
     setPhone('');
     setMonthlyFeeStr('1500');
     setRegistrationType('REGULAR');
+    setBusinessMode('GENERAL');
+    setArmsLicenseNumber('');
+    setNdalAlisDealerId('');
     setGstPortalUsername('');
     setGstPortalPassword('');
     setShowPortalPassword(false);
@@ -158,6 +165,9 @@ export function ClientShopsView({
     setPhone(shop.phone);
     setMonthlyFeeStr(String(shop.monthlyFee ?? 1500));
     setRegistrationType(shop.registrationType ?? 'REGULAR');
+    setBusinessMode(shop.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL');
+    setArmsLicenseNumber(shop.armsLicenseNumber ?? '');
+    setNdalAlisDealerId(shop.ndalAlisDealerId ?? '');
     setGstPortalUsername(shop.gstPortalUsername ?? '');
     setGstPortalPassword(shop.gstPortalPassword ?? '');
     setShowPortalPassword(false);
@@ -203,6 +213,11 @@ export function ClientShopsView({
       phone: phone.trim(),
       monthlyFee: Math.max(0, Number(monthlyFeeStr) || 0),
       registrationType,
+      businessMode,
+      armsLicenseNumber:
+        businessMode === 'ARMS_DEALER' ? armsLicenseNumber.trim() : '',
+      ndalAlisDealerId:
+        businessMode === 'ARMS_DEALER' ? ndalAlisDealerId.trim() : '',
       gstPortalUsername: gstPortalUsername.trim(),
       gstPortalPassword,
     };
@@ -367,6 +382,20 @@ export function ClientShopsView({
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
+              Business Mode *
+            </label>
+            <select
+              value={businessMode}
+              onChange={(e) => setBusinessMode(e.target.value as BusinessMode)}
+              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+            >
+              <option value="GENERAL">General / Pharmacy</option>
+              <option value="ARMS_DEALER">Arms &amp; Ammunition Dealer</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               Shop Address
             </label>
             <input
@@ -377,6 +406,37 @@ export function ClientShopsView({
               className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
+
+          {businessMode === 'ARMS_DEALER' && (
+            <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-teal-200 bg-teal-50/40 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                  Arms Dealership License Number (Form VIII / XI / XII)
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={armsLicenseNumber}
+                  onChange={(e) => setArmsLicenseNumber(e.target.value)}
+                  placeholder="e.g. Form VIII / AZL-DM / 2024-09"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                  NDAL-ALIS Dealer ID (Optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={ndalAlisDealerId}
+                  onChange={(e) => setNdalAlisDealerId(e.target.value)}
+                  placeholder="e.g. NDAL-MZ-00142"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                />
+              </div>
+            </div>
+          )}
 
           <div className="sm:col-span-2">
             <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -498,9 +558,21 @@ export function ClientShopsView({
                       className={isActive ? 'bg-teal-50/50' : 'hover:bg-slate-50/70'}
                     >
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900">{shop.shopName}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900">{shop.shopName}</span>
+                          {shop.businessMode === 'ARMS_DEALER' && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-900 text-white rounded">
+                              Arms &amp; Ammo
+                            </span>
+                          )}
+                        </div>
                         {shop.address && (
                           <div className="text-slate-500 mt-0.5">{shop.address}</div>
+                        )}
+                        {shop.businessMode === 'ARMS_DEALER' && shop.armsLicenseNumber && (
+                          <div className="text-[11px] font-mono text-slate-700 mt-0.5">
+                            Arms Lic: {shop.armsLicenseNumber}
+                          </div>
                         )}
                         {shop.gstPortalUsername && (
                           <div className="text-[11px] font-mono text-teal-800 mt-0.5">

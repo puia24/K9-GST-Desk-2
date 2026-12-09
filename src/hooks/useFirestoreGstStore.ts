@@ -97,7 +97,7 @@ function cleanNum(val: unknown): number {
 
 function cleanGstRate(val: unknown): GstRate {
   const n = Number(val);
-  if (n === 0 || n === 5 || n === 12 || n === 18 || n === 28) return n;
+  if (n === 0 || n === 5 || n === 12 || n === 18 || n === 28 || n === 40) return n;
   return 18;
 }
 
@@ -125,6 +125,10 @@ function sanitizeLineItems(items?: InvoiceLineItem[]): InvoiceLineItem[] {
     if (typeof li.mrp === 'number' && Number.isFinite(li.mrp) && li.mrp >= 0) {
       cleanItem.mrp = li.mrp;
     }
+    const bore = cleanStr(li.boreCaliber, 40);
+    if (bore) cleanItem.boreCaliber = bore;
+    const serial = cleanStr(li.weaponSerialNo, 80);
+    if (serial) cleanItem.weaponSerialNo = serial;
     return cleanItem;
   });
 }
@@ -173,6 +177,10 @@ function buildShopPublicDoc(shop: ShopClient, isCreate: boolean) {
     phone: cleanStr(shop.phone, 32),
     registrationType:
       shop.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+    businessMode:
+      shop.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
+    armsLicenseNumber: cleanStr(shop.armsLicenseNumber, 120),
+    ndalAlisDealerId: cleanStr(shop.ndalAlisDealerId, 80),
     ...(isCreate ? { createdAt: serverTimestamp() } : {}),
     updatedAt: serverTimestamp(),
   };
@@ -186,6 +194,26 @@ function buildShopSecretDoc(shop: ShopClient) {
     gstPortalPassword: cleanStr(shop.gstPortalPassword, 120),
     updatedAt: serverTimestamp(),
   };
+}
+
+function sanitizeArmsBuyerDetails(
+  details?: GstInvoice['armsBuyerDetails']
+): Record<string, string> | null {
+  if (!details || typeof details !== 'object') return null;
+  const cleaned: Record<string, string> = {};
+  const armsLicenseNo = cleanStr(details.armsLicenseNo, 120);
+  if (armsLicenseNo) cleaned.armsLicenseNo = armsLicenseNo;
+  const uin = cleanStr(details.uin, 32).toUpperCase();
+  if (uin) cleaned.uin = uin;
+  const licenseValidUpto = cleanStr(details.licenseValidUpto, 20);
+  if (licenseValidUpto) cleaned.licenseValidUpto = licenseValidUpto;
+  const idProofType = cleanStr(details.idProofType, 40);
+  if (idProofType) cleaned.idProofType = idProofType;
+  const idProofNumber = cleanStr(details.idProofNumber, 64);
+  if (idProofNumber) cleaned.idProofNumber = idProofNumber;
+  const nocPermitNo = cleanStr(details.nocPermitNo, 80);
+  if (nocPermitNo) cleaned.nocPermitNo = nocPermitNo;
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
 function buildInvoiceFirestoreDoc(
@@ -229,11 +257,20 @@ function buildInvoiceFirestoreDoc(
     updatedAt: serverTimestamp(),
   };
 
+  const cleanAddress = cleanStr(inv.partyAddress, 300);
+  if (cleanAddress) base.partyAddress = cleanAddress;
+  const cleanPhone = cleanStr(inv.partyPhone, 32);
+  if (cleanPhone) base.partyPhone = cleanPhone;
+
   if (Array.isArray(inv.taxSlabs)) {
     base.taxSlabs = sanitizeTaxSlabs(inv.taxSlabs);
   }
   if (Array.isArray(inv.lineItems)) {
     base.lineItems = sanitizeLineItems(inv.lineItems);
+  }
+  const cleanArms = sanitizeArmsBuyerDetails(inv.armsBuyerDetails);
+  if (cleanArms) {
+    base.armsBuyerDetails = cleanArms;
   }
   const cleanNotes = cleanStr(inv.notes, 500);
   if (cleanNotes) {
@@ -453,6 +490,16 @@ export function useFirestoreGstStore(
             monthlyFee: 1500,
             registrationType:
               data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+            businessMode:
+              data.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
+            armsLicenseNumber:
+              typeof data.armsLicenseNumber === 'string'
+                ? data.armsLicenseNumber
+                : '',
+            ndalAlisDealerId:
+              typeof data.ndalAlisDealerId === 'string'
+                ? data.ndalAlisDealerId
+                : '',
             createdAt: toIsoString(data.createdAt),
           };
         });
@@ -517,6 +564,10 @@ export function useFirestoreGstStore(
             date: String(data.date ?? ''),
             partyName: String(data.partyName ?? ''),
             partyGstin: String(data.partyGstin ?? ''),
+            partyAddress:
+              typeof data.partyAddress === 'string' ? data.partyAddress : undefined,
+            partyPhone:
+              typeof data.partyPhone === 'string' ? data.partyPhone : undefined,
             partyStateCode: String(data.partyStateCode ?? '15'),
             partyStateName: String(data.partyStateName ?? 'Mizoram'),
             hsnCode: String(data.hsnCode ?? ''),
@@ -531,6 +582,10 @@ export function useFirestoreGstStore(
             totalAmount: Number(data.totalAmount ?? 0),
             taxSlabs: Array.isArray(data.taxSlabs) ? data.taxSlabs : undefined,
             lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
+            armsBuyerDetails:
+              data.armsBuyerDetails && typeof data.armsBuyerDetails === 'object'
+                ? data.armsBuyerDetails
+                : undefined,
             notes: typeof data.notes === 'string' ? data.notes : undefined,
             source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
             createdByUid:
@@ -737,6 +792,16 @@ export function useFirestoreGstStore(
                 monthlyFee: 0,
                 registrationType:
                   data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+                businessMode:
+                  data.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
+                armsLicenseNumber:
+                  typeof data.armsLicenseNumber === 'string'
+                    ? data.armsLicenseNumber
+                    : '',
+                ndalAlisDealerId:
+                  typeof data.ndalAlisDealerId === 'string'
+                    ? data.ndalAlisDealerId
+                    : '',
                 createdAt: toIsoString(data.createdAt),
               });
             }
@@ -946,6 +1011,10 @@ export function useFirestoreGstStore(
             date: String(data.date ?? ''),
             partyName: String(data.partyName ?? ''),
             partyGstin: String(data.partyGstin ?? ''),
+            partyAddress:
+              typeof data.partyAddress === 'string' ? data.partyAddress : undefined,
+            partyPhone:
+              typeof data.partyPhone === 'string' ? data.partyPhone : undefined,
             partyStateCode: String(data.partyStateCode ?? '15'),
             partyStateName: String(data.partyStateName ?? 'Mizoram'),
             hsnCode: String(data.hsnCode ?? ''),
@@ -960,6 +1029,10 @@ export function useFirestoreGstStore(
             totalAmount: Number(data.totalAmount ?? 0),
             taxSlabs: Array.isArray(data.taxSlabs) ? data.taxSlabs : undefined,
             lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
+            armsBuyerDetails:
+              data.armsBuyerDetails && typeof data.armsBuyerDetails === 'object'
+                ? data.armsBuyerDetails
+                : undefined,
             notes: typeof data.notes === 'string' ? data.notes : undefined,
             source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
             createdByUid:

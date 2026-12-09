@@ -5,10 +5,15 @@ import { amountToIndianWords, formatNumberIN } from '../data/indianStates';
 import {
   Cmp08Summary,
   GstInvoice,
+  InvoiceLineItem,
   MonthlyReturnsSummary,
   ShopClient,
 } from '../types/gst';
-import { getInvoiceRateBuckets, getInvoiceTaxSlabs } from './gstCalculations';
+import {
+  calculateTaxSplitByRegime,
+  getInvoiceRateBuckets,
+  getInvoiceTaxSlabs,
+} from './gstCalculations';
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -670,125 +675,30 @@ export function exportMonthlyGstrPdf(
   doc.save(`GST_Return_${safeFileSlug(shop.shopName)}_${month}.pdf`);
 }
 
-export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+export function exportTaxInvoicePdf(
+  shop: ShopClient,
+  invoice: GstInvoice,
+  paperSize: 'A4' | 'A5' = 'A4'
+) {
+  const isA5 = paperSize === 'A5';
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: isA5 ? 'a5' : 'a4',
+  });
+  const pageW = isA5 ? 148 : 210;
+  const pageH = isA5 ? 210 : 297;
+  const outerM = isA5 ? 7 : 12;
+  const innerL = outerM + (isA5 ? 3 : 4);
+  const innerR = pageW - outerM - (isA5 ? 3 : 4);
+  const midX = pageW / 2;
+
   const isPurchase = invoice.category === 'PURCHASE_B2B';
   const isCompositionSupply =
     shop.registrationType === 'COMPOSITION' && !isPurchase;
 
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.4);
-  doc.rect(12, 12, 186, 273);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(15, 23, 42);
-  doc.text(
-    isCompositionSupply
-      ? 'BILL OF SUPPLY'
-      : isPurchase
-        ? 'PURCHASE TAX RECORD'
-        : 'TAX INVOICE',
-    105,
-    19,
-    { align: 'center' }
-  );
-
-  let headerTopY = 27;
-  if (isCompositionSupply) {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text(
-      'Composition Taxable Person, not eligible to collect tax on supplies',
-      105,
-      24.5,
-      { align: 'center' }
-    );
-    headerTopY = 32;
-  }
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(shop.shopName.toUpperCase(), 16, headerTopY);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(51, 65, 85);
-  const addressLines = doc.splitTextToSize(
-    shop.address || `${shop.stateName} (${shop.stateCode})`,
-    95
-  );
-  doc.text(addressLines, 16, headerTopY + 5);
-  doc.text(
-    `GSTIN: ${shop.gstin}  |  State: ${shop.stateName} (Code ${shop.stateCode})`,
-    16,
-    headerTopY + 14
-  );
-  if (shop.phone) {
-    doc.text(`Phone: ${shop.phone}`, 16, headerTopY + 19);
-  }
-
-  // Invoice Metadata right block
-  doc.setDrawColor(203, 213, 225);
-  doc.line(120, headerTopY - 4, 120, headerTopY + 23);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text(`Bill / Inv No: ${invoice.invoiceNo}`, 124, headerTopY + 1);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Date: ${invoice.date}`, 124, headerTopY + 7);
-  if (!isCompositionSupply) {
-    doc.text(
-      `Supply Type: ${invoice.isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}`,
-      124,
-      headerTopY + 13
-    );
-    doc.text(
-      `Place of Supply: ${invoice.partyStateName} (${invoice.partyStateCode})`,
-      124,
-      headerTopY + 19
-    );
-  } else {
-    doc.text(
-      `Place of Supply: ${invoice.partyStateName} (${invoice.partyStateCode})`,
-      124,
-      headerTopY + 13
-    );
-    doc.text('Scheme: Composition Dealer (Sec 10)', 124, headerTopY + 19);
-  }
-
-  const dividerY = headerTopY + 24;
-  doc.line(12, dividerY, 198, dividerY);
-
-  // Bill To
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text('BILL TO / RECEIVER DETAILS:', 16, dividerY + 6);
-  doc.setFont('helvetica', 'normal');
-  doc.text(invoice.partyName || 'Walk-in / Cash Customer', 16, dividerY + 12);
-  if (!isCompositionSupply) {
-    doc.text(
-      invoice.partyGstin
-        ? `Party GSTIN: ${invoice.partyGstin}`
-        : 'Party GSTIN: Unregistered (B2C)',
-      16,
-      dividerY + 17
-    );
-    doc.text(
-      `State: ${invoice.partyStateName} (Code ${invoice.partyStateCode})`,
-      16,
-      dividerY + 22
-    );
-  } else {
-    doc.text(
-      `State: ${invoice.partyStateName} (Code ${invoice.partyStateCode})`,
-      16,
-      dividerY + 17
-    );
-  }
-
   const rateBuckets = getInvoiceRateBuckets(invoice);
-  const items =
+  const items: InvoiceLineItem[] =
     invoice.lineItems && invoice.lineItems.length > 0
       ? invoice.lineItems
       : getInvoiceTaxSlabs(invoice).map((slab, idx) => ({
@@ -805,6 +715,208 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
           gstRate: slab.gstRate,
         }));
 
+  const isArmsInvoice =
+    shop.businessMode === 'ARMS_DEALER' ||
+    Boolean(shop.armsLicenseNumber) ||
+    Boolean(invoice.armsBuyerDetails) ||
+    items.some((i) => Boolean(i.boreCaliber || i.weaponSerialNo));
+
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.4);
+  doc.rect(outerM, outerM, pageW - outerM * 2, pageH - outerM * 2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(isA5 ? 11 : 13);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    isCompositionSupply
+      ? 'BILL OF SUPPLY'
+      : isPurchase
+        ? 'PURCHASE TAX RECORD'
+        : 'TAX INVOICE',
+    midX,
+    outerM + (isA5 ? 6 : 7),
+    { align: 'center' }
+  );
+
+  let headerTopY = outerM + (isA5 ? 12 : 15);
+  if (isCompositionSupply) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(isA5 ? 7 : 8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      'Composition Taxable Person, not eligible to collect tax on supplies',
+      midX,
+      outerM + (isA5 ? 10 : 12.5),
+      { align: 'center' }
+    );
+    headerTopY = outerM + (isA5 ? 15 : 20);
+  }
+
+  // Seller Left Column
+  const splitColX = isA5 ? 86 : 120;
+  const sellerTextWidth = splitColX - innerL - 3;
+  let sellerY = headerTopY;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(isA5 ? 9.5 : 11.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(shop.shopName.toUpperCase(), innerL, sellerY);
+  sellerY += isA5 ? 3.8 : 4.6;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(isA5 ? 7 : 8.5);
+  doc.setTextColor(51, 65, 85);
+  const addressLines = doc.splitTextToSize(
+    shop.address || `${shop.stateName} (${shop.stateCode})`,
+    sellerTextWidth
+  );
+  doc.text(addressLines, innerL, sellerY);
+  sellerY += addressLines.length * (isA5 ? 3.1 : 3.8) + 0.5;
+
+  doc.text(
+    `GSTIN: ${shop.gstin}  |  State: ${shop.stateName} (${shop.stateCode})`,
+    innerL,
+    sellerY
+  );
+  sellerY += isA5 ? 3.4 : 4.2;
+
+  if (shop.phone) {
+    doc.text(`Phone: ${shop.phone}`, innerL, sellerY);
+    sellerY += isA5 ? 3.4 : 4.2;
+  }
+
+  if (shop.armsLicenseNumber) {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    const licLines = doc.splitTextToSize(
+      `Arms Lic. No.: ${shop.armsLicenseNumber}`,
+      sellerTextWidth
+    );
+    doc.text(licLines, innerL, sellerY);
+    sellerY += licLines.length * (isA5 ? 3.3 : 4) + 0.3;
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+  }
+
+  if (shop.ndalAlisDealerId) {
+    doc.text(`NDAL-ALIS Dealer ID: ${shop.ndalAlisDealerId}`, innerL, sellerY);
+    sellerY += isA5 ? 3.4 : 4.2;
+  }
+
+  // Invoice Metadata Right Column
+  const metaX = splitColX + 3;
+  let metaY = headerTopY;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(isA5 ? 7.2 : 8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Bill / Inv No: ${invoice.invoiceNo}`, metaX, metaY);
+  metaY += isA5 ? 4 : 5;
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Date: ${invoice.date}`, metaX, metaY);
+  metaY += isA5 ? 4 : 5;
+  if (!isCompositionSupply) {
+    doc.text(
+      `Supply: ${invoice.isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}`,
+      metaX,
+      metaY
+    );
+    metaY += isA5 ? 4 : 5;
+    doc.text(
+      `Place of Supply: ${invoice.partyStateName} (${invoice.partyStateCode})`,
+      metaX,
+      metaY
+    );
+    metaY += isA5 ? 4 : 5;
+  } else {
+    doc.text(
+      `Place of Supply: ${invoice.partyStateName} (${invoice.partyStateCode})`,
+      metaX,
+      metaY
+    );
+    metaY += isA5 ? 4 : 5;
+    doc.text('Scheme: Composition Dealer (Sec 10)', metaX, metaY);
+    metaY += isA5 ? 4 : 5;
+  }
+
+  const dividerY = Math.max(sellerY, metaY) + 1.5;
+  doc.setDrawColor(203, 213, 225);
+  doc.line(splitColX, headerTopY - 3, splitColX, dividerY);
+  doc.line(outerM, dividerY, pageW - outerM, dividerY);
+
+  // Bill To & Arms Buyer Compliance Details
+  let buyerY = dividerY + (isA5 ? 4.5 : 5.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(isA5 ? 7.5 : 9);
+  doc.setTextColor(15, 23, 42);
+  doc.text('BILL TO / RECEIVER DETAILS:', innerL, buyerY);
+  buyerY += isA5 ? 3.8 : 4.8;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(isA5 ? 7.5 : 9);
+  doc.text(invoice.partyName || 'Walk-in / Cash Customer', innerL, buyerY);
+  buyerY += isA5 ? 3.5 : 4.4;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(isA5 ? 6.8 : 8.2);
+  doc.setTextColor(51, 65, 85);
+
+  if (invoice.partyAddress) {
+    const partyAddrLines = doc.splitTextToSize(
+      `Address: ${invoice.partyAddress}`,
+      innerR - innerL
+    );
+    doc.text(partyAddrLines, innerL, buyerY);
+    buyerY += partyAddrLines.length * (isA5 ? 3 : 3.7);
+  }
+
+  const gstinLine = !isCompositionSupply
+    ? `${invoice.partyGstin ? `Party GSTIN: ${invoice.partyGstin}` : 'Party GSTIN: Unregistered (B2C)'}  |  State: ${invoice.partyStateName} (${invoice.partyStateCode})`
+    : `State: ${invoice.partyStateName} (${invoice.partyStateCode})`;
+  const phoneSuffix = invoice.partyPhone ? `  |  Ph: ${invoice.partyPhone}` : '';
+  doc.text(`${gstinLine}${phoneSuffix}`, innerL, buyerY);
+  buyerY += isA5 ? 3.4 : 4.2;
+
+  const armsBuyer = invoice.armsBuyerDetails;
+  if (
+    armsBuyer &&
+    (armsBuyer.armsLicenseNo ||
+      armsBuyer.uin ||
+      armsBuyer.licenseValidUpto ||
+      armsBuyer.idProofType ||
+      armsBuyer.idProofNumber ||
+      armsBuyer.nocPermitNo)
+  ) {
+    const licParts: string[] = [];
+    if (armsBuyer.armsLicenseNo) licParts.push(`Arms Lic No: ${armsBuyer.armsLicenseNo}`);
+    if (armsBuyer.uin) licParts.push(`UIN: ${armsBuyer.uin}`);
+    if (armsBuyer.licenseValidUpto) licParts.push(`Valid Upto: ${armsBuyer.licenseValidUpto}`);
+    if (licParts.length > 0) {
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      const line1 = doc.splitTextToSize(licParts.join('  |  '), innerR - innerL);
+      doc.text(line1, innerL, buyerY);
+      buyerY += line1.length * (isA5 ? 3.1 : 3.9);
+    }
+
+    const extraParts: string[] = [];
+    if (armsBuyer.idProofType || armsBuyer.idProofNumber) {
+      extraParts.push(
+        `${armsBuyer.idProofType || 'ID Proof'}: ${armsBuyer.idProofNumber || 'Verified'}`
+      );
+    }
+    if (armsBuyer.nocPermitNo) {
+      extraParts.push(`NOC / Transport Permit: ${armsBuyer.nocPermitNo}`);
+    }
+    if (extraParts.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(51, 65, 85);
+      const line2 = doc.splitTextToSize(extraParts.join('  |  '), innerR - innerL);
+      doc.text(line2, innerL, buyerY);
+      buyerY += line2.length * (isA5 ? 3.1 : 3.9);
+    }
+  }
+
   const getDisplayMrp = (item: (typeof items)[number]) => {
     if ('mrp' in item && typeof item.mrp === 'number' && item.mrp > 0) {
       return item.mrp;
@@ -815,19 +927,122 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
     return Math.round(item.ratePerUnit * (1 + item.gstRate / 100) * 100) / 100;
   };
 
-  if (isCompositionSupply) {
+  const tableStartY = buyerY + 2;
+  const tableMargin = { left: innerL, right: outerM + (isA5 ? 3 : 4) };
+
+  if (isArmsInvoice) {
+    const armsHead = isCompositionSupply
+      ? [['#', 'Make & Model', 'Bore', 'Serial No.', 'HSN', 'Qty', 'Rate', 'Total (Rs.)']]
+      : [
+          [
+            '#',
+            'Make & Model',
+            'Bore',
+            'Serial No.',
+            'HSN',
+            'Qty',
+            'Rate',
+            'Taxable',
+            invoice.isInterState ? 'IGST' : 'CGST+SGST',
+            'Total',
+          ],
+        ];
+
+    const armsBody = items.map((item, idx) => {
+      const split = calculateTaxSplitByRegime(
+        item.taxableValue,
+        item.gstRate,
+        invoice.isInterState
+      );
+      if (isCompositionSupply) {
+        return [
+          String(idx + 1),
+          item.description,
+          item.boreCaliber || '-',
+          item.weaponSerialNo || '-',
+          item.hsnSac || '-',
+          `${item.quantity} ${item.unit}`,
+          formatNumberIN(item.ratePerUnit),
+          formatNumberIN(item.taxableValue),
+        ];
+      }
+      const taxText = invoice.isInterState
+        ? `${formatNumberIN(split.igst)}\n(${item.gstRate}%)`
+        : `${formatNumberIN(split.cgst)}+${formatNumberIN(split.sgst)}\n(${item.gstRate / 2}%+${item.gstRate / 2}%)`;
+
+      return [
+        String(idx + 1),
+        item.description,
+        item.boreCaliber || '-',
+        item.weaponSerialNo || '-',
+        item.hsnSac || '-',
+        `${item.quantity} ${item.unit}`,
+        formatNumberIN(item.ratePerUnit),
+        formatNumberIN(item.taxableValue),
+        taxText,
+        formatNumberIN(split.totalAmount),
+      ];
+    });
+
     autoTable(doc, {
-      startY: dividerY + 26,
-      margin: { left: 16, right: 16 },
+      startY: tableStartY,
+      margin: tableMargin,
       theme: 'grid',
-      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
-      bodyStyles: { fontSize: 8.5, textColor: [15, 23, 42] },
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: 255,
+        fontSize: isA5 ? 5.8 : 7.2,
+        cellPadding: isA5 ? 0.9 : 1.4,
+      },
+      bodyStyles: {
+        fontSize: isA5 ? 5.8 : 7.3,
+        textColor: [15, 23, 42],
+        cellPadding: isA5 ? 0.9 : 1.4,
+      },
+      columnStyles: isCompositionSupply
+        ? {
+            0: { halign: 'center', cellWidth: isA5 ? 5.5 : 8 },
+            2: { halign: 'center', cellWidth: isA5 ? 11 : 15 },
+            3: { cellWidth: isA5 ? 19 : 26 },
+            4: { halign: 'center', cellWidth: isA5 ? 10 : 13 },
+            5: { halign: 'right', cellWidth: isA5 ? 11 : 15 },
+            6: { halign: 'right', cellWidth: isA5 ? 15 : 21 },
+            7: { halign: 'right', cellWidth: isA5 ? 17 : 23 },
+          }
+        : {
+            0: { halign: 'center', cellWidth: isA5 ? 5 : 6.5 },
+            2: { halign: 'center', cellWidth: isA5 ? 9 : 13 },
+            3: { cellWidth: isA5 ? 15 : 21 },
+            4: { halign: 'center', cellWidth: isA5 ? 8.5 : 11 },
+            5: { halign: 'right', cellWidth: isA5 ? 9.5 : 13 },
+            6: { halign: 'right', cellWidth: isA5 ? 12.5 : 17 },
+            7: { halign: 'right', cellWidth: isA5 ? 13 : 18 },
+            8: { halign: 'right', cellWidth: isA5 ? 17.5 : 23 },
+            9: { halign: 'right', cellWidth: isA5 ? 14 : 20 },
+          },
+      head: armsHead,
+      body: armsBody,
+    });
+  } else if (isCompositionSupply) {
+    autoTable(doc, {
+      startY: tableStartY,
+      margin: tableMargin,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: 255,
+        fontSize: isA5 ? 6.8 : 8,
+      },
+      bodyStyles: {
+        fontSize: isA5 ? 7 : 8.5,
+        textColor: [15, 23, 42],
+      },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 10 },
-        2: { halign: 'center', cellWidth: 22 },
-        3: { halign: 'right', cellWidth: 20 },
-        4: { halign: 'right', cellWidth: 28 },
-        5: { halign: 'right', cellWidth: 30 },
+        0: { halign: 'center', cellWidth: isA5 ? 7 : 10 },
+        2: { halign: 'center', cellWidth: isA5 ? 15 : 22 },
+        3: { halign: 'right', cellWidth: isA5 ? 14 : 20 },
+        4: { halign: 'right', cellWidth: isA5 ? 20 : 28 },
+        5: { halign: 'right', cellWidth: isA5 ? 22 : 30 },
       },
       head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'MRP (Rs.)', 'Amount (Rs.)']],
       body: items.map((item, idx) => [
@@ -841,18 +1056,25 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
     });
   } else {
     autoTable(doc, {
-      startY: dividerY + 28,
-      margin: { left: 16, right: 16 },
+      startY: tableStartY,
+      margin: tableMargin,
       theme: 'grid',
-      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
-      bodyStyles: { fontSize: 8.5, textColor: [15, 23, 42] },
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: 255,
+        fontSize: isA5 ? 6.8 : 8,
+      },
+      bodyStyles: {
+        fontSize: isA5 ? 7 : 8.5,
+        textColor: [15, 23, 42],
+      },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 10 },
-        2: { halign: 'center', cellWidth: 20 },
-        3: { halign: 'right', cellWidth: 18 },
-        4: { halign: 'right', cellWidth: 26 },
-        5: { halign: 'right', cellWidth: 26 },
-        6: { halign: 'center', cellWidth: 16 },
+        0: { halign: 'center', cellWidth: isA5 ? 7 : 10 },
+        2: { halign: 'center', cellWidth: isA5 ? 14 : 20 },
+        3: { halign: 'right', cellWidth: isA5 ? 13 : 18 },
+        4: { halign: 'right', cellWidth: isA5 ? 18 : 26 },
+        5: { halign: 'right', cellWidth: isA5 ? 19 : 26 },
+        6: { halign: 'center', cellWidth: isA5 ? 11 : 16 },
       },
       head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'MRP (Rs.)', 'Amount (Rs.)', 'GST %']],
       body: items.map((item, idx) => {
@@ -872,31 +1094,36 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
   }
 
   const afterItemsY =
-    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY +
+    (isA5 ? 4 : 6);
 
   const totalBillValue = isCompositionSupply
     ? invoice.taxableValue
     : invoice.totalAmount;
 
+  const totalsLeftMargin = isA5 ? 64 : 105;
+
   if (isCompositionSupply) {
     autoTable(doc, {
       startY: afterItemsY,
-      margin: { left: 105, right: 16 },
+      margin: { left: totalsLeftMargin, right: tableMargin.right },
       theme: 'grid',
-      bodyStyles: { fontSize: 9, textColor: [15, 23, 42] },
+      bodyStyles: { fontSize: isA5 ? 7.5 : 9, textColor: [15, 23, 42] },
       columnStyles: {
         1: { halign: 'right', fontStyle: 'bold' },
       },
-      body: [
-        ['Total Bill Value', `Rs. ${formatNumberIN(totalBillValue)}`],
-      ],
+      body: [['Total Bill Value', `Rs. ${formatNumberIN(totalBillValue)}`]],
     });
   } else {
     autoTable(doc, {
       startY: afterItemsY,
-      margin: { left: 105, right: 16 },
+      margin: { left: totalsLeftMargin, right: tableMargin.right },
       theme: 'grid',
-      bodyStyles: { fontSize: 8.5, textColor: [15, 23, 42] },
+      bodyStyles: {
+        fontSize: isA5 ? 7 : 8.5,
+        textColor: [15, 23, 42],
+        cellPadding: isA5 ? 1.1 : 1.5,
+      },
       columnStyles: {
         1: { halign: 'right', fontStyle: 'bold' },
       },
@@ -918,25 +1145,81 @@ export function exportTaxInvoicePdf(shop: ShopClient, invoice: GstInvoice) {
   }
 
   const afterTotalsY =
-    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY +
+    (isA5 ? 4 : 6);
+  let textCursorY = afterTotalsY;
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Amount Chargeable (in Words):', 16, afterTotalsY);
+  doc.setFontSize(isA5 ? 7 : 8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('Amount Chargeable (in Words):', innerL, textCursorY);
+  textCursorY += isA5 ? 3.5 : 4.5;
+
   doc.setFont('helvetica', 'normal');
-  const wordsLines = doc.splitTextToSize(amountToIndianWords(totalBillValue), 175);
-  doc.text(wordsLines, 16, afterTotalsY + 5);
+  const wordsLines = doc.splitTextToSize(
+    amountToIndianWords(totalBillValue),
+    innerR - innerL
+  );
+  doc.text(wordsLines, innerL, textCursorY);
+  textCursorY += wordsLines.length * (isA5 ? 3.2 : 4) + 2;
 
   if (invoice.notes) {
     doc.setFont('helvetica', 'bold');
-    doc.text('Terms & Notes:', 16, afterTotalsY + 15);
+    doc.text('Terms & Notes:', innerL, textCursorY);
+    textCursorY += isA5 ? 3.4 : 4.2;
     doc.setFont('helvetica', 'normal');
-    doc.text(doc.splitTextToSize(invoice.notes, 110), 16, afterTotalsY + 20);
+    const noteLines = doc.splitTextToSize(
+      invoice.notes,
+      innerR - innerL
+    );
+    doc.text(noteLines, innerL, textCursorY);
+    textCursorY += noteLines.length * (isA5 ? 3.2 : 4);
   }
 
-  doc.setFont('helvetica', 'bold');
-  doc.text(`For ${shop.shopName}`, 192, 260, { align: 'right' });
+  // Footer with Dealer Stamp Box & Authorized Signatory
+  const footerTopY = pageH - outerM - (isA5 ? 20 : 25);
+  if (textCursorY > footerTopY - 4) {
+    doc.addPage();
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.4);
+    doc.rect(outerM, outerM, pageW - outerM * 2, pageH - outerM * 2);
+  }
+  doc.setDrawColor(203, 213, 225);
+  doc.line(innerL, footerTopY - 2, innerR, footerTopY - 2);
+
   doc.setFont('helvetica', 'normal');
-  doc.text('Authorized Signatory', 192, 276, { align: 'right' });
+  doc.setFontSize(isA5 ? 6.5 : 8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Subject to ${shop.stateName} Jurisdiction`, innerL, footerTopY + 3);
+  if (isArmsInvoice) {
+    doc.text(
+      'Buyer Signature: ___________________',
+      innerL,
+      footerTopY + (isA5 ? 13 : 17)
+    );
+  }
+
+  // Dealer Stamp box
+  const stampW = isA5 ? 28 : 34;
+  const stampH = isA5 ? 14 : 18;
+  const stampX = innerR - stampW - (isA5 ? 34 : 44);
+  doc.setDrawColor(148, 163, 184);
+  doc.rect(stampX, footerTopY + 1, stampW, stampH);
+  doc.setFontSize(isA5 ? 5.8 : 7);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Dealer Stamp / Seal', stampX + stampW / 2, footerTopY + stampH - 1.5, {
+    align: 'center',
+  });
+
+  // Authorized Signatory
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(isA5 ? 7 : 8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`For ${shop.shopName}`, innerR, footerTopY + 4, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.text('Authorized Signatory', innerR, footerTopY + (isA5 ? 16 : 19), {
+    align: 'right',
+  });
 
   doc.save(
     `${isCompositionSupply ? 'Bill_of_Supply' : 'Tax_Invoice'}_${safeFileSlug(invoice.invoiceNo)}.pdf`

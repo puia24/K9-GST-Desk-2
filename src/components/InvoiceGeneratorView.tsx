@@ -1,6 +1,7 @@
 import {
   CloudOff,
   Download,
+  FilePlus2,
   FileSpreadsheet,
   Plus,
   Printer,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import {
+  getArmsDefaultGstRateForHsn,
+  getDefaultGstRateForHsn,
   getItemSuggestions,
   HsnMatchResult,
   matchHsnAndRateForItem,
@@ -22,6 +25,7 @@ import {
   validateGstin,
 } from '../data/indianStates';
 import {
+  ArmsBuyerDetails,
   GstInvoice,
   GstRate,
   InvoiceLineItem,
@@ -50,7 +54,7 @@ interface InvoiceGeneratorViewProps {
   onSyncOfflineNow?: () => Promise<{ synced: number; remaining: number }>;
 }
 
-const RATES: GstRate[] = [5, 12, 18, 28, 0];
+const RATES: GstRate[] = [0, 5, 12, 18, 28, 40];
 
 function calcBaseRateFromMrp(
   mrp: number,
@@ -72,7 +76,22 @@ function calcMrpFromBaseRate(
   return round2(ratePerUnit * (1 + gstRate / 100));
 }
 
-function createInitialItem(): InvoiceLineItem {
+function createInitialItem(isArmsDealer = false): InvoiceLineItem {
+  if (isArmsDealer) {
+    return {
+      id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      description: 'IOF .32 Revolver',
+      boreCaliber: '.32',
+      weaponSerialNo: '',
+      hsnSac: '9302',
+      quantity: 1,
+      unit: 'Nos',
+      mrp: 119000,
+      ratePerUnit: 85000,
+      taxableValue: 85000,
+      gstRate: 40,
+    };
+  }
   return {
     id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     description: 'Hardware / Electrical Supply',
@@ -90,6 +109,8 @@ function createEmptyItem(): InvoiceLineItem {
   return {
     id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     description: '',
+    boreCaliber: '',
+    weaponSerialNo: '',
     hsnSac: '',
     quantity: 1,
     unit: 'Nos',
@@ -98,6 +119,43 @@ function createEmptyItem(): InvoiceLineItem {
     taxableValue: 0,
     gstRate: 18,
   };
+}
+
+function generateNextInvoiceNo(
+  currentNo: string,
+  existingInvoices: GstInvoice[],
+  extraUsedNo?: string
+): string {
+  const existingSet = new Set(
+    existingInvoices.map((i) => i.invoiceNo.trim().toUpperCase())
+  );
+  if (extraUsedNo) existingSet.add(extraUsedNo.trim().toUpperCase());
+
+  const trimmed = currentNo.trim();
+  const match = trimmed.match(/^(.*?)(\d+)$/);
+  if (match) {
+    const prefix = match[1];
+    const numStr = match[2];
+    let nextNum = Number(numStr) + 1;
+    let candidate = `${prefix}${String(nextNum).padStart(numStr.length, '0')}`;
+    let guard = 0;
+    while (existingSet.has(candidate.toUpperCase()) && guard < 500) {
+      nextNum += 1;
+      candidate = `${prefix}${String(nextNum).padStart(numStr.length, '0')}`;
+      guard += 1;
+    }
+    return candidate;
+  }
+
+  let seq = existingInvoices.length + 1;
+  let candidate = `INV/26-27/${String(seq).padStart(3, '0')}`;
+  let guard = 0;
+  while (existingSet.has(candidate.toUpperCase()) && guard < 500) {
+    seq += 1;
+    candidate = `INV/26-27/${String(seq).padStart(3, '0')}`;
+    guard += 1;
+  }
+  return candidate;
 }
 
 export function InvoiceGeneratorView({
@@ -112,23 +170,47 @@ export function InvoiceGeneratorView({
   syncingOffline = false,
   onSyncOfflineNow,
 }: InvoiceGeneratorViewProps) {
+  const isArmsDealer = shop?.businessMode === 'ARMS_DEALER';
   const today = new Date().toISOString().slice(0, 10);
   const [invoiceNo, setInvoiceNo] = useState(
     `INV/26-27/${String(Math.floor(100 + Math.random() * 899))}`
   );
   const [date, setDate] = useState(today);
-  const [supplyMode, setSupplyMode] = useState<'SALES_B2B' | 'SALES_B2C'>('SALES_B2B');
-  const [buyerName, setBuyerName] = useState('Aizawl Civil Works Co.');
-  const [buyerGstin, setBuyerGstin] = useState('15AAFCA2291L1Z6');
-  const [buyerStateCode, setBuyerStateCode] = useState(shop?.stateCode ?? '15');
-  const [notes, setNotes] = useState(
-    'Goods once sold will not be taken back. Payment due within 15 days.'
+  const [supplyMode, setSupplyMode] = useState<'SALES_B2B' | 'SALES_B2C'>(
+    isArmsDealer ? 'SALES_B2C' : 'SALES_B2B'
   );
-  const [items, setItems] = useState<InvoiceLineItem[]>([createInitialItem()]);
+  const [buyerName, setBuyerName] = useState(
+    isArmsDealer ? '' : 'Aizawl Civil Works Co.'
+  );
+  const [buyerGstin, setBuyerGstin] = useState(
+    isArmsDealer ? '' : '15AAFCA2291L1Z6'
+  );
+  const [buyerAddress, setBuyerAddress] = useState('');
+  const [buyerPhone, setBuyerPhone] = useState('');
+  const [buyerStateCode, setBuyerStateCode] = useState(shop?.stateCode ?? '15');
+
+  // Buyer Arms License & Compliance Details (Arms Rules, 2016)
+  const [buyerArmsLicenseNo, setBuyerArmsLicenseNo] = useState('');
+  const [buyerUin, setBuyerUin] = useState('');
+  const [licenseValidUpto, setLicenseValidUpto] = useState('');
+  const [idProofType, setIdProofType] = useState('');
+  const [idProofNumber, setIdProofNumber] = useState('');
+  const [nocPermitNo, setNocPermitNo] = useState('');
+
+  const [notes, setNotes] = useState(
+    isArmsDealer
+      ? 'Sold under valid Arms License / ID verification as per Arms Rules, 2016. Goods once sold will not be taken back.'
+      : 'Goods once sold will not be taken back. Payment due within 15 days.'
+  );
+  const [items, setItems] = useState<InvoiceLineItem[]>(() => [
+    createInitialItem(isArmsDealer),
+  ]);
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [autoMatchedRowId, setAutoMatchedRowId] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState('');
+  const [savedStatus, setSavedStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [saving, setSaving] = useState(false);
+  const [paperSize, setPaperSize] = useState<'A4' | 'A5'>('A4');
   const manualOverridesRef = useRef<
     Record<string, { hsn?: boolean; rate?: boolean; unit?: boolean }>
   >({});
@@ -154,7 +236,15 @@ export function InvoiceGeneratorView({
     setSupplyMode(found.category === 'SALES_B2C' ? 'SALES_B2C' : 'SALES_B2B');
     setBuyerName(found.partyName);
     setBuyerGstin(found.partyGstin);
+    setBuyerAddress(found.partyAddress ?? '');
+    setBuyerPhone(found.partyPhone ?? '');
     setBuyerStateCode(found.partyStateCode);
+    setBuyerArmsLicenseNo(found.armsBuyerDetails?.armsLicenseNo ?? '');
+    setBuyerUin(found.armsBuyerDetails?.uin ?? '');
+    setLicenseValidUpto(found.armsBuyerDetails?.licenseValidUpto ?? '');
+    setIdProofType(found.armsBuyerDetails?.idProofType ?? '');
+    setIdProofNumber(found.armsBuyerDetails?.idProofNumber ?? '');
+    setNocPermitNo(found.armsBuyerDetails?.nocPermitNo ?? '');
     setNotes(found.notes || '');
     manualOverridesRef.current = {};
     priceSourceRef.current = {};
@@ -199,22 +289,42 @@ export function InvoiceGeneratorView({
     patch: Partial<InvoiceLineItem>,
     isManualField = true
   ) => {
+    const effectivePatch: Partial<InvoiceLineItem> = { ...patch };
+
     if (isManualField) {
       const current = manualOverridesRef.current[id] ?? {};
-      if (patch.hsnSac !== undefined) current.hsn = Boolean(patch.hsnSac.trim());
-      if (patch.gstRate !== undefined) current.rate = true;
-      if (patch.unit !== undefined) current.unit = Boolean(patch.unit.trim());
+      if (effectivePatch.hsnSac !== undefined) {
+        current.hsn = Boolean(effectivePatch.hsnSac.trim());
+        // Auto-default Arms HSN codes (9302 -> 40%, 9303/9304/9306 -> 18%),
+        // or general catalog HSN codes if GST % hasn't been manually locked.
+        if (!isComposition && effectivePatch.gstRate === undefined) {
+          const armsDefaultRate = getArmsDefaultGstRateForHsn(effectivePatch.hsnSac);
+          if (armsDefaultRate !== null) {
+            effectivePatch.gstRate = armsDefaultRate;
+            current.rate = false;
+          } else if (!current.rate) {
+            const catalogRate = getDefaultGstRateForHsn(effectivePatch.hsnSac);
+            if (catalogRate !== null) {
+              effectivePatch.gstRate = catalogRate;
+            }
+          }
+        }
+      }
+      if (effectivePatch.gstRate !== undefined) current.rate = true;
+      if (effectivePatch.unit !== undefined) {
+        current.unit = Boolean(effectivePatch.unit.trim());
+      }
       manualOverridesRef.current[id] = current;
     }
 
     setItems((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
-        const next = { ...item, ...patch };
+        const next = { ...item, ...effectivePatch };
         if (
-          patch.gstRate !== undefined &&
-          patch.ratePerUnit === undefined &&
-          patch.mrp === undefined
+          effectivePatch.gstRate !== undefined &&
+          effectivePatch.ratePerUnit === undefined &&
+          effectivePatch.mrp === undefined
         ) {
           const effectiveRate = isComposition ? 0 : next.gstRate;
           const source =
@@ -299,7 +409,7 @@ export function InvoiceGeneratorView({
 
   const handleDescriptionChange = (id: string, value: string) => {
     const overrides = manualOverridesRef.current[id] ?? {};
-    const match = matchHsnAndRateForItem(value, shopInvoices);
+    const match = matchHsnAndRateForItem(value, shopInvoices, isArmsDealer);
     const patch: Partial<InvoiceLineItem> = { description: value };
 
     if (match) {
@@ -343,8 +453,13 @@ export function InvoiceGeneratorView({
 
   const activeSuggestions = useMemo(() => {
     if (!activeFocusedItem) return [];
-    return getItemSuggestions(activeFocusedItem.description, shopInvoices, 6);
-  }, [activeFocusedItem, shopInvoices]);
+    return getItemSuggestions(
+      activeFocusedItem.description,
+      shopInvoices,
+      8,
+      isArmsDealer
+    );
+  }, [activeFocusedItem, shopInvoices, isArmsDealer]);
 
   const handleBuyerGstinChange = (val: string) => {
     const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
@@ -420,6 +535,26 @@ export function InvoiceGeneratorView({
 
   const effectiveCategory = isComposition ? 'SALES_B2C' : supplyMode;
 
+  const armsBuyerDetailsPayload: ArmsBuyerDetails | undefined = useMemo(() => {
+    if (!isArmsDealer) return undefined;
+    const obj: ArmsBuyerDetails = {};
+    if (buyerArmsLicenseNo.trim()) obj.armsLicenseNo = buyerArmsLicenseNo.trim();
+    if (buyerUin.trim()) obj.uin = buyerUin.trim().toUpperCase();
+    if (licenseValidUpto.trim()) obj.licenseValidUpto = licenseValidUpto.trim();
+    if (idProofType.trim()) obj.idProofType = idProofType.trim();
+    if (idProofNumber.trim()) obj.idProofNumber = idProofNumber.trim();
+    if (nocPermitNo.trim()) obj.nocPermitNo = nocPermitNo.trim();
+    return Object.keys(obj).length > 0 ? obj : undefined;
+  }, [
+    isArmsDealer,
+    buyerArmsLicenseNo,
+    buyerUin,
+    licenseValidUpto,
+    idProofType,
+    idProofNumber,
+    nocPermitNo,
+  ]);
+
   const previewInvoice: GstInvoice = {
     id: 'preview-draft',
     shopId: shop.id,
@@ -428,10 +563,22 @@ export function InvoiceGeneratorView({
     date,
     partyName: buyerName || 'Walk-in Customer',
     partyGstin: effectiveCategory === 'SALES_B2C' ? '' : buyerGstin,
+    ...(buyerAddress.trim() ? { partyAddress: buyerAddress.trim() } : {}),
+    ...(buyerPhone.trim() ? { partyPhone: buyerPhone.trim() } : {}),
     partyStateCode: buyerState.code,
     partyStateName: buyerState.name,
     hsnCode: items[0]?.hsnSac || '9997',
-    description: items.map((i) => i.description).join(', '),
+    description: items
+      .map((i) =>
+        [
+          i.description,
+          i.boreCaliber ? `(${i.boreCaliber})` : '',
+          i.weaponSerialNo ? `[S/N: ${i.weaponSerialNo}]` : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      )
+      .join(', '),
     taxableValue: aggregated.totalTaxable,
     gstRate: aggregated.primaryRate,
     isInterState: aggregated.isInterState,
@@ -443,20 +590,48 @@ export function InvoiceGeneratorView({
     lineItems: isComposition
       ? items.map((item) => ({ ...item, gstRate: 0 }))
       : items,
+    ...(armsBuyerDetailsPayload ? { armsBuyerDetails: armsBuyerDetailsPayload } : {}),
     notes,
     createdAt: new Date().toISOString(),
   };
 
-  const handleSaveLedger = async () => {
+  const resetForNewInvoice = (justSavedNo?: string, customNotice?: string) => {
+    const nextNo = generateNextInvoiceNo(invoiceNo, shopInvoices, justSavedNo);
+    setInvoiceNo(nextNo);
+    setDate(new Date().toISOString().slice(0, 10));
+    setBuyerName('');
+    setBuyerGstin('');
+    setBuyerAddress('');
+    setBuyerPhone('');
+    setBuyerStateCode(shop?.stateCode ?? '15');
+    setBuyerArmsLicenseNo('');
+    setBuyerUin('');
+    setLicenseValidUpto('');
+    setIdProofType('');
+    setIdProofNumber('');
+    setNocPermitNo('');
+    setItems([createEmptyItem()]);
+    setFocusedItemId(null);
+    setAutoMatchedRowId(null);
+    manualOverridesRef.current = {};
+    priceSourceRef.current = {};
+    setSavedStatus(customNotice ? 'success' : 'idle');
+    setSavedMessage(customNotice ?? `New blank invoice (${nextNo}) is ready.`);
+  };
+
+  const handleSaveLedger = async (options?: { startNewAfterSave?: boolean }) => {
     setSavedMessage('');
+    setSavedStatus('idle');
     if (!isComposition && supplyMode === 'SALES_B2B') {
       const check = validateGstin(buyerGstin);
       if (!check.valid) {
+        setSavedStatus('error');
         setSavedMessage(`Cannot save B2B invoice: ${check.error}`);
         return;
       }
     }
     if (aggregated.totalTaxable <= 0) {
+      setSavedStatus('error');
       setSavedMessage('Total Taxable Value must be greater than ₹0.');
       return;
     }
@@ -464,20 +639,25 @@ export function InvoiceGeneratorView({
     setSaving(true);
     try {
       const saved = await onSaveToSalesLedger(payload);
+      const savedNo = previewInvoice.invoiceNo;
+      let successMsg: string;
       if (saved?.pendingOfflineSync) {
-        setSavedMessage(
-          `Saved ${previewInvoice.invoiceNo} offline on this device. It will sync to the Consultant Portal automatically when back online, or you can export it below.`
-        );
+        successMsg = `Saved ${savedNo} offline on this device. It will sync to the Consultant Portal automatically when back online.`;
       } else if (clientMode) {
-        setSavedMessage(
-          `Saved ${previewInvoice.invoiceNo} and synced live to Consultant Portal & GST Return Dashboard.`
-        );
+        successMsg = `Saved ${savedNo} and synced live to Consultant Portal & GST Return Dashboard.`;
       } else {
-        setSavedMessage(
-          `Saved ${previewInvoice.invoiceNo} to ${shop.shopName} Sales Ledger.`
-        );
+        successMsg = `Saved ${savedNo} to ${shop.shopName} Sales Ledger.`;
+      }
+
+      if (options?.startNewAfterSave) {
+        const nextNo = generateNextInvoiceNo(savedNo, shopInvoices, savedNo);
+        resetForNewInvoice(savedNo, `${successMsg} Ready for new invoice (${nextNo}).`);
+      } else {
+        setSavedStatus('success');
+        setSavedMessage(successMsg);
       }
     } catch (err) {
+      setSavedStatus('error');
       setSavedMessage(
         err instanceof Error
           ? err.message
@@ -496,12 +676,22 @@ export function InvoiceGeneratorView({
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             {isComposition
               ? 'Printable Bill of Supply Generator'
-              : 'Printable GST Invoice Generator'}
+              : isArmsDealer
+                ? 'Arms & Ammunition GST Invoice Generator'
+                : 'Printable GST Invoice Generator'}
           </h1>
-          <div className="mt-1 text-xs text-slate-600">
-            {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
-            {shop.stateName} ({shop.stateCode}) ·{' '}
-            {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
+          <div className="mt-1 text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
+              {shop.stateName} ({shop.stateCode}) ·{' '}
+              {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
+            </span>
+            {isArmsDealer && (
+              <span className="px-2 py-0.5 text-[11px] font-semibold bg-slate-900 text-white rounded">
+                Arms Dealer Mode
+                {shop.armsLicenseNumber ? ` · Lic: ${shop.armsLicenseNumber}` : ''}
+              </span>
+            )}
           </div>
         </div>
 
@@ -526,6 +716,15 @@ export function InvoiceGeneratorView({
 
           <button
             type="button"
+            onClick={() => resetForNewInvoice()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FilePlus2 className="w-3.5 h-3.5 text-teal-700" />
+            New Invoice
+          </button>
+
+          <button
+            type="button"
             disabled={saving}
             onClick={() => void handleSaveLedger()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -540,13 +739,38 @@ export function InvoiceGeneratorView({
                 : 'Save to Sales Ledger'}
           </button>
 
+          <div className="inline-flex items-center rounded-md border border-slate-300 bg-white p-0.5 text-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setPaperSize('A4')}
+              className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                paperSize === 'A4'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              A4
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaperSize('A5')}
+              className={`px-2 py-1 rounded font-semibold cursor-pointer ${
+                paperSize === 'A5'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              A5
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => exportTaxInvoicePdf(shop, previewInvoice)}
+            onClick={() => exportTaxInvoicePdf(shop, previewInvoice, paperSize)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Download PDF
+            Download PDF ({paperSize})
           </button>
 
           <button
@@ -555,7 +779,7 @@ export function InvoiceGeneratorView({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
-            {isComposition ? 'Print Bill of Supply' : 'Print Invoice'}
+            {isComposition ? `Print Bill (${paperSize})` : `Print Invoice (${paperSize})`}
           </button>
         </div>
       </div>
@@ -644,7 +868,15 @@ export function InvoiceGeneratorView({
       )}
 
       {savedMessage && (
-        <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-slate-50 border-slate-300 text-slate-800">
+        <div
+          className={`no-print text-xs font-medium px-4 py-2.5 rounded-md border ${
+            savedStatus === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : savedStatus === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-slate-50 border-slate-300 text-slate-800'
+          }`}
+        >
           {savedMessage}
         </div>
       )}
@@ -723,6 +955,7 @@ export function InvoiceGeneratorView({
               type="text"
               value={buyerName}
               onChange={(e) => setBuyerName(e.target.value)}
+              placeholder={isArmsDealer ? 'License Holder / Buyer Name' : 'Buyer Name'}
               className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
             />
           </div>
@@ -759,17 +992,196 @@ export function InvoiceGeneratorView({
           </div>
         </div>
 
+        {/* Buyer Address, Phone & Arms Compliance Section */}
+        {isArmsDealer && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50/75 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-slate-900">
+                Buyer License &amp; Compliance Details (Arms Rules, 2016)
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                Printed on Tax Invoice for Police / NDAL-ALIS record
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Buyer Address
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={buyerAddress}
+                  onChange={(e) => setBuyerAddress(e.target.value)}
+                  placeholder="House No, Locality / Veng, District, State"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Buyer Phone
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={buyerPhone}
+                  onChange={(e) => setBuyerPhone(e.target.value)}
+                  placeholder="+91 94361 ..."
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Buyer Arms License No.
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={buyerArmsLicenseNo}
+                  onChange={(e) => setBuyerArmsLicenseNo(e.target.value)}
+                  placeholder="e.g. DM/AZL/2023/114"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  UIN (18 Digits){' '}
+                  <span className="font-mono text-[10px] text-slate-500">
+                    ({buyerUin.length}/18)
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={18}
+                  value={buyerUin}
+                  onChange={(e) =>
+                    setBuyerUin(
+                      e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 18)
+                    )
+                  }
+                  placeholder="18-digit NDAL UIN"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  License Valid Upto
+                </label>
+                <input
+                  type="date"
+                  value={licenseValidUpto}
+                  onChange={(e) => setLicenseValidUpto(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  ID Proof (0.177 Air Guns / Secondary)
+                </label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={idProofType}
+                    onChange={(e) => setIdProofType(e.target.value)}
+                    className="w-28 shrink-0 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md cursor-pointer"
+                  >
+                    <option value="">ID Type</option>
+                    <option value="Aadhaar">Aadhaar</option>
+                    <option value="Voter ID">Voter ID</option>
+                    <option value="Passport">Passport</option>
+                    <option value="Driving Lic">Driving Lic</option>
+                    <option value="PAN">PAN</option>
+                  </select>
+                  <input
+                    type="text"
+                    maxLength={64}
+                    value={idProofNumber}
+                    onChange={(e) => setIdProofNumber(e.target.value)}
+                    placeholder="ID Number"
+                    className="w-full min-w-0 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  NOC / Transport Permit No. (Optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={nocPermitNo}
+                  onChange={(e) => setNocPermitNo(e.target.value)}
+                  placeholder="Out-of-district/state NOC"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Quick Arms Category / HSN Presets */}
+        {isArmsDealer && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-600">Quick Arms HSN:</span>
+            {[
+              { label: 'Revolver / Pistol', hsn: '9302', bore: '.32', rate: 40 as GstRate },
+              { label: '12 Bore / Rifle / Shotgun', hsn: '9303', bore: '12 Bore', rate: 18 as GstRate },
+              { label: '.177 Air Gun / Rifle', hsn: '9304', bore: '.177', rate: 18 as GstRate },
+              { label: 'Ammunition / Cartridges', hsn: '9306', bore: '', rate: 18 as GstRate },
+            ].map((preset) => (
+              <button
+                key={preset.hsn}
+                type="button"
+                onClick={() => {
+                  const targetId = focusedItemId || items[items.length - 1]?.id;
+                  if (!targetId) return;
+                  manualOverridesRef.current[targetId] = {};
+                  updateItem(
+                    targetId,
+                    {
+                      description: preset.label,
+                      hsnSac: preset.hsn,
+                      boreCaliber: preset.bore,
+                      unit: preset.hsn === '9306' ? 'Box' : 'Nos',
+                      gstRate: isComposition ? 0 : preset.rate,
+                    },
+                    false
+                  );
+                }}
+                className="px-2.5 py-1 rounded border border-slate-300 bg-white hover:border-teal-700 hover:bg-teal-50/40 text-slate-800 cursor-pointer"
+              >
+                <span className="font-mono font-semibold text-teal-800">{preset.hsn}</span>{' '}
+                · {preset.label}{' '}
+                {!isComposition && (
+                  <span className="font-mono text-slate-500">({preset.rate}%)</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Editable Line Items */}
         <div className="overflow-x-auto max-w-full border border-slate-200 rounded-md">
-          <table className="w-full min-w-[780px] text-xs">
+          <table className={`w-full ${isArmsDealer ? 'min-w-[980px]' : 'min-w-[780px]'} text-xs`}>
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">
-                  Item Description{' '}
+                  {isArmsDealer ? 'Category / Make & Model' : 'Item Description'}{' '}
                   <span className="font-normal text-teal-700">
                     (Auto-fills HSN &amp; GST %)
                   </span>
                 </th>
+                {isArmsDealer && (
+                  <>
+                    <th className="px-2.5 py-2 text-left font-semibold w-28">
+                      Bore / Caliber
+                    </th>
+                    <th className="px-2.5 py-2 text-left font-semibold w-36">
+                      Weapon Serial No.
+                    </th>
+                  </>
+                )}
                 <th className="px-3 py-2 text-left font-semibold w-28">HSN/SAC</th>
                 <th className="px-3 py-2 text-right font-semibold w-20">Qty</th>
                 <th className="px-3 py-2 text-left font-semibold w-20">Unit</th>
@@ -814,17 +1226,57 @@ export function InvoiceGeneratorView({
                       onChange={(e) =>
                         handleDescriptionChange(item.id, e.target.value)
                       }
-                      placeholder="e.g. Paint (Rawng), Roller, Brush, Putty, Cement..."
+                      placeholder={
+                        isArmsDealer
+                          ? 'e.g. IOF .32 Revolver, 12 Bore DBBL, .177 Air Rifle...'
+                          : 'e.g. Paint (Rawng), Roller, Brush, Putty, Cement...'
+                      }
                       className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                     />
                   </td>
+                  {isArmsDealer && (
+                    <>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={item.boreCaliber ?? ''}
+                          onChange={(e) =>
+                            updateItem(
+                              item.id,
+                              { boreCaliber: e.target.value },
+                              false
+                            )
+                          }
+                          placeholder=".32 / 12 Bore"
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={item.weaponSerialNo ?? ''}
+                          onChange={(e) =>
+                            updateItem(
+                              item.id,
+                              { weaponSerialNo: e.target.value },
+                              false
+                            )
+                          }
+                          placeholder="e.g. FG-48219"
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
+                        />
+                      </td>
+                    </>
+                  )}
                   <td className="px-2 py-1.5">
                     <div className="relative flex items-center">
                       <input
                         type="text"
                         value={item.hsnSac}
                         onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
-                        placeholder="Auto"
+                        placeholder={isArmsDealer ? '9302/9303' : 'Auto'}
                         className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
                       />
                       {autoMatchedRowId === item.id && item.hsnSac && (
@@ -978,11 +1430,89 @@ export function InvoiceGeneratorView({
             />
           </div>
         </div>
+
+        {/* Bottom Quick Save & New Invoice Bar */}
+        <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              Taxable:{' '}
+              <strong className="font-mono text-slate-900">
+                {formatINR(aggregated.totalTaxable)}
+              </strong>
+            </span>
+            {!isComposition && (
+              <span>
+                GST:{' '}
+                <strong className="font-mono text-slate-900">
+                  {formatINR(aggregated.totalTax)}
+                </strong>
+              </span>
+            )}
+            <span>
+              Grand Total:{' '}
+              <strong className="font-mono text-sm text-teal-800">
+                {formatINR(isComposition ? aggregated.totalTaxable : aggregated.totalAmount)}
+              </strong>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveLedger()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {saving
+                ? 'Saving...'
+                : clientMode
+                  ? isOnline
+                    ? 'Save Invoice'
+                    : 'Save Offline'
+                  : 'Save Invoice'}
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSaveLedger({ startNewAfterSave: true })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              Save &amp; New Invoice
+            </button>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => resetForNewInvoice()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New Blank Invoice
+            </button>
+          </div>
+        </div>
+
+        {savedMessage && (
+          <div
+            className={`text-xs font-medium px-3 py-2 rounded-md border ${
+              savedStatus === 'error'
+                ? 'bg-red-50 border-red-200 text-red-800'
+                : savedStatus === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-slate-50 border-slate-200 text-slate-700'
+            }`}
+          >
+            {savedMessage}
+          </div>
+        )}
       </div>
 
-      {/* Live Printable A4 Preview */}
+      {/* Live Printable A4/A5 Preview */}
       <div className="pb-10">
-        <TaxInvoiceSheet shop={shop} invoice={previewInvoice} />
+        <TaxInvoiceSheet shop={shop} invoice={previewInvoice} paperSize={paperSize} />
       </div>
     </div>
   );

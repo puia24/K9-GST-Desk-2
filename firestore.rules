@@ -71,6 +71,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'shopName', 'gstin', 'ownerName', 'stateCode',
           'stateName', 'address', 'phone', 'registrationType',
+          'businessMode', 'armsLicenseNumber', 'ndalAlisDealerId',
           'createdAt', 'updatedAt'
         ])
         && data.id == shopId
@@ -83,6 +84,9 @@ service cloud.firestore {
         && data.address is string && data.address.size() <= 300
         && data.phone is string && data.phone.size() <= 32
         && data.registrationType in ['REGULAR', 'COMPOSITION']
+        && (!('businessMode' in data) || data.businessMode in ['GENERAL', 'ARMS_DEALER'])
+        && (!('armsLicenseNumber' in data) || (data.armsLicenseNumber is string && data.armsLicenseNumber.size() <= 120))
+        && (!('ndalAlisDealerId' in data) || (data.ndalAlisDealerId is string && data.ndalAlisDealerId.size() <= 80))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -129,6 +133,20 @@ service cloud.firestore {
         ));
     }
 
+    function isValidArmsBuyerDetails(details) {
+      return details is map
+        && details.keys().hasOnly([
+          'armsLicenseNo', 'uin', 'licenseValidUpto',
+          'idProofType', 'idProofNumber', 'nocPermitNo'
+        ])
+        && (!('armsLicenseNo' in details) || (details.armsLicenseNo is string && details.armsLicenseNo.size() <= 120))
+        && (!('uin' in details) || (details.uin is string && details.uin.size() <= 32))
+        && (!('licenseValidUpto' in details) || (details.licenseValidUpto is string && details.licenseValidUpto.size() <= 20))
+        && (!('idProofType' in details) || (details.idProofType is string && details.idProofType.size() <= 40))
+        && (!('idProofNumber' in details) || (details.idProofNumber is string && details.idProofNumber.size() <= 64))
+        && (!('nocPermitNo' in details) || (details.nocPermitNo is string && details.nocPermitNo.size() <= 80));
+    }
+
     function isValidInvoice(data, invoiceId) {
       return data.keys().hasAll([
           'id', 'shopId', 'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
@@ -139,9 +157,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'shopId', 'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
+          'partyAddress', 'partyPhone',
           'partyStateCode', 'partyStateName', 'hsnCode', 'description',
           'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
-          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'notes',
+          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails', 'notes',
           'source', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ])
         && data.id == invoiceId
@@ -152,18 +171,21 @@ service cloud.firestore {
         && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 160
         && data.partyGstin is string && data.partyGstin.size() <= 15
+        && (!('partyAddress' in data) || (data.partyAddress is string && data.partyAddress.size() <= 300))
+        && (!('partyPhone' in data) || (data.partyPhone is string && data.partyPhone.size() <= 32))
         && data.partyStateCode is string && data.partyStateCode.size() == 2 && data.partyStateCode.matches('^[0-9]{2}$')
         && data.partyStateName is string && data.partyStateName.size() >= 2 && data.partyStateName.size() <= 80
         && data.hsnCode is string && data.hsnCode.size() <= 100
         && data.description is string && data.description.size() <= 500
         && (data.taxableValue is int || data.taxableValue is float) && data.taxableValue >= 0
-        && data.gstRate in [0, 5, 12, 18, 28]
+        && data.gstRate in [0, 5, 12, 18, 28, 40]
         && data.isInterState is bool
         && (data.cgst is int || data.cgst is float) && data.cgst >= 0
         && (data.sgst is int || data.sgst is float) && data.sgst >= 0
         && (data.igst is int || data.igst is float) && data.igst >= 0
         && (data.totalTax is int || data.totalTax is float) && data.totalTax >= 0
         && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 0
+        && (!('armsBuyerDetails' in data) || isValidArmsBuyerDetails(data.armsBuyerDetails))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
         && data.source in ['CONSULTANT', 'CLIENT']
         && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
@@ -269,7 +291,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'shopName', 'gstin', 'ownerName', 'stateCode', 'stateName',
-          'address', 'phone', 'registrationType', 'updatedAt'
+          'address', 'phone', 'registrationType',
+          'businessMode', 'armsLicenseNumber', 'ndalAlisDealerId', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(shopId);
     }
@@ -402,9 +425,10 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
+          'partyAddress', 'partyPhone',
           'partyStateCode', 'partyStateName', 'hsnCode', 'description',
           'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
-          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'notes', 'updatedAt'
+          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails', 'notes', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(invoiceId);
     }

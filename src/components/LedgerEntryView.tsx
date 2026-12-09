@@ -52,7 +52,7 @@ interface SlabDraftRow {
   taxableValueStr: string;
 }
 
-const GST_RATES: GstRate[] = [0, 5, 12, 18, 28];
+const GST_RATES: GstRate[] = [0, 5, 12, 18, 28, 40];
 
 function createEmptySlabRow(gstRate: GstRate = 18): SlabDraftRow {
   return {

@@ -1,13 +1,22 @@
 import { amountToIndianWords, formatINR, formatNumberIN } from '../data/indianStates';
 import { GstInvoice, InvoiceLineItem, ShopClient } from '../types/gst';
-import { getInvoiceRateBuckets, getInvoiceTaxSlabs } from '../utils/gstCalculations';
+import {
+  calculateTaxSplitByRegime,
+  getInvoiceRateBuckets,
+  getInvoiceTaxSlabs,
+} from '../utils/gstCalculations';
 
 interface TaxInvoiceSheetProps {
   shop: ShopClient;
   invoice: GstInvoice;
+  paperSize?: 'A4' | 'A5';
 }
 
-export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
+export function TaxInvoiceSheet({
+  shop,
+  invoice,
+  paperSize = 'A4',
+}: TaxInvoiceSheetProps) {
   const rateBuckets = getInvoiceRateBuckets(invoice);
   const items: InvoiceLineItem[] =
     invoice.lineItems && invoice.lineItems.length > 0
@@ -29,31 +38,61 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
   const isPurchase = invoice.category === 'PURCHASE_B2B';
   const isCompositionSupply =
     shop.registrationType === 'COMPOSITION' && !isPurchase;
+  const isArmsInvoice =
+    shop.businessMode === 'ARMS_DEALER' ||
+    Boolean(shop.armsLicenseNumber) ||
+    Boolean(invoice.armsBuyerDetails) ||
+    items.some((i) => Boolean(i.boreCaliber || i.weaponSerialNo));
+
+  const armsBuyer = invoice.armsBuyerDetails;
+  const hasArmsBuyerCompliance = Boolean(
+    armsBuyer &&
+      (armsBuyer.armsLicenseNo ||
+        armsBuyer.uin ||
+        armsBuyer.licenseValidUpto ||
+        armsBuyer.idProofType ||
+        armsBuyer.idProofNumber ||
+        armsBuyer.nocPermitNo)
+  );
 
   const totalBillValue = isCompositionSupply
     ? invoice.taxableValue
     : invoice.totalAmount;
 
+  const isA5 = paperSize === 'A5';
+
   return (
-    <div className="print-only-container bg-white border border-slate-300 text-slate-900 p-4 sm:p-8 w-full max-w-[820px] mx-auto">
+    <div
+      className={`print-only-container bg-white border border-slate-300 text-slate-900 mx-auto w-full ${
+        isA5
+          ? 'print-paper-a5 max-w-[560px] p-3.5 sm:p-5 text-[11px]'
+          : 'max-w-[820px] p-4 sm:p-8'
+      }`}
+    >
       {/* Mandatory Composition Legal Declaration */}
       {isCompositionSupply && (
-        <div className="mb-4 px-3 py-2 bg-slate-100 border border-slate-300 text-center text-xs font-semibold text-slate-800">
+        <div className="mb-3 px-3 py-2 bg-slate-100 border border-slate-300 text-center text-xs font-semibold text-slate-800">
           Composition Taxable Person, not eligible to collect tax on supplies
         </div>
       )}
 
       {/* Top Invoice Title */}
-      <div className="flex items-center justify-between border-b border-slate-900 pb-3 mb-4">
+      <div className="flex items-center justify-between border-b border-slate-900 pb-2.5 mb-3.5">
         <div>
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+          <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
             {isPurchase
               ? 'Inward Purchase Voucher (B2B)'
               : isCompositionSupply
                 ? 'Original for Recipient · Section 10 Composition'
-                : 'Original for Recipient'}
+                : isArmsInvoice
+                  ? 'Original for Recipient · Arms Rules, 2016 Compliant'
+                  : 'Original for Recipient'}
           </p>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900">
+          <h2
+            className={`font-bold tracking-tight text-slate-900 ${
+              isA5 ? 'text-lg' : 'text-xl'
+            }`}
+          >
             {isPurchase
               ? 'PURCHASE TAX RECORD'
               : isCompositionSupply
@@ -62,46 +101,90 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
           </h2>
         </div>
         <div className="text-right">
-          <div className="text-xs text-slate-500">
+          <div className="text-[11px] text-slate-500">
             {isCompositionSupply ? 'Bill Number' : 'Invoice Number'}
           </div>
           <div className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
             {invoice.invoiceNo}
           </div>
+          <div className="text-[11px] text-slate-600 mt-0.5">
+            Date: <span className="font-mono font-medium">{invoice.date}</span>
+          </div>
         </div>
       </div>
 
       {/* Supplier & Receiver Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-b border-slate-200 pb-5 mb-5">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 border-b border-slate-200 ${
+          isA5 ? 'gap-3 pb-3 mb-3' : 'gap-5 pb-4 mb-4'
+        }`}
+      >
         <div>
-          <div className="text-xs font-semibold text-slate-500 mb-1">
-            {isPurchase ? 'Recipient (Client Shop)' : 'Supplier Details'}
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+            {isPurchase ? 'Recipient (Client Shop)' : 'Supplier / Dealer Details'}
           </div>
-          <div className="text-base font-bold text-slate-900">{shop.shopName}</div>
-          <div className="text-xs text-slate-600 mt-1 leading-relaxed">
+          <div className="text-sm sm:text-base font-bold text-slate-900">
+            {shop.shopName}
+          </div>
+          <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">
             {shop.address || `${shop.stateName} (Code ${shop.stateCode})`}
           </div>
-          <div className="mt-2 text-xs text-slate-700 space-y-0.5">
+          <div className="mt-2 text-xs text-slate-700 space-y-1">
             <div>
               GSTIN:{' '}
-              <span className="font-mono font-semibold text-slate-900">{shop.gstin}</span>
+              <span className="font-mono font-semibold text-slate-900">
+                {shop.gstin}
+              </span>
             </div>
             <div>
               State: {shop.stateName} (Code{' '}
               <span className="font-mono font-medium">{shop.stateCode}</span>)
               {shop.phone ? ` · Ph: ${shop.phone}` : ''}
             </div>
+            {(shop.armsLicenseNumber || shop.ndalAlisDealerId) && (
+              <div className="mt-1.5 pt-1.5 border-t border-slate-200 space-y-0.5">
+                {shop.armsLicenseNumber && (
+                  <div className="text-slate-900 font-semibold">
+                    Arms Dealership Lic. No.:{' '}
+                    <span className="font-mono font-bold">
+                      {shop.armsLicenseNumber}
+                    </span>
+                  </div>
+                )}
+                {shop.ndalAlisDealerId && (
+                  <div className="text-slate-700">
+                    NDAL-ALIS Dealer ID:{' '}
+                    <span className="font-mono font-medium text-slate-900">
+                      {shop.ndalAlisDealerId}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="sm:border-l sm:border-slate-200 sm:pl-6">
-          <div className="text-xs font-semibold text-slate-500 mb-1">
-            {isPurchase ? 'Supplier (Vendor)' : 'Bill To / Receiver'}
+        <div className="sm:border-l sm:border-slate-200 sm:pl-5">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
+            {isPurchase ? 'Supplier (Vendor)' : 'Bill To / Buyer Details'}
           </div>
-          <div className="text-base font-bold text-slate-900">
+          <div className="text-sm sm:text-base font-bold text-slate-900">
             {invoice.partyName || 'Walk-in / Cash Customer'}
           </div>
-          <div className="mt-2 text-xs text-slate-700 space-y-1">
+          {invoice.partyAddress && (
+            <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              {invoice.partyAddress}
+            </div>
+          )}
+          <div className="mt-1.5 text-xs text-slate-700 space-y-0.5">
+            {invoice.partyPhone && (
+              <div>
+                Phone:{' '}
+                <span className="font-mono font-medium text-slate-900">
+                  {invoice.partyPhone}
+                </span>
+              </div>
+            )}
             {!isCompositionSupply && (
               <div>
                 Party GSTIN:{' '}
@@ -113,10 +196,6 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
             <div>
               Place of Supply: {invoice.partyStateName} (Code{' '}
               <span className="font-mono font-medium">{invoice.partyStateCode}</span>)
-            </div>
-            <div>
-              {isCompositionSupply ? 'Bill Date: ' : 'Invoice Date: '}
-              <span className="font-mono font-medium">{invoice.date}</span>
             </div>
             {!isCompositionSupply && (
               <div>
@@ -132,81 +211,249 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
         </div>
       </div>
 
-      {/* Line Items Table */}
-      <div className="overflow-x-auto mb-5">
-        <table className="w-full border-collapse border border-slate-300 text-xs">
-          <thead>
-            <tr className="bg-slate-100 text-slate-800">
-              <th className="border border-slate-300 px-2.5 py-2 text-center w-10">#</th>
-              <th className="border border-slate-300 px-2.5 py-2 text-left">
-                Description of Goods / Services
-              </th>
-              <th className="border border-slate-300 px-2.5 py-2 text-center w-20">
-                HSN / SAC
-              </th>
-              <th className="border border-slate-300 px-2.5 py-2 text-right w-20">
-                Qty
-              </th>
-              <th className="border border-slate-300 px-2.5 py-2 text-right w-24">
-                MRP (₹)
-              </th>
-              <th className="border border-slate-300 px-2.5 py-2 text-right w-28">
-                Amount (₹)
-              </th>
-              {!isCompositionSupply && (
-                <th className="border border-slate-300 px-2.5 py-2 text-center w-16">
-                  GST %
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item, idx) => {
-              const displayMrp =
-                item.mrp !== undefined && item.mrp > 0
-                  ? item.mrp
-                  : isCompositionSupply || item.gstRate <= 0
-                    ? item.ratePerUnit
-                    : Math.round(item.ratePerUnit * (1 + item.gstRate / 100) * 100) / 100;
-              const lineAmount = isCompositionSupply
-                ? item.taxableValue
-                : Math.round(item.quantity * displayMrp * 100) / 100;
+      {/* Buyer Arms License & Compliance Box */}
+      {hasArmsBuyerCompliance && armsBuyer && (
+        <div className="mb-4 rounded border border-slate-300 bg-slate-50 px-3 py-2 text-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+            Buyer Arms License &amp; Identification Record (Arms Rules, 2016)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1 text-slate-800">
+            {armsBuyer.armsLicenseNo && (
+              <div>
+                <span className="text-slate-500">Arms License No:</span>{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  {armsBuyer.armsLicenseNo}
+                </span>
+              </div>
+            )}
+            {armsBuyer.uin && (
+              <div>
+                <span className="text-slate-500">UIN (18-digit):</span>{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  {armsBuyer.uin}
+                </span>
+              </div>
+            )}
+            {armsBuyer.licenseValidUpto && (
+              <div>
+                <span className="text-slate-500">Valid Upto:</span>{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  {armsBuyer.licenseValidUpto}
+                </span>
+              </div>
+            )}
+            {(armsBuyer.idProofType || armsBuyer.idProofNumber) && (
+              <div>
+                <span className="text-slate-500">
+                  {armsBuyer.idProofType || 'ID Proof'}:
+                </span>{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  {armsBuyer.idProofNumber || 'Verified'}
+                </span>
+              </div>
+            )}
+            {armsBuyer.nocPermitNo && (
+              <div className="sm:col-span-2">
+                <span className="text-slate-500">NOC / Transport Permit:</span>{' '}
+                <span className="font-mono font-semibold text-slate-900">
+                  {armsBuyer.nocPermitNo}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
-              return (
-                <tr key={item.id}>
-                  <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
-                    {idx + 1}
-                  </td>
-                  <td className="border border-slate-300 px-2.5 py-2 text-slate-900 font-medium">
-                    {item.description}
-                  </td>
-                  <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
-                    {item.hsnSac || '—'}
-                  </td>
-                  <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
-                    {item.quantity} {item.unit}
-                  </td>
-                  <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
-                    {formatNumberIN(displayMrp)}
-                  </td>
-                  <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
-                    {formatNumberIN(lineAmount)}
-                  </td>
-                  {!isCompositionSupply && (
-                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
-                      {item.gstRate}%
+      {/* Line Items Table */}
+      <div className="overflow-x-auto mb-4">
+        {isArmsInvoice ? (
+          <table
+            className={`w-full border-collapse border border-slate-300 ${
+              isA5 ? 'text-[10px]' : 'text-xs'
+            }`}
+          >
+            <thead>
+              <tr className="bg-slate-100 text-slate-800">
+                <th className="border border-slate-300 px-1.5 py-1.5 text-center w-7">
+                  #
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Make &amp; Model / Description
+                </th>
+                <th className="border border-slate-300 px-1.5 py-1.5 text-center">
+                  Bore / Cal.
+                </th>
+                <th className="border border-slate-300 px-1.5 py-1.5 text-left">
+                  Weapon Serial No.
+                </th>
+                <th className="border border-slate-300 px-1.5 py-1.5 text-center">
+                  HSN
+                </th>
+                <th className="border border-slate-300 px-1.5 py-1.5 text-right">
+                  Qty
+                </th>
+                <th className="border border-slate-300 px-1.5 py-1.5 text-right">
+                  Rate (₹)
+                </th>
+                <th className="border border-slate-300 px-1.5 py-1.5 text-right">
+                  Taxable (₹)
+                </th>
+                {!isCompositionSupply && (
+                  <th className="border border-slate-300 px-1.5 py-1.5 text-right">
+                    {invoice.isInterState ? 'IGST (₹)' : 'CGST + SGST (₹)'}
+                  </th>
+                )}
+                <th className="border border-slate-300 px-2 py-1.5 text-right">
+                  Total (₹)
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => {
+                const split = calculateTaxSplitByRegime(
+                  item.taxableValue,
+                  item.gstRate,
+                  invoice.isInterState
+                );
+                const lineTotal = isCompositionSupply
+                  ? item.taxableValue
+                  : split.totalAmount;
+
+                return (
+                  <tr key={item.id}>
+                    <td className="border border-slate-300 px-1.5 py-1.5 text-center font-mono tabular-nums">
+                      {idx + 1}
                     </td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    <td className="border border-slate-300 px-2 py-1.5 text-slate-900 font-medium">
+                      {item.description}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1.5 text-center font-mono text-slate-800">
+                      {item.boreCaliber || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1.5 font-mono text-slate-900">
+                      {item.weaponSerialNo || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1.5 text-center font-mono tabular-nums">
+                      {item.hsnSac || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
+                      {item.quantity} {item.unit}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1.5 text-right font-mono tabular-nums">
+                      {formatNumberIN(item.ratePerUnit)}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1.5 text-right font-mono tabular-nums">
+                      {formatNumberIN(item.taxableValue)}
+                    </td>
+                    {!isCompositionSupply && (
+                      <td className="border border-slate-300 px-1.5 py-1.5 text-right font-mono tabular-nums">
+                        {invoice.isInterState ? (
+                          <div>
+                            <div>{formatNumberIN(split.igst)}</div>
+                            <div className="text-[10px] text-slate-500">
+                              ({item.gstRate}%)
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <div>
+                              {formatNumberIN(split.cgst)} + {formatNumberIN(split.sgst)}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              ({item.gstRate / 2}% + {item.gstRate / 2}%)
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                    )}
+                    <td className="border border-slate-300 px-2 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-900">
+                      {formatNumberIN(lineTotal)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <table
+            className={`w-full border-collapse border border-slate-300 ${
+              isA5 ? 'text-[11px]' : 'text-xs'
+            }`}
+          >
+            <thead>
+              <tr className="bg-slate-100 text-slate-800">
+                <th className="border border-slate-300 px-2.5 py-2 text-center w-10">#</th>
+                <th className="border border-slate-300 px-2.5 py-2 text-left">
+                  Description of Goods / Services
+                </th>
+                <th className="border border-slate-300 px-2.5 py-2 text-center w-20">
+                  HSN / SAC
+                </th>
+                <th className="border border-slate-300 px-2.5 py-2 text-right w-20">
+                  Qty
+                </th>
+                <th className="border border-slate-300 px-2.5 py-2 text-right w-24">
+                  MRP (₹)
+                </th>
+                <th className="border border-slate-300 px-2.5 py-2 text-right w-28">
+                  Amount (₹)
+                </th>
+                {!isCompositionSupply && (
+                  <th className="border border-slate-300 px-2.5 py-2 text-center w-16">
+                    GST %
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => {
+                const displayMrp =
+                  item.mrp !== undefined && item.mrp > 0
+                    ? item.mrp
+                    : isCompositionSupply || item.gstRate <= 0
+                      ? item.ratePerUnit
+                      : Math.round(item.ratePerUnit * (1 + item.gstRate / 100) * 100) /
+                        100;
+                const lineAmount = isCompositionSupply
+                  ? item.taxableValue
+                  : Math.round(item.quantity * displayMrp * 100) / 100;
+
+                return (
+                  <tr key={item.id}>
+                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-2 text-slate-900 font-medium">
+                      {item.description}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                      {item.hsnSac || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                      {item.quantity} {item.unit}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                      {formatNumberIN(displayMrp)}
+                    </td>
+                    <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                      {formatNumberIN(lineAmount)}
+                    </td>
+                    {!isCompositionSupply && (
+                      <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                        {item.gstRate}%
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {/* Tax Summary & Amount in Words */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-6 items-start">
-        <div className="sm:col-span-7 space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
+        <div className="sm:col-span-7 space-y-2.5">
           <div>
             <div className="text-xs font-semibold text-slate-500">
               {isCompositionSupply
@@ -294,12 +541,34 @@ export function TaxInvoiceSheet({ shop, invoice }: TaxInvoiceSheetProps) {
         </div>
       </div>
 
-      {/* Signatory Footer */}
-      <div className="mt-10 pt-4 border-t border-slate-200 flex items-end justify-between text-xs text-slate-600">
-        <div>Subject to {shop.stateName} Jurisdiction</div>
-        <div className="text-right">
-          <div className="font-semibold text-slate-900 mb-8">For {shop.shopName}</div>
-          <div className="border-t border-slate-400 pt-1 px-4">Authorized Signatory</div>
+      {/* Signatory & Dealer Stamp Footer */}
+      <div
+        className={`${
+          isA5 ? 'mt-6 pt-3' : 'mt-8 pt-4'
+        } border-t border-slate-200 flex flex-wrap items-end justify-between gap-4 text-xs text-slate-600`}
+      >
+        <div className="space-y-1">
+          <div>Subject to {shop.stateName} Jurisdiction</div>
+          {isArmsInvoice && (
+            <div className="text-[11px] text-slate-500">
+              Buyer / Recipient Signature: _______________________
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-end gap-5 ml-auto">
+          <div className="border border-dashed border-slate-300 rounded px-4 py-2 text-center min-w-[115px] h-[58px] flex flex-col justify-end">
+            <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
+              Dealer Stamp / Seal
+            </span>
+          </div>
+
+          <div className="text-right">
+            <div className="font-semibold text-slate-900 mb-7">For {shop.shopName}</div>
+            <div className="border-t border-slate-400 pt-1 px-4">
+              Authorized Signatory
+            </div>
+          </div>
         </div>
       </div>
     </div>

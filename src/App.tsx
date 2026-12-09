@@ -336,7 +336,7 @@ export default function App() {
 
         {activeTab === 'invoice-generator' && (
           <InvoiceGeneratorView
-            key={activeShop?.id ?? 'no-shop'}
+            key={`${activeShop?.id ?? 'no-shop'}-${activeShop?.businessMode ?? 'GENERAL'}`}
             shop={activeShop}
             invoices={invoices}
             onSaveToSalesLedger={addInvoice}

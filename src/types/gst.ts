@@ -3,11 +3,13 @@ export interface IndianState {
   name: string;
 }
 
-export type GstRate = 0 | 5 | 12 | 18 | 28;
+export type GstRate = 0 | 5 | 12 | 18 | 28 | 40;
 
 export type EntryCategory = 'SALES_B2B' | 'SALES_B2C' | 'PURCHASE_B2B';
 
 export type GstRegistrationType = 'REGULAR' | 'COMPOSITION';
+
+export type BusinessMode = 'GENERAL' | 'ARMS_DEALER';
 
 export interface ShopClient {
   id: string;
@@ -20,6 +22,9 @@ export interface ShopClient {
   phone: string;
   monthlyFee: number;
   registrationType: GstRegistrationType;
+  businessMode?: BusinessMode;
+  armsLicenseNumber?: string;
+  ndalAlisDealerId?: string;
   gstPortalUsername?: string;
   gstPortalPassword?: string;
   createdAt: string;
@@ -80,6 +85,17 @@ export interface InvoiceLineItem {
   ratePerUnit: number;
   taxableValue: number;
   gstRate: GstRate;
+  boreCaliber?: string;
+  weaponSerialNo?: string;
+}
+
+export interface ArmsBuyerDetails {
+  armsLicenseNo?: string;
+  uin?: string;
+  licenseValidUpto?: string;
+  idProofType?: string;
+  idProofNumber?: string;
+  nocPermitNo?: string;
 }
 
 export interface InvoiceTaxSlab {
@@ -139,6 +155,8 @@ export interface GstInvoice {
   date: string; // YYYY-MM-DD
   partyName: string;
   partyGstin: string;
+  partyAddress?: string;
+  partyPhone?: string;
   partyStateCode: string;
   partyStateName: string;
   hsnCode: string;
@@ -153,6 +171,7 @@ export interface GstInvoice {
   totalAmount: number;
   taxSlabs?: InvoiceTaxSlab[];
   lineItems?: InvoiceLineItem[];
+  armsBuyerDetails?: ArmsBuyerDetails;
   notes?: string;
   source?: 'CONSULTANT' | 'CLIENT';
   createdByUid?: string;

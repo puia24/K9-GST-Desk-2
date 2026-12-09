@@ -60,6 +60,11 @@
     margin: 10mm;
   }
 
+  @page a5sheet {
+    size: A5 portrait;
+    margin: 7mm;
+  }
+
   body {
     background: #ffffff !important;
     color: #000000 !important;
@@ -77,5 +82,10 @@
     padding: 0 !important;
     box-shadow: none !important;
     border: none !important;
+  }
+
+  .print-paper-a5 {
+    page: a5sheet;
+    font-size: 10px !important;
   }
 }

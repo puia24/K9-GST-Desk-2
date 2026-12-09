@@ -15,7 +15,7 @@ import {
 } from '../types/gst';
 import { round2 } from './gstCalculations';
 
-const STANDARD_GST_RATES: GstRate[] = [0, 5, 12, 18, 28];
+const STANDARD_GST_RATES: GstRate[] = [0, 5, 12, 18, 28, 40];
 
 const UNREGISTERED_MARKERS = new Set([
   '',

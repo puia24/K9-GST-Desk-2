@@ -45,6 +45,8 @@ export function useGstStore() {
             monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
             registrationType:
               s.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+            businessMode:
+              s.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
           }));
         }
       }
@@ -340,6 +342,8 @@ export function useGstStore() {
       monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
       registrationType:
         s.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+      businessMode:
+        s.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
     }));
     setShops(normalizedShops);
     setInvoices(Array.isArray(backup.invoices) ? backup.invoices : []);
