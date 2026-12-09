@@ -268,7 +268,8 @@ export function SmartUploadImportPanel({
         // Re-split tax into CGST+SGST (intra-state) or IGST (inter-state) when Place of Supply changes
         if (stateChanged && next.documentType !== 'CHALLAN_CREDIT') {
           const totalTax = round2(next.igst + next.cgst + next.sgst);
-          if (next.stateCode === shop.stateCode) {
+          const isNowInter = next.stateCode !== shop.stateCode;
+          if (!isNowInter) {
             next.igst = 0;
             next.cgst = round2(totalTax / 2);
             next.sgst = round2(totalTax - next.cgst);
@@ -277,6 +278,25 @@ export function SmartUploadImportPanel({
             next.cgst = 0;
             next.sgst = 0;
           }
+          if (next.taxSlabs && next.taxSlabs.length > 0) {
+            next.taxSlabs = next.taxSlabs.map((slab) => {
+              const sTax = round2(slab.igst + slab.cgst + slab.sgst);
+              if (isNowInter) {
+                return { ...slab, igst: sTax, cgst: 0, sgst: 0 };
+              }
+              const sCgst = round2(sTax / 2);
+              return { ...slab, igst: 0, cgst: sCgst, sgst: round2(sTax - sCgst) };
+            });
+          }
+        }
+
+        const editedAmountsDirectly =
+          patch.taxableValue !== undefined ||
+          patch.cgst !== undefined ||
+          patch.sgst !== undefined ||
+          patch.igst !== undefined;
+        if (editedAmountsDirectly && next.taxSlabs && next.taxSlabs.length > 1) {
+          next.taxSlabs = undefined;
         }
 
         const taxSum = round2(next.igst + next.cgst + next.sgst);
@@ -286,7 +306,9 @@ export function SmartUploadImportPanel({
           next.totalAmount = taxSum;
         } else {
           next.totalAmount = round2(next.taxableValue + taxSum);
-          next.gstRate = inferClosestGstRate(next.taxableValue, taxSum);
+          if (!next.taxSlabs || next.taxSlabs.length <= 1) {
+            next.gstRate = inferClosestGstRate(next.taxableValue, taxSum);
+          }
         }
         return next;
       })
@@ -422,20 +444,23 @@ export function SmartUploadImportPanel({
           igst,
           totalTax,
           totalAmount,
-          taxSlabs: [
-            {
-              id: `slab-${row.id}`,
-              gstRate,
-              hsnCode: row.hsnCode || '9997',
-              description: row.description || defaultDesc,
-              taxableValue,
-              cgst,
-              sgst,
-              igst,
-              totalTax,
-              totalAmount,
-            },
-          ],
+          taxSlabs:
+            row.taxSlabs && row.taxSlabs.length > 0
+              ? row.taxSlabs
+              : [
+                  {
+                    id: `slab-${row.id}`,
+                    gstRate,
+                    hsnCode: row.hsnCode || '9997',
+                    description: row.description || defaultDesc,
+                    taxableValue,
+                    cgst,
+                    sgst,
+                    igst,
+                    totalTax,
+                    totalAmount,
+                  },
+                ],
         });
       }
     }
@@ -888,6 +913,14 @@ export function SmartUploadImportPanel({
                                 : 'Intra (CGST+SGST)'}
                           </span>
                         </div>
+                        {row.taxSlabs && row.taxSlabs.length > 1 && (
+                          <div className="text-[11px] font-mono text-teal-800 bg-teal-50 border border-teal-200/80 rounded px-2 py-0.5">
+                            Slabs:{' '}
+                            {row.taxSlabs
+                              .map((s) => `${s.gstRate}% (${formatINR(s.taxableValue)})`)
+                              .join(' · ')}
+                          </div>
+                        )}
                         {row.flagReason && (
                           <div className="text-[11px] font-medium text-amber-700">
                             Note: {row.flagReason}

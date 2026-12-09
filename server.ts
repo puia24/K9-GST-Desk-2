@@ -338,8 +338,16 @@ async function startServer() {
           : '',
         modeInstruction,
         '',
-        'If the PDF/image is a single invoice or single challan, return 1 item in "entries".',
-        'If the PDF/image is a multi-invoice Sales Register / Purchase Register / statement table, return 1 item per distinct invoice row in "entries".',
+        'MULTI-PAGE PDF INVOICE RULES (CRITICAL):',
+        '- ALWAYS inspect ALL pages of the PDF from Page 1 through the very last page before finalizing any numbers.',
+        '- For a multi-page single invoice, IGNORE intermediate page subtotals / "Carried Forward (C/F)" / "Brought Forward (B/F)" totals on earlier pages.',
+        '- Extract the final Grand Total Tax Summary from the LAST page of the invoice (so taxableValue, igst, cgst, sgst, and totalAmount match the final Grand Total on the last page), and return 1 entry for that invoice (do NOT emit duplicate entries per page).',
+        '- Only return multiple items in "entries" when the document is a multi-invoice Sales/Purchase Register or statement listing multiple distinct invoice numbers.',
+        '',
+        'GST SLAB SPLITTING RULES (0%, 5%, 12%, 18%, 28%):',
+        '- Inspect the invoice Tax Summary / HSN-wise Tax Breakup / Rate-wise GST Table (usually on the last page).',
+        '- Accurately split the taxable amounts and tax amounts into their exact GST slabs (0, 5, 12, 18, 28) in "taxSlabs", with one object per GST rate slab present in the invoice.',
+        '- Ensure the sum of taxSlabs[].taxableValue matches the invoice final taxableValue, and the sum of taxSlabs[].igst / cgst / sgst matches the invoice final igst / cgst / sgst.',
         '',
         'Extract exact values for each entry:',
         '- documentType: "SALES_B2B" | "SALES_B2C" | "PURCHASE_INVOICE" | "CHALLAN_CREDIT"',
@@ -350,12 +358,13 @@ async function startServer() {
         '- placeOfSupply: Customer/Place of Supply State Code or State Name (e.g. "15-Mizoram", "18-Assam", or state name) if visible, else empty string',
         '- hsnCode: Primary HSN/SAC code if visible, else empty string',
         '- description: Concise item summary or challan deposit note',
-        '- taxableValue: Taxable base value before GST in INR (0 for PMT-06 challan)',
-        '- gstRate: Applicable GST percentage (0, 5, 12, 18, or 28; 0 if unknown or challan)',
-        '- igst: Exact IGST amount in INR (0 if none)',
-        '- cgst: Exact CGST amount in INR (0 if none)',
-        '- sgst: Exact SGST / UTGST amount in INR (0 if none)',
-        '- totalAmount: Grand Total Invoice Value or Total Challan Amount in INR',
+        '- taxableValue: Final Grand Total taxable base value before GST in INR (0 for PMT-06 challan)',
+        '- gstRate: Primary or highest-share GST percentage (0, 5, 12, 18, or 28; 0 if unknown or challan)',
+        '- igst: Final Grand Total IGST amount in INR (0 if none)',
+        '- cgst: Final Grand Total CGST amount in INR (0 if none)',
+        '- sgst: Final Grand Total SGST / UTGST amount in INR (0 if none)',
+        '- totalAmount: Final Grand Total Invoice Value or Total Challan Amount in INR from the last page',
+        '- taxSlabs: Array of exact GST rate slab totals [{ gstRate, hsnCode, taxableValue, igst, cgst, sgst }] from the invoice tax table (empty array for PMT-06 challans)',
         '- isRcmOrIneligible: true if Reverse Charge (RCM) is marked Yes or purchase ITC is blocked u/s 17(5), else false',
         '- ineligibleReason: Short reason if isRcmOrIneligible is true, else empty string',
       ]
@@ -414,6 +423,32 @@ async function startServer() {
             type: Type.NUMBER,
             description: 'Grand total invoice or challan deposit amount in INR.',
           },
+          taxSlabs: {
+            type: Type.ARRAY,
+            description:
+              'Rate-wise GST slab breakdown (0, 5, 12, 18, 28) from the final invoice Grand Total tax summary table.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                gstRate: {
+                  type: Type.NUMBER,
+                  description: 'GST slab percentage (0, 5, 12, 18, or 28).',
+                },
+                hsnCode: {
+                  type: Type.STRING,
+                  description: 'HSN/SAC code for this slab if shown.',
+                },
+                taxableValue: {
+                  type: Type.NUMBER,
+                  description: 'Taxable amount in INR for this GST slab.',
+                },
+                igst: { type: Type.NUMBER, description: 'IGST amount in INR for this slab.' },
+                cgst: { type: Type.NUMBER, description: 'CGST amount in INR for this slab.' },
+                sgst: { type: Type.NUMBER, description: 'SGST/UTGST amount in INR for this slab.' },
+              },
+              required: ['gstRate', 'taxableValue', 'igst', 'cgst', 'sgst'],
+            },
+          },
           isRcmOrIneligible: {
             type: Type.BOOLEAN,
             description: 'True if RCM=Yes or blocked ITC detected.',
@@ -452,7 +487,7 @@ async function startServer() {
         },
         config: {
           systemInstruction:
-            'You are a precision Indian GST Chartered Accountant document extractor. Extract numeric amounts accurately without rounding distortion, distinguish Seller vs Buyer GSTIN accurately, normalize dates to YYYY-MM-DD, and return strictly valid JSON matching the schema.',
+            'You are a precision Indian GST Chartered Accountant document extractor. For multi-page PDFs, always inspect every page through the final page, ignore intermediate page subtotals, extract the final Grand Total Tax Summary from the last page, and split multi-rate invoices accurately into their exact GST slabs (0%, 5%, 12%, 18%, 28%). Extract numeric amounts accurately without rounding distortion, distinguish Seller vs Buyer GSTIN accurately, normalize dates to YYYY-MM-DD, and return strictly valid JSON matching the schema.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,

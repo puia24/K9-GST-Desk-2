@@ -7,6 +7,7 @@ import {
 import {
   AiExtractorModelOption,
   GstRate,
+  InvoiceTaxSlab,
   ShopClient,
   SmartImportDocType,
   SmartImportMode,
@@ -848,6 +849,15 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
+interface GeminiExtractedTaxSlab {
+  gstRate?: number;
+  hsnCode?: string;
+  taxableValue?: number;
+  igst?: number;
+  cgst?: number;
+  sgst?: number;
+}
+
 interface GeminiExtractedPayload {
   documentType?: string;
   referenceNumber?: string;
@@ -863,6 +873,7 @@ interface GeminiExtractedPayload {
   cgst?: number;
   sgst?: number;
   totalAmount?: number;
+  taxSlabs?: GeminiExtractedTaxSlab[];
   isRcmOrIneligible?: boolean;
   ineligibleReason?: string;
 }
@@ -1142,9 +1153,7 @@ export async function extractDocumentWithGemini(
       partyStateCode: stateInfo.code,
     });
 
-    const isPurchase = docType === 'PURCHASE_INVOICE';
-    const isFlagged = isPurchase && Boolean(ext.isRcmOrIneligible);
-
+    const baseRowId = `ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
     const defaultPartyName =
       docType === 'SALES_B2B'
         ? 'Registered Customer'
@@ -1152,8 +1161,100 @@ export async function extractDocumentWithGemini(
           ? 'Walk-in Retail Customer'
           : 'Extracted Supplier';
 
+    const defaultDesc =
+      String(ext.description ?? '').trim() ||
+      (docType === 'SALES_B2B'
+        ? 'AI Extracted Sales B2B Invoice'
+        : docType === 'SALES_B2C'
+          ? 'AI Extracted Sales B2C Bill'
+          : 'AI Extracted Purchase Bill');
+
+    const fallbackHsn = String(ext.hsnCode ?? '').trim() || '9997';
+
+    // Normalize and aggregate multi-slab breakdown when provided by Gemini
+    let normalizedSlabs: InvoiceTaxSlab[] | undefined;
+    if (Array.isArray(ext.taxSlabs) && ext.taxSlabs.length > 0) {
+      const rateBucketMap = new Map<GstRate, InvoiceTaxSlab>();
+      for (let sIdx = 0; sIdx < ext.taxSlabs.length; sIdx++) {
+        const rawSlab = ext.taxSlabs[sIdx];
+        const slabTaxable = Math.max(0, round2(Number(rawSlab?.taxableValue) || 0));
+        const slabIgst = Math.max(0, round2(Number(rawSlab?.igst) || 0));
+        const slabCgst = Math.max(0, round2(Number(rawSlab?.cgst) || 0));
+        const slabSgst = Math.max(0, round2(Number(rawSlab?.sgst) || 0));
+        if (slabTaxable <= 0 && slabIgst <= 0 && slabCgst <= 0 && slabSgst <= 0) {
+          continue;
+        }
+        const slabSplit = computeIntraInterTaxSplit({
+          taxableValue: slabTaxable,
+          gstRateHint: Number(rawSlab?.gstRate ?? -1),
+          igst: slabIgst,
+          cgst: slabCgst,
+          sgst: slabSgst,
+          shopStateCode: shop.stateCode,
+          partyStateCode: stateInfo.code,
+        });
+        const rate = slabSplit.gstRate;
+        const slabTaxSum = round2(slabSplit.igst + slabSplit.cgst + slabSplit.sgst);
+        const existingBucket = rateBucketMap.get(rate);
+        if (existingBucket) {
+          existingBucket.taxableValue = round2(existingBucket.taxableValue + slabSplit.taxableValue);
+          existingBucket.igst = round2(existingBucket.igst + slabSplit.igst);
+          existingBucket.cgst = round2(existingBucket.cgst + slabSplit.cgst);
+          existingBucket.sgst = round2(existingBucket.sgst + slabSplit.sgst);
+          existingBucket.totalTax = round2(existingBucket.totalTax + slabTaxSum);
+          existingBucket.totalAmount = round2(existingBucket.totalAmount + slabSplit.totalAmount);
+        } else {
+          rateBucketMap.set(rate, {
+            id: `slab-${baseRowId}-${rate}`,
+            gstRate: rate,
+            hsnCode: String(rawSlab?.hsnCode ?? '').trim() || fallbackHsn,
+            description: defaultDesc,
+            taxableValue: slabSplit.taxableValue,
+            cgst: slabSplit.cgst,
+            sgst: slabSplit.sgst,
+            igst: slabSplit.igst,
+            totalTax: slabTaxSum,
+            totalAmount: slabSplit.totalAmount,
+          });
+        }
+      }
+
+      const collectedSlabs = Array.from(rateBucketMap.values()).sort(
+        (a, b) => a.gstRate - b.gstRate
+      );
+      if (collectedSlabs.length > 0) {
+        normalizedSlabs = collectedSlabs;
+      }
+    }
+
+    const slabSumTaxable = normalizedSlabs
+      ? round2(normalizedSlabs.reduce((s, b) => s + b.taxableValue, 0))
+      : split.taxableValue;
+    const slabSumIgst = normalizedSlabs
+      ? round2(normalizedSlabs.reduce((s, b) => s + b.igst, 0))
+      : split.igst;
+    const slabSumCgst = normalizedSlabs
+      ? round2(normalizedSlabs.reduce((s, b) => s + b.cgst, 0))
+      : split.cgst;
+    const slabSumSgst = normalizedSlabs
+      ? round2(normalizedSlabs.reduce((s, b) => s + b.sgst, 0))
+      : split.sgst;
+    const slabSumTotal = normalizedSlabs
+      ? round2(normalizedSlabs.reduce((s, b) => s + b.totalAmount, 0))
+      : split.totalAmount;
+
+    const useSlabTotals = Boolean(normalizedSlabs && normalizedSlabs.length > 0 && slabSumTotal > 0);
+    const dominantRate: GstRate = useSlabTotals && normalizedSlabs
+      ? normalizedSlabs.reduce((best, cur) =>
+          cur.taxableValue > best.taxableValue ? cur : best
+        ).gstRate
+      : split.gstRate;
+
+    const isPurchase = docType === 'PURCHASE_INVOICE';
+    const isFlagged = isPurchase && Boolean(ext.isRcmOrIneligible);
+
     return {
-      id: `ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      id: baseRowId,
       sourceFile: file.name,
       sourceKind: 'AI_PDF_IMAGE',
       selected: !isFlagged,
@@ -1166,20 +1267,15 @@ export async function extractDocumentWithGemini(
       partyGstin: finalGstin,
       stateCode: stateInfo.code,
       stateName: stateInfo.name,
-      hsnCode: String(ext.hsnCode ?? '').trim() || '9997',
-      description:
-        String(ext.description ?? '').trim() ||
-        (docType === 'SALES_B2B'
-          ? 'AI Extracted Sales B2B Invoice'
-          : docType === 'SALES_B2C'
-            ? 'AI Extracted Sales B2C Bill'
-            : 'AI Extracted Purchase Bill'),
-      taxableValue: split.taxableValue,
-      gstRate: split.gstRate,
-      igst: split.igst,
-      cgst: split.cgst,
-      sgst: split.sgst,
-      totalAmount: split.totalAmount,
+      hsnCode: fallbackHsn,
+      description: defaultDesc,
+      taxableValue: useSlabTotals ? slabSumTaxable : split.taxableValue,
+      gstRate: dominantRate,
+      igst: useSlabTotals ? slabSumIgst : split.igst,
+      cgst: useSlabTotals ? slabSumCgst : split.cgst,
+      sgst: useSlabTotals ? slabSumSgst : split.sgst,
+      totalAmount: useSlabTotals ? slabSumTotal : split.totalAmount,
+      ...(normalizedSlabs ? { taxSlabs: normalizedSlabs } : {}),
       flagReason: isFlagged
         ? ext.ineligibleReason || 'RCM / Blocked Credit Detected'
         : undefined,

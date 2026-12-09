@@ -193,6 +193,7 @@ export interface SmartImportRow {
   cgst: number;
   sgst: number;
   totalAmount: number;
+  taxSlabs?: InvoiceTaxSlab[];
   flagReason?: string;
 }
 
