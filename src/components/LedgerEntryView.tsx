@@ -1,5 +1,12 @@
-import { Edit3, Plus, Printer, Search, Trash2, Upload } from 'lucide-react';
+import { Edit3, Plus, Printer, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
+import {
+  getArmsDefaultGstRateForHsn,
+  getDefaultGstRateForHsn,
+  getItemSuggestions,
+  HsnMatchResult,
+  matchHsnAndRateForItem,
+} from '../data/hsnCatalog';
 import {
   formatINR,
   getStateByCode,
@@ -102,10 +109,21 @@ export function LedgerEntryView({
   const [searchQuery, setSearchQuery] = useState('');
   const clientJsonInputRef = useRef<HTMLInputElement | null>(null);
   const [clientImportMsg, setClientImportMsg] = useState('');
+  const [focusedSlabId, setFocusedSlabId] = useState<string | null>(null);
+  const [autoMatchedSlabId, setAutoMatchedSlabId] = useState<string | null>(null);
+  const manualOverridesRef = useRef<
+    Record<string, { hsn?: boolean; rate?: boolean }>
+  >({});
 
   const shopStateCode = shop?.stateCode ?? '15';
+  const isArmsDealer = shop?.businessMode === 'ARMS_DEALER';
   const isCompositionSale = isComposition && category !== 'PURCHASE_B2B';
   const isInterState = partyStateCode !== shopStateCode;
+
+  const allShopInvoices = useMemo(
+    () => (shop ? invoices.filter((inv) => inv.shopId === shop.id) : []),
+    [invoices, shop]
+  );
 
   const computedSlabs = useMemo<InvoiceTaxSlab[]>(() => {
     return slabRows.map((row) => {
@@ -177,11 +195,87 @@ export function LedgerEntryView({
     }
   };
 
-  const updateSlabRow = (id: string, patch: Partial<SlabDraftRow>) => {
+  const updateSlabRow = (
+    id: string,
+    patch: Partial<SlabDraftRow>,
+    isManualField = true
+  ) => {
+    const effectivePatch: Partial<SlabDraftRow> = { ...patch };
+    if (isManualField) {
+      const current = manualOverridesRef.current[id] ?? {};
+      if (effectivePatch.hsnCode !== undefined) {
+        current.hsn = Boolean(effectivePatch.hsnCode.trim());
+        if (!isCompositionSale && effectivePatch.gstRate === undefined) {
+          const armsRate = getArmsDefaultGstRateForHsn(effectivePatch.hsnCode);
+          if (armsRate !== null) {
+            effectivePatch.gstRate = armsRate;
+            current.rate = false;
+          } else if (!current.rate) {
+            const catalogRate = getDefaultGstRateForHsn(effectivePatch.hsnCode);
+            if (catalogRate !== null) {
+              effectivePatch.gstRate = catalogRate;
+            }
+          }
+        }
+      }
+      if (effectivePatch.gstRate !== undefined) {
+        current.rate = true;
+      }
+      manualOverridesRef.current[id] = current;
+    }
     setSlabRows((prev) =>
-      prev.map((row) => (row.id === id ? { ...row, ...patch } : row))
+      prev.map((row) => (row.id === id ? { ...row, ...effectivePatch } : row))
     );
   };
+
+  const handleSlabDescriptionChange = (id: string, value: string) => {
+    const overrides = manualOverridesRef.current[id] ?? {};
+    const match = matchHsnAndRateForItem(value, allShopInvoices, isArmsDealer);
+    const patch: Partial<SlabDraftRow> = { description: value };
+
+    if (match) {
+      if (!overrides.hsn) {
+        patch.hsnCode = match.hsnSac;
+      }
+      if (!overrides.rate && !isCompositionSale) {
+        patch.gstRate = match.gstRate;
+      }
+      setAutoMatchedSlabId(id);
+    } else if (autoMatchedSlabId === id) {
+      setAutoMatchedSlabId(null);
+    }
+
+    updateSlabRow(id, patch, false);
+  };
+
+  const applySuggestionToSlab = (id: string, suggestion: HsnMatchResult) => {
+    manualOverridesRef.current[id] = {};
+    updateSlabRow(
+      id,
+      {
+        description: suggestion.matchedLabel,
+        hsnCode: suggestion.hsnSac,
+        ...(isCompositionSale ? {} : { gstRate: suggestion.gstRate }),
+      },
+      false
+    );
+    setAutoMatchedSlabId(id);
+  };
+
+  const activeFocusedSlab = useMemo(
+    () => slabRows.find((r) => r.id === focusedSlabId) ?? null,
+    [slabRows, focusedSlabId]
+  );
+
+  const activeSlabSuggestions = useMemo(() => {
+    if (!activeFocusedSlab) return [];
+    return getItemSuggestions(
+      activeFocusedSlab.description,
+      allShopInvoices,
+      8,
+      isArmsDealer
+    );
+  }, [activeFocusedSlab, allShopInvoices, isArmsDealer]);
 
   const addSlabRow = () => {
     const usedRates = new Set(slabRows.map((r) => r.gstRate));
@@ -195,6 +289,7 @@ export function LedgerEntryView({
 
   const removeSlabRow = (id: string) => {
     if (slabRows.length <= 1) return;
+    delete manualOverridesRef.current[id];
     setSlabRows((prev) => prev.filter((row) => row.id !== id));
   };
 
@@ -209,6 +304,9 @@ export function LedgerEntryView({
     setPartyStateCode(shopStateCode);
     setDescription('');
     setSlabRows([createEmptySlabRow(nextIsCompSale ? 0 : 18)]);
+    manualOverridesRef.current = {};
+    setFocusedSlabId(null);
+    setAutoMatchedSlabId(null);
     setFormError('');
   };
 
@@ -222,15 +320,23 @@ export function LedgerEntryView({
     setPartyStateCode(inv.partyStateCode);
     setDescription(inv.description);
     const existingSlabs = getInvoiceTaxSlabs(inv);
-    setSlabRows(
-      existingSlabs.map((slab, idx) => ({
-        id: slab.id || `edit-${idx}-${Date.now()}`,
+    manualOverridesRef.current = {};
+    const hydratedSlabs = existingSlabs.map((slab, idx) => {
+      const id = slab.id || `edit-${idx}-${Date.now()}`;
+      manualOverridesRef.current[id] = {
+        hsn: Boolean(slab.hsnCode),
+        rate: true,
+      };
+      return {
+        id,
         gstRate: slab.gstRate,
         hsnCode: slab.hsnCode || '',
         description: slab.description || '',
         taxableValueStr: String(slab.taxableValue),
-      }))
-    );
+      };
+    });
+    setSlabRows(hydratedSlabs);
+    setAutoMatchedSlabId(null);
     setFormError('');
     setFormSuccess('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -674,8 +780,8 @@ export function LedgerEntryView({
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isCompositionSale
-                  ? 'Add line items / HSN codes under this Bill of Supply'
-                  : 'Add one row per GST slab (0%, 5%, 12%, 18%, 28%) under this single Invoice No'}
+                  ? 'Add line items — typing Item Particulars auto-fills HSN / SAC'
+                  : 'Add one row per GST slab (0%, 5%, 12%, 18%, 28%, 40%) — typing Item Particulars auto-fills HSN/SAC & GST %'}
               </p>
             </div>
             <button
@@ -698,11 +804,14 @@ export function LedgerEntryView({
                       GST Rate (%) *
                     </th>
                   )}
-                  <th className="px-3 py-2 text-left font-semibold w-28">
+                  <th className="px-3 py-2 text-left font-semibold w-32">
                     HSN / SAC
                   </th>
-                  <th className="px-3 py-2 text-left font-semibold min-w-[160px]">
-                    Item / Slab Particulars
+                  <th className="px-3 py-2 text-left font-semibold min-w-[200px]">
+                    Item / Slab Particulars{' '}
+                    <span className="font-normal text-teal-700">
+                      (Auto-fills HSN &amp; GST %)
+                    </span>
                   </th>
                   <th className="px-3 py-2 text-right font-semibold w-36">
                     {isCompositionSale ? 'Amount (₹) *' : 'Taxable Value (₹) *'}
@@ -760,27 +869,45 @@ export function LedgerEntryView({
                         </td>
                       )}
                       <td className="px-2 py-2">
-                        <input
-                          type="text"
-                          value={row.hsnCode}
-                          onChange={(e) =>
-                            updateSlabRow(row.id, { hsnCode: e.target.value })
-                          }
-                          placeholder="e.g. 8536"
-                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
-                        />
+                        <div className="relative flex items-center">
+                          <input
+                            type="text"
+                            value={row.hsnCode}
+                            onChange={(e) =>
+                              updateSlabRow(row.id, { hsnCode: e.target.value })
+                            }
+                            placeholder="Auto"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                          />
+                          {autoMatchedSlabId === row.id && row.hsnCode && (
+                            <span
+                              title="Auto-filled from particulars"
+                              className="ml-1 text-[10px] font-semibold text-teal-700 bg-teal-50 px-1 rounded shrink-0"
+                            >
+                              Auto
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-2 py-2">
                         <input
                           type="text"
                           value={row.description}
+                          onFocus={() => setFocusedSlabId(row.id)}
+                          onBlur={() =>
+                            window.setTimeout(() => {
+                              setFocusedSlabId((curr) =>
+                                curr === row.id ? null : curr
+                              );
+                            }, 160)
+                          }
                           onChange={(e) =>
-                            updateSlabRow(row.id, { description: e.target.value })
+                            handleSlabDescriptionChange(row.id, e.target.value)
                           }
                           placeholder={
-                            isCompositionSale
-                              ? 'Item description'
-                              : `Items under ${row.gstRate}% slab (optional)`
+                            isArmsDealer
+                              ? 'e.g. Revolver, 12 Bore Rifle, Ammunition...'
+                              : 'e.g. Paint, Cement, Medicines, Cigarettes...'
                           }
                           className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                         />
@@ -839,6 +966,40 @@ export function LedgerEntryView({
               </tbody>
             </table>
           </div>
+
+          {activeFocusedSlab && activeSlabSuggestions.length > 0 && (
+            <div className="bg-slate-50 border-t border-slate-200 px-4 py-2.5 space-y-1.5">
+              <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+                <span>
+                  HSN/SAC &amp; GST Suggestions (click to fill row):
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeSlabSuggestions.map((sug) => (
+                  <button
+                    key={`${sug.matchedLabel}-${sug.hsnSac}-${sug.gstRate}`}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applySuggestionToSlab(activeFocusedSlab.id, sug);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white border border-slate-200 rounded hover:border-teal-600 hover:bg-teal-50/50 text-slate-800 transition-colors cursor-pointer"
+                  >
+                    <span className="font-medium">{sug.matchedLabel}</span>
+                    <span className="font-mono text-[11px] text-teal-800 bg-teal-50 px-1 rounded">
+                      {sug.hsnSac}
+                    </span>
+                    {!isCompositionSale && (
+                      <span className="font-mono text-[11px] text-slate-600">
+                        {sug.gstRate}%
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Live GST Auto-Calculation Strip */}
