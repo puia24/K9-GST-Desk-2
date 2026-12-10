@@ -20,6 +20,7 @@ import {
 import { formatMonthLabel } from '../utils/feeBillExport';
 import { generateUpiQrDataUrl, isValidUpiId } from '../utils/upiQr';
 import { FeeBillModal } from './FeeBillModal';
+import { FigureRoundOffControl } from './FigureRoundOffControl';
 
 interface ConsultantBillingViewProps {
   shops: ShopClient[];
@@ -314,6 +315,8 @@ export function ConsultantBillingView({
               className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
             />
           </div>
+
+          <FigureRoundOffControl id="fee-tracker-round-off-select" />
 
           <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
             <button

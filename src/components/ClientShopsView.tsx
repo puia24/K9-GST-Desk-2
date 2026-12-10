@@ -30,6 +30,7 @@ import {
   ShopClientGrant,
   TaxDeskBackupPayload,
 } from '../types/gst';
+import { FigureRoundOffControl } from './FigureRoundOffControl';
 import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
 
 interface ClientShopsViewProps {
@@ -244,17 +245,20 @@ export function ClientShopsView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            onResetDemo();
-            setNotice('Restored sample Mizoram client shops and invoices.');
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 self-start cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Reset Sample Data
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <FigureRoundOffControl id="clients-round-off-select" />
+          <button
+            type="button"
+            onClick={() => {
+              onResetDemo();
+              setNotice('Restored sample Mizoram client shops and invoices.');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset Sample Data
+          </button>
+        </div>
       </div>
 
       {/* Add / Edit Client Form */}

@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { roundFigureValue } from '../data/indianStates';
 import {
   ClientOfflineExportPayload,
   GstInvoice,
@@ -92,13 +93,13 @@ export function downloadClientOfflineExcel(
 
     return {
       ...baseRow,
-      'Taxable Value': inv.taxableValue,
+      'Taxable Value': roundFigureValue(inv.taxableValue),
       'GST Rate': formatInvoiceRatesSummary(inv),
-      CGST: inv.cgst,
-      SGST: inv.sgst,
-      IGST: inv.igst,
-      'Total Tax': inv.totalTax,
-      'Total Amount': inv.totalAmount,
+      CGST: roundFigureValue(inv.cgst),
+      SGST: roundFigureValue(inv.sgst),
+      IGST: roundFigureValue(inv.igst),
+      'Total Tax': roundFigureValue(inv.totalTax),
+      'Total Amount': roundFigureValue(inv.totalAmount),
       'Sync Status': inv.pendingOfflineSync ? 'Offline Pending' : 'Synced to Cloud',
     };
   });

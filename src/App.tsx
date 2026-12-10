@@ -12,13 +12,18 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { Sidebar, WorkspaceTab } from './components/Sidebar';
 import { useAuth } from './hooks/useAuth';
 import {
+  FigureRoundingProvider,
+  useFigureRounding,
+} from './hooks/useFigureRounding';
+import {
   hasLocalStorageLegacyData,
   useFirestoreGstStore,
 } from './hooks/useFirestoreGstStore';
 import { useLocalDriveBackup } from './hooks/useLocalDriveBackup';
 import { GstInvoice } from './types/gst';
 
-export default function App() {
+function AppShell() {
+  useFigureRounding();
   const {
     user,
     authReady,
@@ -398,5 +403,13 @@ export default function App() {
 
       <OfflineIndicator />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <FigureRoundingProvider>
+      <AppShell />
+    </FigureRoundingProvider>
   );
 }

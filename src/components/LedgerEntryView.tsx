@@ -28,6 +28,7 @@ import {
   round2,
 } from '../utils/gstCalculations';
 import { parseClientOfflineJsonText } from '../utils/offlineExport';
+import { FigureRoundOffControl } from './FigureRoundOffControl';
 import { SmartUploadImportPanel } from './SmartUploadImportPanel';
 
 interface LedgerEntryViewProps {
@@ -541,25 +542,28 @@ export function LedgerEntryView({
             {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
           </div>
         </div>
-        <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-3 py-1.5 self-start">
-          <label
-            htmlFor="ledger-month-picker"
-            className="text-xs font-medium text-slate-500"
-          >
-            Period
-          </label>
-          <input
-            id="ledger-month-picker"
-            type="month"
-            value={selectedMonth}
-            onChange={(e) => {
-              if (e.target.value) {
-                onChangeMonth(e.target.value);
-                if (!editingId) setDate(`${e.target.value}-15`);
-              }
-            }}
-            className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
-          />
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-3 py-1.5">
+            <label
+              htmlFor="ledger-month-picker"
+              className="text-xs font-medium text-slate-500"
+            >
+              Period
+            </label>
+            <input
+              id="ledger-month-picker"
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onChangeMonth(e.target.value);
+                  if (!editingId) setDate(`${e.target.value}-15`);
+                }
+              }}
+              className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
+            />
+          </div>
+          <FigureRoundOffControl id="ledger-round-off-select" />
         </div>
       </div>
 
@@ -570,7 +574,7 @@ export function LedgerEntryView({
             Purchase ITC Credit ({selectedMonth})
           </div>
           <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-emerald-700">
-            {isComposition ? '₹0.00 (Not Eligible)' : formatINR(ledgerBalances.purchaseItc)}
+            {isComposition ? `${formatINR(0)} (Not Eligible)` : formatINR(ledgerBalances.purchaseItc)}
           </div>
         </div>
         <div className="k9-surface px-5 py-4">

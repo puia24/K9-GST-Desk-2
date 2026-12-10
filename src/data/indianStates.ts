@@ -90,22 +90,84 @@ export function validateGstin(raw: string): {
   };
 }
 
-export function formatINR(value: number): string {
+export type FigureRoundMode = 'exact' | 'nearest' | 'ceil' | 'floor';
+
+const FIGURE_ROUND_STORAGE_KEY = 'k9_figure_round_mode_v1';
+
+function readInitialFigureRoundMode(): FigureRoundMode {
+  try {
+    if (typeof window === 'undefined') return 'exact';
+    const stored = window.localStorage.getItem(FIGURE_ROUND_STORAGE_KEY);
+    if (
+      stored === 'exact' ||
+      stored === 'nearest' ||
+      stored === 'ceil' ||
+      stored === 'floor'
+    ) {
+      return stored;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'exact';
+}
+
+let activeFigureRoundMode: FigureRoundMode = readInitialFigureRoundMode();
+
+export function getActiveFigureRoundMode(): FigureRoundMode {
+  return activeFigureRoundMode;
+}
+
+export function setActiveFigureRoundMode(mode: FigureRoundMode): void {
+  activeFigureRoundMode = mode;
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(FIGURE_ROUND_STORAGE_KEY, mode);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function roundFigureValue(
+  value: number,
+  mode: FigureRoundMode = activeFigureRoundMode
+): number {
   const safe = Number.isFinite(value) ? value : 0;
+  const clean2 = Math.round(safe * 100) / 100;
+  if (mode === 'exact') return clean2 === 0 ? 0 : clean2;
+  if (mode === 'nearest') {
+    const rounded = Math.round(clean2);
+    return rounded === 0 ? 0 : rounded;
+  }
+  if (mode === 'ceil') {
+    const rounded =
+      clean2 >= 0 ? Math.ceil(clean2) : -Math.ceil(Math.abs(clean2));
+    return rounded === 0 ? 0 : rounded;
+  }
+  const rounded =
+    clean2 >= 0 ? Math.floor(clean2) : -Math.floor(Math.abs(clean2));
+  return rounded === 0 ? 0 : rounded;
+}
+
+export function formatINR(value: number): string {
+  const rounded = roundFigureValue(value, activeFigureRoundMode);
+  const decimals = activeFigureRoundMode === 'exact' ? 2 : 0;
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(safe);
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(rounded);
 }
 
 export function formatNumberIN(value: number): string {
-  const safe = Number.isFinite(value) ? value : 0;
+  const rounded = roundFigureValue(value, activeFigureRoundMode);
+  const decimals = activeFigureRoundMode === 'exact' ? 2 : 0;
   return new Intl.NumberFormat('en-IN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(safe);
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(rounded);
 }
 
 const ONES = [
@@ -171,7 +233,8 @@ function integerToIndianWords(num: number): string {
 }
 
 export function amountToIndianWords(amount: number): string {
-  const safe = Math.max(0, Math.round(amount * 100) / 100);
+  const rounded = roundFigureValue(amount, activeFigureRoundMode);
+  const safe = Math.max(0, Math.round(rounded * 100) / 100);
   const rupees = Math.floor(safe);
   const paise = Math.round((safe - rupees) * 100);
 

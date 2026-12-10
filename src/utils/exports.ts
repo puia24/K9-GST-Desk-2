@@ -1,7 +1,12 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
-import { amountToIndianWords, formatNumberIN } from '../data/indianStates';
+import {
+  amountToIndianWords,
+  formatNumberIN,
+  getActiveFigureRoundMode,
+  roundFigureValue,
+} from '../data/indianStates';
 import {
   Cmp08Summary,
   GstInvoice,
@@ -36,6 +41,17 @@ function csvCell(val: string | number): string {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
+}
+
+function exportAmount(val: number): number {
+  return roundFigureValue(val);
+}
+
+function exportCsvAmount(val: number): string {
+  const rounded = roundFigureValue(val);
+  return getActiveFigureRoundMode() === 'exact'
+    ? rounded.toFixed(2)
+    : String(rounded);
 }
 
 function computeNetCashAfterTds(
@@ -76,21 +92,21 @@ export function exportMonthlyGstrCsv(
   lines.push(
     [
       '3.1(a) Outward Taxable Supplies (Sales)',
-      gstr3b.table31a.taxableValue.toFixed(2),
-      gstr3b.table31a.igst.toFixed(2),
-      gstr3b.table31a.cgst.toFixed(2),
-      gstr3b.table31a.sgst.toFixed(2),
-      gstr3b.table31a.totalTax.toFixed(2),
+      exportCsvAmount(gstr3b.table31a.taxableValue),
+      exportCsvAmount(gstr3b.table31a.igst),
+      exportCsvAmount(gstr3b.table31a.cgst),
+      exportCsvAmount(gstr3b.table31a.sgst),
+      exportCsvAmount(gstr3b.table31a.totalTax),
     ].join(',')
   );
   lines.push(
     [
       '4(A)(5) Eligible ITC (Purchases)',
-      gstr3b.table4Itc.taxableValue.toFixed(2),
-      gstr3b.table4Itc.igst.toFixed(2),
-      gstr3b.table4Itc.cgst.toFixed(2),
-      gstr3b.table4Itc.sgst.toFixed(2),
-      gstr3b.table4Itc.totalTax.toFixed(2),
+      exportCsvAmount(gstr3b.table4Itc.taxableValue),
+      exportCsvAmount(gstr3b.table4Itc.igst),
+      exportCsvAmount(gstr3b.table4Itc.cgst),
+      exportCsvAmount(gstr3b.table4Itc.sgst),
+      exportCsvAmount(gstr3b.table4Itc.totalTax),
     ].join(',')
   );
   lines.push('');
@@ -98,23 +114,23 @@ export function exportMonthlyGstrCsv(
   lines.push('GSTR-3B: TABLE 6.1 PAYMENT OF TAX (RULE 88A OFFSET)');
   lines.push('Tax Head,Total Tax Payable,Paid Through ITC,Net Cash Payable,Excess ITC C/F');
   lines.push(
-    `IGST,${settlement.outputIgst.toFixed(2)},${settlement.totalPaidThroughItc.igst.toFixed(2)},${settlement.netCashPayable.igst.toFixed(2)},${settlement.excessItcCarriedForward.igst.toFixed(2)}`
+    `IGST,${exportCsvAmount(settlement.outputIgst)},${exportCsvAmount(settlement.totalPaidThroughItc.igst)},${exportCsvAmount(settlement.netCashPayable.igst)},${exportCsvAmount(settlement.excessItcCarriedForward.igst)}`
   );
   lines.push(
-    `CGST,${settlement.outputCgst.toFixed(2)},${settlement.totalPaidThroughItc.cgst.toFixed(2)},${settlement.netCashPayable.cgst.toFixed(2)},${settlement.excessItcCarriedForward.cgst.toFixed(2)}`
+    `CGST,${exportCsvAmount(settlement.outputCgst)},${exportCsvAmount(settlement.totalPaidThroughItc.cgst)},${exportCsvAmount(settlement.netCashPayable.cgst)},${exportCsvAmount(settlement.excessItcCarriedForward.cgst)}`
   );
   lines.push(
-    `SGST,${settlement.outputSgst.toFixed(2)},${settlement.totalPaidThroughItc.sgst.toFixed(2)},${settlement.netCashPayable.sgst.toFixed(2)},${settlement.excessItcCarriedForward.sgst.toFixed(2)}`
+    `SGST,${exportCsvAmount(settlement.outputSgst)},${exportCsvAmount(settlement.totalPaidThroughItc.sgst)},${exportCsvAmount(settlement.netCashPayable.sgst)},${exportCsvAmount(settlement.excessItcCarriedForward.sgst)}`
   );
   lines.push(
-    `TOTAL,${settlement.outputTotal.toFixed(2)},${settlement.totalPaidThroughItc.total.toFixed(2)},${settlement.netCashPayable.total.toFixed(2)},${settlement.excessItcCarriedForward.total.toFixed(2)}`
+    `TOTAL,${exportCsvAmount(settlement.outputTotal)},${exportCsvAmount(settlement.totalPaidThroughItc.total)},${exportCsvAmount(settlement.netCashPayable.total)},${exportCsvAmount(settlement.excessItcCarriedForward.total)}`
   );
   if (tdsSummary.tdsTotal > 0) {
     lines.push(
-      `Less: GST TDS Credit (2%) [CGST ${tdsSummary.tdsCgst.toFixed(2)} + SGST ${tdsSummary.tdsSgst.toFixed(2)}],0.00,0.00,-${tdsSummary.tdsTotal.toFixed(2)},0.00`
+      `Less: GST TDS Credit (2%) [CGST ${exportCsvAmount(tdsSummary.tdsCgst)} + SGST ${exportCsvAmount(tdsSummary.tdsSgst)}],${exportCsvAmount(0)},${exportCsvAmount(0)},-${exportCsvAmount(tdsSummary.tdsTotal)},${exportCsvAmount(0)}`
     );
     lines.push(
-      `NET CASH PAYABLE AFTER TDS (IGST ${tdsSummary.igst.toFixed(2)} / CGST ${tdsSummary.cgst.toFixed(2)} / SGST ${tdsSummary.sgst.toFixed(2)}),0.00,0.00,${tdsSummary.total.toFixed(2)},0.00`
+      `NET CASH PAYABLE AFTER TDS (IGST ${exportCsvAmount(tdsSummary.igst)} / CGST ${exportCsvAmount(tdsSummary.cgst)} / SGST ${exportCsvAmount(tdsSummary.sgst)}),${exportCsvAmount(0)},${exportCsvAmount(0)},${exportCsvAmount(tdsSummary.total)},${exportCsvAmount(0)}`
     );
   }
   lines.push('');
@@ -134,11 +150,11 @@ export function exportMonthlyGstrCsv(
           csvCell(inv.partyGstin),
           csvCell(`${inv.partyStateCode}-${inv.partyStateName}`),
           `${slab.gstRate}%`,
-          slab.taxableValue.toFixed(2),
-          slab.igst.toFixed(2),
-          slab.cgst.toFixed(2),
-          slab.sgst.toFixed(2),
-          idx === 0 ? inv.totalAmount.toFixed(2) : '',
+          exportCsvAmount(slab.taxableValue),
+          exportCsvAmount(slab.igst),
+          exportCsvAmount(slab.cgst),
+          exportCsvAmount(slab.sgst),
+          idx === 0 ? exportCsvAmount(inv.totalAmount) : '',
         ].join(',')
       );
     });
@@ -156,11 +172,11 @@ export function exportMonthlyGstrCsv(
         row.supplyType,
         `${row.gstRate}%`,
         row.invoiceCount,
-        row.taxableValue.toFixed(2),
-        row.igst.toFixed(2),
-        row.cgst.toFixed(2),
-        row.sgst.toFixed(2),
-        row.totalAmount.toFixed(2),
+        exportCsvAmount(row.taxableValue),
+        exportCsvAmount(row.igst),
+        exportCsvAmount(row.cgst),
+        exportCsvAmount(row.sgst),
+        exportCsvAmount(row.totalAmount),
       ].join(',')
     );
   }
@@ -181,11 +197,11 @@ export function exportMonthlyGstrCsv(
           csvCell(inv.partyGstin),
           csvCell(`${inv.partyStateCode}-${inv.partyStateName}`),
           `${slab.gstRate}%`,
-          slab.taxableValue.toFixed(2),
-          slab.igst.toFixed(2),
-          slab.cgst.toFixed(2),
-          slab.sgst.toFixed(2),
-          idx === 0 ? inv.totalAmount.toFixed(2) : '',
+          exportCsvAmount(slab.taxableValue),
+          exportCsvAmount(slab.igst),
+          exportCsvAmount(slab.cgst),
+          exportCsvAmount(slab.sgst),
+          idx === 0 ? exportCsvAmount(inv.totalAmount) : '',
         ].join(',')
       );
     });
@@ -220,65 +236,65 @@ export function exportMonthlyGstrExcel(
     ['Section', 'Taxable Value (INR)', 'IGST (INR)', 'CGST (INR)', 'SGST (INR)', 'Total Tax (INR)'],
     [
       '3.1(a) Outward Taxable Supplies (Sales)',
-      gstr3b.table31a.taxableValue,
-      gstr3b.table31a.igst,
-      gstr3b.table31a.cgst,
-      gstr3b.table31a.sgst,
-      gstr3b.table31a.totalTax,
+      exportAmount(gstr3b.table31a.taxableValue),
+      exportAmount(gstr3b.table31a.igst),
+      exportAmount(gstr3b.table31a.cgst),
+      exportAmount(gstr3b.table31a.sgst),
+      exportAmount(gstr3b.table31a.totalTax),
     ],
     [
       '4(A)(5) All Other Eligible ITC (Purchases)',
-      gstr3b.table4Itc.taxableValue,
-      gstr3b.table4Itc.igst,
-      gstr3b.table4Itc.cgst,
-      gstr3b.table4Itc.sgst,
-      gstr3b.table4Itc.totalTax,
+      exportAmount(gstr3b.table4Itc.taxableValue),
+      exportAmount(gstr3b.table4Itc.igst),
+      exportAmount(gstr3b.table4Itc.cgst),
+      exportAmount(gstr3b.table4Itc.sgst),
+      exportAmount(gstr3b.table4Itc.totalTax),
     ],
     [],
     ['TABLE 6.1 - PAYMENT OF TAX (RULE 88A OFFSET)'],
     ['Tax Head', 'Output Tax Payable', 'Paid via ITC', 'Net Cash Payable', 'Excess ITC Carried Forward'],
     [
       'IGST',
-      settlement.outputIgst,
-      settlement.totalPaidThroughItc.igst,
-      settlement.netCashPayable.igst,
-      settlement.excessItcCarriedForward.igst,
+      exportAmount(settlement.outputIgst),
+      exportAmount(settlement.totalPaidThroughItc.igst),
+      exportAmount(settlement.netCashPayable.igst),
+      exportAmount(settlement.excessItcCarriedForward.igst),
     ],
     [
       'CGST',
-      settlement.outputCgst,
-      settlement.totalPaidThroughItc.cgst,
-      settlement.netCashPayable.cgst,
-      settlement.excessItcCarriedForward.cgst,
+      exportAmount(settlement.outputCgst),
+      exportAmount(settlement.totalPaidThroughItc.cgst),
+      exportAmount(settlement.netCashPayable.cgst),
+      exportAmount(settlement.excessItcCarriedForward.cgst),
     ],
     [
       'SGST',
-      settlement.outputSgst,
-      settlement.totalPaidThroughItc.sgst,
-      settlement.netCashPayable.sgst,
-      settlement.excessItcCarriedForward.sgst,
+      exportAmount(settlement.outputSgst),
+      exportAmount(settlement.totalPaidThroughItc.sgst),
+      exportAmount(settlement.netCashPayable.sgst),
+      exportAmount(settlement.excessItcCarriedForward.sgst),
     ],
     [
       'TOTAL',
-      settlement.outputTotal,
-      settlement.totalPaidThroughItc.total,
-      settlement.netCashPayable.total,
-      settlement.excessItcCarriedForward.total,
+      exportAmount(settlement.outputTotal),
+      exportAmount(settlement.totalPaidThroughItc.total),
+      exportAmount(settlement.netCashPayable.total),
+      exportAmount(settlement.excessItcCarriedForward.total),
     ],
     ...(tdsSummary.tdsTotal > 0
       ? [
           [
-            `Less: GST TDS Credit (2%) (CGST ${tdsSummary.tdsCgst.toFixed(2)} + SGST ${tdsSummary.tdsSgst.toFixed(2)})`,
+            `Less: GST TDS Credit (2%) (CGST ${exportCsvAmount(tdsSummary.tdsCgst)} + SGST ${exportCsvAmount(tdsSummary.tdsSgst)})`,
             0,
             0,
-            -tdsSummary.tdsTotal,
+            -exportAmount(tdsSummary.tdsTotal),
             0,
           ],
           [
-            `Net Cash Payable After TDS (IGST ${tdsSummary.igst.toFixed(2)} / CGST ${tdsSummary.cgst.toFixed(2)} / SGST ${tdsSummary.sgst.toFixed(2)})`,
+            `Net Cash Payable After TDS (IGST ${exportCsvAmount(tdsSummary.igst)} / CGST ${exportCsvAmount(tdsSummary.cgst)} / SGST ${exportCsvAmount(tdsSummary.sgst)})`,
             0,
             0,
-            tdsSummary.total,
+            exportAmount(tdsSummary.total),
             0,
           ],
         ]
@@ -313,12 +329,12 @@ export function exportMonthlyGstrExcel(
         `${inv.partyStateCode}-${inv.partyStateName}`,
         slab.hsnCode,
         slab.gstRate,
-        slab.taxableValue,
-        slab.igst,
-        slab.cgst,
-        slab.sgst,
-        slab.totalTax,
-        idx === 0 ? inv.totalAmount : '',
+        exportAmount(slab.taxableValue),
+        exportAmount(slab.igst),
+        exportAmount(slab.cgst),
+        exportAmount(slab.sgst),
+        exportAmount(slab.totalTax),
+        idx === 0 ? exportAmount(inv.totalAmount) : '',
       ])
     ),
     [
@@ -329,12 +345,12 @@ export function exportMonthlyGstrExcel(
       '',
       '',
       '',
-      gstr1.b2bTotals.taxableValue,
-      gstr1.b2bTotals.igst,
-      gstr1.b2bTotals.cgst,
-      gstr1.b2bTotals.sgst,
-      gstr1.b2bTotals.totalTax,
-      gstr1.b2bTotals.totalAmount,
+      exportAmount(gstr1.b2bTotals.taxableValue),
+      exportAmount(gstr1.b2bTotals.igst),
+      exportAmount(gstr1.b2bTotals.cgst),
+      exportAmount(gstr1.b2bTotals.sgst),
+      exportAmount(gstr1.b2bTotals.totalTax),
+      exportAmount(gstr1.b2bTotals.totalAmount),
     ],
   ];
   const wsB2b = XLSX.utils.aoa_to_sheet(b2bSheetData);
@@ -359,24 +375,24 @@ export function exportMonthlyGstrExcel(
       row.supplyType,
       row.gstRate,
       row.invoiceCount,
-      row.taxableValue,
-      row.igst,
-      row.cgst,
-      row.sgst,
-      row.totalTax,
-      row.totalAmount,
+      exportAmount(row.taxableValue),
+      exportAmount(row.igst),
+      exportAmount(row.cgst),
+      exportAmount(row.sgst),
+      exportAmount(row.totalTax),
+      exportAmount(row.totalAmount),
     ]),
     [
       'TOTAL B2C',
       '',
       '',
       summary.salesB2C.length,
-      gstr1.b2cTotals.taxableValue,
-      gstr1.b2cTotals.igst,
-      gstr1.b2cTotals.cgst,
-      gstr1.b2cTotals.sgst,
-      gstr1.b2cTotals.totalTax,
-      gstr1.b2cTotals.totalAmount,
+      exportAmount(gstr1.b2cTotals.taxableValue),
+      exportAmount(gstr1.b2cTotals.igst),
+      exportAmount(gstr1.b2cTotals.cgst),
+      exportAmount(gstr1.b2cTotals.sgst),
+      exportAmount(gstr1.b2cTotals.totalTax),
+      exportAmount(gstr1.b2cTotals.totalAmount),
     ],
   ];
   const wsB2c = XLSX.utils.aoa_to_sheet(b2cSheetData);
@@ -408,12 +424,12 @@ export function exportMonthlyGstrExcel(
         `${inv.partyStateCode}-${inv.partyStateName}`,
         slab.hsnCode,
         slab.gstRate,
-        slab.taxableValue,
-        slab.igst,
-        slab.cgst,
-        slab.sgst,
-        slab.totalTax,
-        idx === 0 ? inv.totalAmount : '',
+        exportAmount(slab.taxableValue),
+        exportAmount(slab.igst),
+        exportAmount(slab.cgst),
+        exportAmount(slab.sgst),
+        exportAmount(slab.totalTax),
+        idx === 0 ? exportAmount(inv.totalAmount) : '',
       ])
     ),
     [
@@ -424,12 +440,12 @@ export function exportMonthlyGstrExcel(
       '',
       '',
       '',
-      gstr3b.table4Itc.taxableValue,
-      gstr3b.table4Itc.igst,
-      gstr3b.table4Itc.cgst,
-      gstr3b.table4Itc.sgst,
-      gstr3b.table4Itc.totalTax,
-      gstr3b.table4Itc.totalAmount,
+      exportAmount(gstr3b.table4Itc.taxableValue),
+      exportAmount(gstr3b.table4Itc.igst),
+      exportAmount(gstr3b.table4Itc.cgst),
+      exportAmount(gstr3b.table4Itc.sgst),
+      exportAmount(gstr3b.table4Itc.totalTax),
+      exportAmount(gstr3b.table4Itc.totalAmount),
     ],
   ];
   const wsPur = XLSX.utils.aoa_to_sheet(purchaseSheetData);
@@ -1242,11 +1258,11 @@ export function exportQuarterlyCmp08Excel(
     ['Particulars', 'Value / Turnover (INR)', 'IGST (INR)', 'CGST @ 0.5% (INR)', 'SGST @ 0.5% (INR)', 'Total Tax Payable (INR)'],
     [
       'Outward Supplies (Turnover including exempted/nil-rated)',
-      cmp08.totalTurnover,
+      exportAmount(cmp08.totalTurnover),
       0,
-      cmp08.cgstPayable,
-      cmp08.sgstPayable,
-      cmp08.totalTaxPayable,
+      exportAmount(cmp08.cgstPayable),
+      exportAmount(cmp08.sgstPayable),
+      exportAmount(cmp08.totalTaxPayable),
     ],
     [
       'Eligible Input Tax Credit (ITC)',
@@ -1258,11 +1274,11 @@ export function exportQuarterlyCmp08Excel(
     ],
     [
       'Net Tax Payable in Cash (1% Composition Tax)',
-      cmp08.totalTurnover,
+      exportAmount(cmp08.totalTurnover),
       0,
-      cmp08.cgstPayable,
-      cmp08.sgstPayable,
-      cmp08.totalTaxPayable,
+      exportAmount(cmp08.cgstPayable),
+      exportAmount(cmp08.sgstPayable),
+      exportAmount(cmp08.totalTaxPayable),
     ],
   ];
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
@@ -1277,9 +1293,9 @@ export function exportQuarterlyCmp08Excel(
       `${inv.partyStateCode}-${inv.partyStateName}`,
       inv.hsnCode,
       inv.description,
-      inv.taxableValue,
+      exportAmount(inv.taxableValue),
     ]),
-    ['TOTAL QUARTERLY TURNOVER', '', '', '', '', '', cmp08.totalTurnover],
+    ['TOTAL QUARTERLY TURNOVER', '', '', '', '', '', exportAmount(cmp08.totalTurnover)],
   ];
   const wsSales = XLSX.utils.aoa_to_sheet(salesRows);
   XLSX.utils.book_append_sheet(wb, wsSales, 'Bills of Supply');
@@ -1291,9 +1307,9 @@ export function exportQuarterlyCmp08Excel(
       inv.invoiceNo,
       inv.partyName,
       inv.partyGstin,
-      inv.taxableValue,
-      inv.totalTax,
-      inv.totalAmount,
+      exportAmount(inv.taxableValue),
+      exportAmount(inv.totalTax),
+      exportAmount(inv.totalAmount),
     ]),
   ];
   const wsPur = XLSX.utils.aoa_to_sheet(purRows);
@@ -1352,23 +1368,23 @@ export function exportQuarterlyCmp08Pdf(
       [
         'Outward Supplies (Composition @ 1%)',
         formatNumberIN(cmp08.totalTurnover),
-        '0.00',
+        formatNumberIN(0),
         formatNumberIN(cmp08.cgstPayable),
         formatNumberIN(cmp08.sgstPayable),
         formatNumberIN(cmp08.totalTaxPayable),
       ],
       [
         'Input Tax Credit (Not Eligible u/s 10)',
-        '0.00',
-        '0.00',
-        '0.00',
-        '0.00',
-        '0.00',
+        formatNumberIN(0),
+        formatNumberIN(0),
+        formatNumberIN(0),
+        formatNumberIN(0),
+        formatNumberIN(0),
       ],
       [
         'NET CASH TAX PAYABLE (CMP-08)',
         formatNumberIN(cmp08.totalTurnover),
-        '0.00',
+        formatNumberIN(0),
         formatNumberIN(cmp08.cgstPayable),
         formatNumberIN(cmp08.sgstPayable),
         formatNumberIN(cmp08.totalTaxPayable),
@@ -1414,7 +1430,7 @@ export function exportQuarterlyCmp08Pdf(
               formatNumberIN(cmp08.totalTurnover),
             ],
           ]
-        : [['No Bills of Supply recorded in this quarter', '', '', '', '0.00']],
+        : [['No Bills of Supply recorded in this quarter', '', '', '', formatNumberIN(0)]],
   });
 
   doc.save(

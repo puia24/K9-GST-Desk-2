@@ -29,6 +29,7 @@ import {
   getInvoiceRateBuckets,
   round2,
 } from '../utils/gstCalculations';
+import { FigureRoundOffControl } from './FigureRoundOffControl';
 import { GstPortalFilingBar } from './GstPortalFilingBar';
 
 interface DashboardReturnsViewProps {
@@ -282,6 +283,8 @@ export function DashboardReturnsView({
                 </button>
               ))}
             </div>
+
+            <FigureRoundOffControl id="cmp08-round-off-select" />
 
             <button
               type="button"
@@ -609,7 +612,7 @@ export function DashboardReturnsView({
                 <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900">
-                      Inward Purchases (Bookkeeping Only · ITC ₹0.00 Not Eligible)
+                      Inward Purchases (Bookkeeping Only · ITC {formatINR(0)} Not Eligible)
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Composition dealers cannot claim ITC on inward purchases
@@ -817,6 +820,8 @@ export function DashboardReturnsView({
               className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
             />
           </div>
+
+          <FigureRoundOffControl id="dashboard-round-off-select" />
 
           <button
             type="button"

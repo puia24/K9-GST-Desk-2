@@ -37,6 +37,7 @@ import {
   downloadClientOfflineExcel,
   downloadClientOfflineJson,
 } from '../utils/offlineExport';
+import { FigureRoundOffControl } from './FigureRoundOffControl';
 import { TaxInvoiceSheet } from './TaxInvoiceSheet';
 
 interface InvoiceGeneratorViewProps {
@@ -738,6 +739,8 @@ export function InvoiceGeneratorView({
                   : 'Save Offline (Sync Later)'
                 : 'Save to Sales Ledger'}
           </button>
+
+          <FigureRoundOffControl id="invoice-round-off-select" />
 
           <div className="inline-flex items-center rounded-md border border-slate-300 bg-white p-0.5 text-xs shrink-0">
             <button
