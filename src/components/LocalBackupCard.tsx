@@ -1,14 +1,20 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
+  ExternalLink,
   FolderOpen,
   HardDriveDownload,
   RefreshCw,
   Unlink,
   Upload,
+  X,
 } from 'lucide-react';
-import { ChangeEvent, useRef, useState } from 'react';
-import { parseTaxDeskBackupText } from '../hooks/useLocalDriveBackup';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import {
+  parseTaxDeskBackupText,
+  PendingSaveDialogState,
+} from '../hooks/useLocalDriveBackup';
 import { TaxDeskBackupPayload } from '../types/gst';
 
 export interface LocalBackupController {
@@ -19,7 +25,10 @@ export interface LocalBackupController {
   isSaving: boolean;
   statusMessage: string;
   errorMessage: string;
+  pendingSaveDialog: PendingSaveDialogState | null;
   saveBackupAs: () => Promise<boolean>;
+  confirmSaveDialogDownload: (customFilename: string) => void;
+  cancelSaveDialog: () => void;
   saveToLinkedFile: () => Promise<boolean>;
   setAutoSaveEnabled: (next: boolean) => Promise<void>;
   unlinkFile: () => Promise<void>;
@@ -133,23 +142,51 @@ export function LocalBackupCard({
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            disabled={backup.isSaving}
-            onClick={() =>
-              void (backup.linkedFileName
-                ? backup.saveToLinkedFile()
-                : backup.saveBackupAs())
-            }
-            className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors disabled:opacity-50 cursor-pointer ${
-              isDark
-                ? 'text-white bg-teal-600 hover:bg-teal-500'
-                : 'text-white bg-slate-900 hover:bg-slate-800'
-            }`}
-          >
-            <FolderOpen className="w-3 h-3 shrink-0" />
-            {backup.linkedFileName ? 'Save Now' : 'Save to Drive'}
-          </button>
+          {backup.linkedFileName ? (
+            <div className="flex items-stretch gap-1">
+              <button
+                type="button"
+                disabled={backup.isSaving}
+                onClick={() => void backup.saveToLinkedFile()}
+                className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors disabled:opacity-50 cursor-pointer ${
+                  isDark
+                    ? 'text-white bg-teal-600 hover:bg-teal-500'
+                    : 'text-white bg-slate-900 hover:bg-slate-800'
+                }`}
+              >
+                <RefreshCw className="w-3 h-3 shrink-0" />
+                Save Now
+              </button>
+              <button
+                type="button"
+                disabled={backup.isSaving}
+                title="Save As / Choose Location"
+                aria-label="Save As / Choose Location"
+                onClick={() => void backup.saveBackupAs()}
+                className={`inline-flex items-center justify-center px-2 py-1.5 rounded-md border transition-colors disabled:opacity-50 cursor-pointer ${
+                  isDark
+                    ? 'text-slate-200 bg-slate-800 border-slate-700 hover:bg-slate-700'
+                    : 'text-slate-700 bg-white border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                <FolderOpen className="w-3 h-3 shrink-0" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={backup.isSaving}
+              onClick={() => void backup.saveBackupAs()}
+              className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors disabled:opacity-50 cursor-pointer ${
+                isDark
+                  ? 'text-white bg-teal-600 hover:bg-teal-500'
+                  : 'text-white bg-slate-900 hover:bg-slate-800'
+              }`}
+            >
+              <FolderOpen className="w-3 h-3 shrink-0" />
+              Save to Drive
+            </button>
+          )}
 
           <button
             type="button"
@@ -379,5 +416,159 @@ export function LocalBackupCard({
         </div>
       )}
     </section>
+  );
+}
+
+export function SaveBackupDialogModal({
+  backup,
+}: {
+  backup: LocalBackupController;
+}) {
+  const dialog = backup.pendingSaveDialog;
+  const [fileName, setFileName] = useState('');
+
+  useEffect(() => {
+    if (dialog) {
+      setFileName(dialog.suggestedName);
+    }
+  }, [dialog]);
+
+  if (!dialog) return null;
+
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    backup.confirmSaveDialogDownload(fileName);
+  };
+
+  return (
+    <div
+      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="save-backup-dialog-title"
+      onClick={() => backup.cancelSaveDialog()}
+    >
+      <div
+        className="w-full max-w-md rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
+              <HardDriveDownload className="w-4 h-4" />
+            </span>
+            <div>
+              <h3
+                id="save-backup-dialog-title"
+                className="text-sm font-semibold text-slate-900"
+              >
+                Save Backup to Device
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Choose a file name to save your K9 GST Desk backup (.json)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => backup.cancelSaveDialog()}
+            aria-label="Close save backup dialog"
+            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <div className="rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              <strong className="font-semibold text-slate-900">
+                {dialog.shopsCount}
+              </strong>{' '}
+              Shops
+            </span>
+            <span className="text-slate-300">•</span>
+            <span>
+              <strong className="font-semibold text-slate-900">
+                {dialog.invoicesCount}
+              </strong>{' '}
+              Invoices
+            </span>
+            <span className="text-slate-300">•</span>
+            <span>
+              <strong className="font-semibold text-slate-900">
+                {dialog.challansCount}
+              </strong>{' '}
+              Challans
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="backup-filename-input"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Backup File Name
+            </label>
+            <input
+              id="backup-filename-input"
+              type="text"
+              value={fileName}
+              onChange={(e) => setFileName(e.target.value)}
+              placeholder="K9_GST_Desk_Backup.json"
+              autoFocus
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
+            />
+            <p className="text-[11px] text-slate-500">
+              Saves as a <span className="font-mono">.json</span> backup file in
+              your device&apos;s Downloads folder (or asks where to save if
+              enabled in browser settings).
+            </p>
+          </div>
+
+          {dialog.reason === 'iframe_blocked' && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 space-y-2 text-xs text-amber-950">
+              <div className="leading-relaxed">
+                This embedded window restricts direct folder selection. To
+                browse any drive or folder directly (such as{' '}
+                <span className="font-mono">D:\</span> or Pendrive), open the
+                app in a full browser tab:
+              </div>
+              {currentUrl && (
+                <a
+                  href={currentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => backup.cancelSaveDialog()}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 hover:text-teal-900 underline underline-offset-2"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  Open in Full Browser Tab for Folder Picker
+                </a>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => backup.cancelSaveDialog()}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              Save Backup (.json)
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

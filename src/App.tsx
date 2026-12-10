@@ -6,6 +6,7 @@ import { ConsultantBillingView } from './components/ConsultantBillingView';
 import { DashboardReturnsView } from './components/DashboardReturnsView';
 import { InvoiceGeneratorView } from './components/InvoiceGeneratorView';
 import { LedgerEntryView } from './components/LedgerEntryView';
+import { SaveBackupDialogModal } from './components/LocalBackupCard';
 import { PrintableInvoiceModal } from './components/PrintableInvoiceModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { Sidebar, WorkspaceTab } from './components/Sidebar';
@@ -392,6 +393,8 @@ export default function App() {
           onClose={() => setPreviewInvoice(null)}
         />
       )}
+
+      <SaveBackupDialogModal backup={backup} />
 
       <OfflineIndicator />
     </div>

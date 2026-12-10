@@ -148,6 +148,14 @@ export function parseTaxDeskBackupText(rawText: string): TaxDeskBackupPayload {
   };
 }
 
+export interface PendingSaveDialogState {
+  suggestedName: string;
+  reason: 'iframe_blocked' | 'unsupported_browser';
+  shopsCount: number;
+  invoicesCount: number;
+  challansCount: number;
+}
+
 interface UseLocalDriveBackupParams {
   shops: ShopClient[];
   invoices: GstInvoice[];
@@ -185,6 +193,8 @@ export function useLocalDriveBackup({
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [pendingSaveDialog, setPendingSaveDialog] =
+    useState<PendingSaveDialogState | null>(null);
 
   const supportsFolderPicker = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -269,6 +279,26 @@ export function useLocalDriveBackup({
     [buildSerializedPayload, markSavedNow]
   );
 
+  const openFallbackSaveDialog = useCallback(
+    (suggestedName: string) => {
+      const isEmbedded = (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+      setPendingSaveDialog({
+        suggestedName,
+        reason: isEmbedded ? 'iframe_blocked' : 'unsupported_browser',
+        shopsCount: shops.length,
+        invoicesCount: invoices.length,
+        challansCount: challans.length,
+      });
+    },
+    [shops.length, invoices.length, challans.length]
+  );
+
   const saveBackupAs = useCallback(async (): Promise<boolean> => {
     setErrorMessage('');
     setStatusMessage('');
@@ -278,7 +308,7 @@ export function useLocalDriveBackup({
 
     try {
       const w = window as SavePickerWindow;
-      if (supportsFolderPicker && typeof w.showSaveFilePicker === 'function') {
+      if (typeof w.showSaveFilePicker === 'function') {
         try {
           const handle = await w.showSaveFilePicker({
             suggestedName: 'K9_GST_Desk_Backup.json',
@@ -309,17 +339,17 @@ export function useLocalDriveBackup({
             setIsSaving(false);
             return false;
           }
-          // Fall back to standard download on SecurityError / unsupported environments
+          // Native picker was blocked (e.g. SecurityError in iframe) -> show in-app Save dialog
+          openFallbackSaveDialog(suggestedName);
+          setIsSaving(false);
+          return false;
         }
       }
 
-      triggerJsonDownload(buildSerializedPayload(), suggestedName);
-      markSavedNow();
-      setStatusMessage(
-        `Backup file "${suggestedName}" downloaded to your device.`
-      );
+      // Native picker unsupported -> show in-app Save dialog instead of silent download
+      openFallbackSaveDialog(suggestedName);
       setIsSaving(false);
-      return true;
+      return false;
     } catch (err: unknown) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Failed to export backup file.'
@@ -327,12 +357,34 @@ export function useLocalDriveBackup({
       setIsSaving(false);
       return false;
     }
-  }, [
-    supportsFolderPicker,
-    writeHandleContent,
-    buildSerializedPayload,
-    markSavedNow,
-  ]);
+  }, [writeHandleContent, openFallbackSaveDialog]);
+
+  const confirmSaveDialogDownload = useCallback(
+    (customFilename: string) => {
+      const fallbackName =
+        pendingSaveDialog?.suggestedName ??
+        `K9_GST_Desk_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      const cleaned = customFilename
+        .trim()
+        .replace(/[<>:"/\\|?*]+/g, '_');
+      const baseName = cleaned || fallbackName;
+      const finalName = baseName.toLowerCase().endsWith('.json')
+        ? baseName
+        : `${baseName}.json`;
+
+      triggerJsonDownload(buildSerializedPayload(), finalName);
+      markSavedNow();
+      setPendingSaveDialog(null);
+      setStatusMessage(
+        `Backup file "${finalName}" saved to your device Downloads folder.`
+      );
+    },
+    [pendingSaveDialog, buildSerializedPayload, markSavedNow]
+  );
+
+  const cancelSaveDialog = useCallback(() => {
+    setPendingSaveDialog(null);
+  }, []);
 
   const saveToLinkedFile = useCallback(async (): Promise<boolean> => {
     if (!linkedHandle) {
@@ -427,7 +479,10 @@ export function useLocalDriveBackup({
     isSaving,
     statusMessage,
     errorMessage,
+    pendingSaveDialog,
     saveBackupAs,
+    confirmSaveDialogDownload,
+    cancelSaveDialog,
     saveToLinkedFile,
     setAutoSaveEnabled,
     unlinkFile,
