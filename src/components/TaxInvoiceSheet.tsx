@@ -169,7 +169,7 @@ export function TaxInvoiceSheet({
             {isPurchase ? 'Supplier (Vendor)' : 'Bill To / Buyer Details'}
           </div>
           <div className="text-sm sm:text-base font-bold text-slate-900">
-            {invoice.partyName || 'Walk-in / Cash Customer'}
+            {invoice.partyName || '—'}
           </div>
           {invoice.partyAddress && (
             <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">

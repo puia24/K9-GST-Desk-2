@@ -77,36 +77,7 @@ function calcMrpFromBaseRate(
   return round2(ratePerUnit * (1 + gstRate / 100));
 }
 
-function createInitialItem(isArmsDealer = false): InvoiceLineItem {
-  if (isArmsDealer) {
-    return {
-      id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      description: 'IOF .32 Revolver',
-      boreCaliber: '.32',
-      weaponSerialNo: '',
-      hsnSac: '9302',
-      quantity: 1,
-      unit: 'Nos',
-      mrp: 119000,
-      ratePerUnit: 85000,
-      taxableValue: 85000,
-      gstRate: 40,
-    };
-  }
-  return {
-    id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    description: 'Hardware / Electrical Supply',
-    hsnSac: '8536',
-    quantity: 1,
-    unit: 'Nos',
-    mrp: 1180,
-    ratePerUnit: 1000,
-    taxableValue: 1000,
-    gstRate: 18,
-  };
-}
-
-function createEmptyItem(): InvoiceLineItem {
+function createEmptyItem(isComposition = false): InvoiceLineItem {
   return {
     id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     description: '',
@@ -118,7 +89,7 @@ function createEmptyItem(): InvoiceLineItem {
     mrp: undefined,
     ratePerUnit: 0,
     taxableValue: 0,
-    gstRate: 18,
+    gstRate: isComposition ? 0 : 18,
   };
 }
 
@@ -177,15 +148,12 @@ export function InvoiceGeneratorView({
     `INV/26-27/${String(Math.floor(100 + Math.random() * 899))}`
   );
   const [date, setDate] = useState(today);
+  const isComposition = shop?.registrationType === 'COMPOSITION';
   const [supplyMode, setSupplyMode] = useState<'SALES_B2B' | 'SALES_B2C'>(
     isArmsDealer ? 'SALES_B2C' : 'SALES_B2B'
   );
-  const [buyerName, setBuyerName] = useState(
-    isArmsDealer ? '' : 'Aizawl Civil Works Co.'
-  );
-  const [buyerGstin, setBuyerGstin] = useState(
-    isArmsDealer ? '' : '15AAFCA2291L1Z6'
-  );
+  const [buyerName, setBuyerName] = useState('');
+  const [buyerGstin, setBuyerGstin] = useState('');
   const [buyerAddress, setBuyerAddress] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
   const [buyerStateCode, setBuyerStateCode] = useState(shop?.stateCode ?? '15');
@@ -204,7 +172,7 @@ export function InvoiceGeneratorView({
       : 'Goods once sold will not be taken back. Payment due within 15 days.'
   );
   const [items, setItems] = useState<InvoiceLineItem[]>(() => [
-    createInitialItem(isArmsDealer),
+    createEmptyItem(shop?.registrationType === 'COMPOSITION'),
   ]);
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [autoMatchedRowId, setAutoMatchedRowId] = useState<string | null>(null);
@@ -226,8 +194,6 @@ export function InvoiceGeneratorView({
         : [],
     [invoices, shop]
   );
-
-  const isComposition = shop?.registrationType === 'COMPOSITION';
 
   const loadExistingInvoice = (invId: string) => {
     const found = shopInvoices.find((i) => i.id === invId);
@@ -562,7 +528,7 @@ export function InvoiceGeneratorView({
     category: effectiveCategory,
     invoiceNo: invoiceNo || 'DRAFT',
     date,
-    partyName: buyerName || 'Walk-in Customer',
+    partyName: buyerName.trim(),
     partyGstin: effectiveCategory === 'SALES_B2C' ? '' : buyerGstin,
     ...(buyerAddress.trim() ? { partyAddress: buyerAddress.trim() } : {}),
     ...(buyerPhone.trim() ? { partyPhone: buyerPhone.trim() } : {}),
@@ -611,7 +577,7 @@ export function InvoiceGeneratorView({
     setIdProofType('');
     setIdProofNumber('');
     setNocPermitNo('');
-    setItems([createEmptyItem()]);
+    setItems([createEmptyItem(isComposition)]);
     setFocusedItemId(null);
     setAutoMatchedRowId(null);
     manualOverridesRef.current = {};
@@ -1232,7 +1198,7 @@ export function InvoiceGeneratorView({
                       placeholder={
                         isArmsDealer
                           ? 'e.g. IOF .32 Revolver, 12 Bore DBBL, .177 Air Rifle...'
-                          : 'e.g. Paint (Rawng), Roller, Brush, Putty, Cement...'
+                          : 'Type item name (auto-fills HSN & GST %)...'
                       }
                       className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                     />
@@ -1414,7 +1380,7 @@ export function InvoiceGeneratorView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setItems((prev) => [...prev, createEmptyItem()])}
+            onClick={() => setItems((prev) => [...prev, createEmptyItem(isComposition)])}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />

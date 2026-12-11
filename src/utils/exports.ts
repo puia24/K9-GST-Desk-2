@@ -893,7 +893,7 @@ export function exportTaxInvoicePdf(
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isA5 ? 7.5 : 9);
-  doc.text(invoice.partyName || 'Walk-in / Cash Customer', innerL, buyerY);
+  doc.text(invoice.partyName || '—', innerL, buyerY);
   buyerY += isA5 ? 3.5 : 4.4;
 
   doc.setFont('helvetica', 'normal');
