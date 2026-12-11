@@ -235,12 +235,12 @@ export function ClientShopsView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Client Shop Management
           </h1>
-          <p className="mt-1 text-xs text-slate-600">
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             Register multiple GST client shops (default state: Mizoram — Code 15)
           </p>
         </div>
@@ -253,7 +253,7 @@ export function ClientShopsView({
               onResetDemo();
               setNotice('Restored sample Mizoram client shops and invoices.');
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset Sample Data
@@ -267,17 +267,17 @@ export function ClientShopsView({
         className="k9-surface p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             {editingShopId ? 'Edit Client Shop' : 'Add New Client Shop'}
           </h2>
           {!editingShopId && (
-            <span className="text-xs text-slate-500">Default State: Mizoram (15)</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Default State: Mizoram (15)</span>
           )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Shop / Trade Name *
             </label>
             <input
@@ -285,12 +285,12 @@ export function ClientShopsView({
               value={shopName}
               onChange={(e) => setShopName(e.target.value)}
               placeholder="e.g. Aizawl Timber & Hardware"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               GSTIN (15 Characters) *
             </label>
             <input
@@ -298,20 +298,20 @@ export function ClientShopsView({
               value={gstin}
               onChange={(e) => handleGstinInput(e.target.value)}
               placeholder="e.g. 15AAACP4821M1Z7"
-              className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm font-mono uppercase bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
             {gstinCheck && !gstinCheck.valid && (
-              <p className="mt-1 text-xs text-red-600">{gstinCheck.error}</p>
+              <p className="mt-1 text-xs text-red-600 dark:text-rose-400">{gstinCheck.error}</p>
             )}
             {gstinCheck?.valid && (
-              <p className="mt-1 text-xs text-emerald-700">
+              <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
                 Verified · {gstinCheck.stateCode} ({gstinCheck.stateName})
               </p>
             )}
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Owner / Proprietor Name *
             </label>
             <input
@@ -319,18 +319,18 @@ export function ClientShopsView({
               value={ownerName}
               onChange={(e) => setOwnerName(e.target.value)}
               placeholder="e.g. Lalhmangaiha"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               State &amp; GST Code *
             </label>
             <select
               value={stateCode}
               onChange={(e) => setStateCode(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
             >
               {INDIAN_STATES.map((st) => (
                 <option key={st.code} value={st.code}>
@@ -341,7 +341,7 @@ export function ClientShopsView({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               GST Registration Type *
             </label>
             <select
@@ -349,7 +349,7 @@ export function ClientShopsView({
               onChange={(e) =>
                 setRegistrationType(e.target.value as GstRegistrationType)
               }
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
             >
               <option value="REGULAR">Regular GST</option>
               <option value="COMPOSITION">Composition Scheme (1%)</option>
@@ -357,7 +357,7 @@ export function ClientShopsView({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Monthly Fee (Rs.)
             </label>
             <input
@@ -367,12 +367,12 @@ export function ClientShopsView({
               value={monthlyFeeStr}
               onChange={(e) => setMonthlyFeeStr(e.target.value)}
               placeholder="1500"
-              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Contact Phone
             </label>
             <input
@@ -380,18 +380,18 @@ export function ClientShopsView({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+91 94361 ..."
-              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Business Mode *
             </label>
             <select
               value={businessMode}
               onChange={(e) => setBusinessMode(e.target.value as BusinessMode)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
             >
               <option value="GENERAL">General / Pharmacy</option>
               <option value="ARMS_DEALER">Arms &amp; Ammunition Dealer</option>
@@ -399,7 +399,7 @@ export function ClientShopsView({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Shop Address
             </label>
             <input
@@ -407,14 +407,14 @@ export function ClientShopsView({
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="e.g. Chanmari West, Aizawl"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           {businessMode === 'ARMS_DEALER' && (
-            <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-teal-200 bg-teal-50/40 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-teal-200 dark:border-teal-800/80 bg-teal-50/40 dark:bg-teal-950/35 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200 mb-1">
                   Arms Dealership License Number (Form VIII / XI / XII)
                 </label>
                 <input
@@ -423,11 +423,11 @@ export function ClientShopsView({
                   value={armsLicenseNumber}
                   onChange={(e) => setArmsLicenseNumber(e.target.value)}
                   placeholder="e.g. Form VIII / AZL-DM / 2024-09"
-                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200 mb-1">
                   NDAL-ALIS Dealer ID (Optional)
                 </label>
                 <input
@@ -436,14 +436,14 @@ export function ClientShopsView({
                   value={ndalAlisDealerId}
                   onChange={(e) => setNdalAlisDealerId(e.target.value)}
                   placeholder="e.g. NDAL-MZ-00142"
-                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                 />
               </div>
             </div>
           )}
 
           <div className="sm:col-span-2">
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               GST Portal Username (Optional · gst.gov.in)
             </label>
             <input
@@ -452,12 +452,12 @@ export function ClientShopsView({
               value={gstPortalUsername}
               onChange={(e) => setGstPortalUsername(e.target.value)}
               placeholder="e.g. rfpharmacy_15"
-              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               GST Portal Password (Optional)
             </label>
             <div className="relative">
@@ -467,7 +467,7 @@ export function ClientShopsView({
                 value={gstPortalPassword}
                 onChange={(e) => setGstPortalPassword(e.target.value)}
                 placeholder="Stored locally for quick portal login"
-                className="w-full pl-3 pr-10 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full pl-3 pr-10 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
               />
               <button
                 type="button"
@@ -480,7 +480,7 @@ export function ClientShopsView({
                 title={
                   showPortalPassword ? 'Hide password' : 'Show password'
                 }
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
               >
                 {showPortalPassword ? (
                   <EyeOff className="w-4 h-4" />
@@ -493,12 +493,12 @@ export function ClientShopsView({
         </div>
 
         {error && (
-          <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2">
+          <div className="text-xs font-medium text-red-700 dark:text-rose-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/80 rounded-md px-3.5 py-2">
             {error}
           </div>
         )}
         {notice && (
-          <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3.5 py-2">
+          <div className="text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 rounded-md px-3.5 py-2">
             {notice}
           </div>
         )}
@@ -508,14 +508,14 @@ export function ClientShopsView({
             <button
               type="button"
               onClick={resetForm}
-              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
             >
               Cancel
             </button>
           )}
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             {editingShopId ? 'Save Changes' : 'Add Client Shop'}
@@ -525,14 +525,14 @@ export function ClientShopsView({
 
       {/* Registered Client Shops Table */}
       <section className="k9-surface overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Registered Client Shops ({shops.length})
           </h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="px-4 py-2.5 text-left font-semibold">Shop Name</th>
                 <th className="px-4 py-2.5 text-left font-semibold">GSTIN</th>
@@ -544,10 +544,10 @@ export function ClientShopsView({
                 <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {shops.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                     No client shops registered yet. Add your first shop above.
                   </td>
                 </tr>
@@ -559,46 +559,46 @@ export function ClientShopsView({
                   return (
                     <tr
                       key={shop.id}
-                      className={isActive ? 'bg-teal-50/50' : 'hover:bg-slate-50/70'}
+                      className={isActive ? 'bg-teal-50/50 dark:bg-teal-950/40' : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/50'}
                     >
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-slate-900">{shop.shopName}</span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100">{shop.shopName}</span>
                           {shop.businessMode === 'ARMS_DEALER' && (
-                            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-900 text-white rounded">
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-900 dark:bg-teal-600 text-white rounded">
                               Arms &amp; Ammo
                             </span>
                           )}
                         </div>
                         {shop.address && (
-                          <div className="text-slate-500 mt-0.5">{shop.address}</div>
+                          <div className="text-slate-500 dark:text-slate-400 mt-0.5">{shop.address}</div>
                         )}
                         {shop.businessMode === 'ARMS_DEALER' && shop.armsLicenseNumber && (
-                          <div className="text-[11px] font-mono text-slate-700 mt-0.5">
+                          <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 mt-0.5">
                             Arms Lic: {shop.armsLicenseNumber}
                           </div>
                         )}
                         {shop.gstPortalUsername && (
-                          <div className="text-[11px] font-mono text-teal-800 mt-0.5">
+                          <div className="text-[11px] font-mono text-teal-800 dark:text-teal-300 mt-0.5">
                             Portal ID: {shop.gstPortalUsername}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 font-mono font-medium text-slate-900 whitespace-nowrap">
+                      <td className="px-4 py-3 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         {shop.gstin}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap font-medium">
                         {shop.registrationType === 'COMPOSITION' ? (
-                          <span className="text-amber-700">Composition (1%)</span>
+                          <span className="text-amber-700 dark:text-amber-400">Composition (1%)</span>
                         ) : (
-                          <span className="text-slate-700">Regular GST</span>
+                          <span className="text-slate-700 dark:text-slate-300">Regular GST</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{shop.ownerName}</td>
+                      <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{shop.ownerName}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {shop.stateCode} — {shop.stateName}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums font-medium text-slate-900">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                         {formatINR(shop.monthlyFee ?? 0)}
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums">
@@ -612,7 +612,7 @@ export function ClientShopsView({
                             className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded border cursor-pointer ${
                               isActive
                                 ? 'bg-teal-700 text-white border-teal-700'
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                : 'bg-white dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                             }`}
                           >
                             {isActive && <Check className="w-3 h-3" />}
@@ -622,7 +622,7 @@ export function ClientShopsView({
                             type="button"
                             title="Edit Shop"
                             onClick={() => handleEdit(shop)}
-                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded cursor-pointer"
+                            className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
@@ -641,7 +641,7 @@ export function ClientShopsView({
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="px-2 py-1 text-xs font-medium text-slate-600 bg-slate-100 rounded hover:bg-slate-200 cursor-pointer"
+                                className="px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -651,7 +651,7 @@ export function ClientShopsView({
                               type="button"
                               title="Delete Shop"
                               onClick={() => setConfirmDeleteId(shop.id)}
-                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-rose-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -671,11 +671,11 @@ export function ClientShopsView({
       <section className="k9-surface p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-teal-700" />
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-teal-700 dark:text-teal-400" />
               Client Invoice Generator Access (Permission Control)
             </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
               Authorize a client&apos;s Google email so they can use ONLY the Invoice Generator for their shop. All invoices they save sync live to your dashboard.
             </p>
           </div>
@@ -690,11 +690,11 @@ export function ClientShopsView({
                 // ignore clipboard failure
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 self-start cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 self-start cursor-pointer whitespace-nowrap"
           >
             {copiedLink ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-700" />
+                <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 Copied App Link
               </>
             ) : (
@@ -710,28 +710,28 @@ export function ClientShopsView({
         <div
           className={`rounded-lg border p-4 space-y-3 ${
             pendingRequests.length > 0
-              ? 'border-amber-300 bg-amber-50/70'
-              : 'border-slate-200 bg-slate-50/70'
+              ? 'border-amber-300 dark:border-amber-700/80 bg-amber-50/70 dark:bg-amber-950/40'
+              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Bell
                 className={`w-4 h-4 ${
-                  pendingRequests.length > 0 ? 'text-amber-700' : 'text-slate-500'
+                  pendingRequests.length > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'
                 }`}
               />
-              <h3 className="text-xs font-semibold text-slate-900">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 Incoming Login Requests ({pendingRequests.length} pending)
               </h3>
             </div>
-            <span className="text-[11px] text-slate-600">
+            <span className="text-[11px] text-slate-600 dark:text-slate-400">
               Unapproved Google sign-ins appear here live for one-click shop approval
             </span>
           </div>
 
           {pendingRequests.length === 0 ? (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               No pending login requests right now.
             </p>
           ) : (
@@ -747,25 +747,25 @@ export function ClientShopsView({
                 return (
                   <div
                     key={req.id}
-                    className="bg-white border border-amber-200 rounded-md p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+                    className="bg-white dark:bg-slate-800/90 border border-amber-200 dark:border-amber-800/80 rounded-md p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span className="font-mono text-xs font-semibold text-slate-900 break-all">
+                        <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 break-all">
                           {req.email}
                         </span>
                         {req.displayName && (
-                          <span className="text-xs text-slate-600">
+                          <span className="text-xs text-slate-600 dark:text-slate-400">
                             · {req.displayName}
                           </span>
                         )}
                       </div>
                       {req.shopNote && (
-                        <div className="text-xs text-teal-800 font-medium">
+                        <div className="text-xs text-teal-800 dark:text-teal-300 font-medium">
                           Shop Note: {req.shopNote}
                         </div>
                       )}
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         Requested:{' '}
                         {new Date(req.updatedAt).toLocaleString('en-IN', {
                           dateStyle: 'medium',
@@ -784,7 +784,7 @@ export function ClientShopsView({
                           }))
                         }
                         aria-label={`Assign shop for ${req.email}`}
-                        className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md cursor-pointer max-w-full sm:max-w-[220px]"
+                        className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer max-w-full sm:max-w-[220px]"
                       >
                         {shops.length === 0 ? (
                           <option value="">Add a shop first</option>
@@ -837,7 +837,7 @@ export function ClientShopsView({
                               setRequestBusyId(null);
                             }
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                           Dismiss
@@ -852,21 +852,21 @@ export function ClientShopsView({
 
           {resolvedRequests.length > 0 && (
             <details className="pt-1">
-              <summary className="text-[11px] font-medium text-slate-600 cursor-pointer hover:text-slate-900 select-none">
+              <summary className="text-[11px] font-medium text-slate-600 dark:text-slate-400 cursor-pointer hover:text-slate-900 dark:hover:text-white select-none">
                 Recent handled requests ({resolvedRequests.length})
               </summary>
               <div className="mt-2 space-y-1.5">
                 {resolvedRequests.slice(0, 10).map((req) => (
                   <div
                     key={req.id}
-                    className="bg-white border border-slate-200 rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-800 rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <span className="font-mono font-medium text-slate-800 break-all">
+                      <span className="font-mono font-medium text-slate-800 dark:text-slate-200 break-all">
                         {req.email}
                       </span>
                       {req.assignedShopName && (
-                        <span className="text-slate-500 ml-2">
+                        <span className="text-slate-500 dark:text-slate-400 ml-2">
                           → {req.assignedShopName}
                         </span>
                       )}
@@ -875,8 +875,8 @@ export function ClientShopsView({
                       <span
                         className={`font-semibold text-[11px] ${
                           req.status === 'APPROVED'
-                            ? 'text-emerald-700'
-                            : 'text-slate-500'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {req.status === 'APPROVED' ? 'Approved' : 'Dismissed'}
@@ -885,7 +885,7 @@ export function ClientShopsView({
                         type="button"
                         title="Remove request log"
                         onClick={() => void onDeleteAccessRequest(req.id)}
-                        className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-rose-400 rounded cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -899,13 +899,13 @@ export function ClientShopsView({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Select Client Shop
             </label>
             <select
               value={grantShopId || activeShopId || shops[0]?.id || ''}
               onChange={(e) => setGrantShopId(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md cursor-pointer"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
             >
               {shops.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -915,7 +915,7 @@ export function ClientShopsView({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Client Google Email *
             </label>
             <input
@@ -923,7 +923,7 @@ export function ClientShopsView({
               value={grantEmail}
               onChange={(e) => setGrantEmail(e.target.value)}
               placeholder="e.g. client.shop@gmail.com"
-              className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
           <div>
@@ -958,14 +958,14 @@ export function ClientShopsView({
         </div>
 
         {grantStatusMsg && (
-          <div className="text-xs font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2">
+          <div className="text-xs font-medium text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-md px-3.5 py-2">
             {grantStatusMsg}
           </div>
         )}
 
-        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+        <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
           <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="px-4 py-2 text-left font-semibold">Client Google Email</th>
                 <th className="px-4 py-2 text-left font-semibold">Authorized Shop</th>
@@ -973,25 +973,25 @@ export function ClientShopsView({
                 <th className="px-4 py-2 text-right font-semibold">Access Control</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 bg-white">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-800/90">
               {shopGrants.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-5 text-center text-slate-500">
+                  <td colSpan={4} className="px-4 py-5 text-center text-slate-500 dark:text-slate-400">
                     No client emails authorized yet. Add a client&apos;s Google email above to let them generate invoices.
                   </td>
                 </tr>
               ) : (
                 shopGrants.map((grant) => (
-                  <tr key={grant.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5 font-mono font-medium text-slate-900">
+                  <tr key={grant.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                    <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100">
                       {grant.email}
                     </td>
-                    <td className="px-4 py-2.5 text-slate-700">{grant.shopName}</td>
+                    <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">{grant.shopName}</td>
                     <td className="px-4 py-2.5">
                       {grant.active ? (
-                        <span className="font-semibold text-emerald-700">Approved</span>
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">Approved</span>
                       ) : (
-                        <span className="font-semibold text-amber-700">Paused</span>
+                        <span className="font-semibold text-amber-700 dark:text-amber-400">Paused</span>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
@@ -1001,7 +1001,7 @@ export function ClientShopsView({
                           onClick={() =>
                             void onToggleClientAccess(grant.id, !grant.active)
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
                         >
                           {grant.active ? (
                             <>
@@ -1010,7 +1010,7 @@ export function ClientShopsView({
                             </>
                           ) : (
                             <>
-                              <PlayCircle className="w-3.5 h-3.5 text-emerald-700" />
+                              <PlayCircle className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                               Enable
                             </>
                           )}
@@ -1019,7 +1019,7 @@ export function ClientShopsView({
                           type="button"
                           title="Revoke Access"
                           onClick={() => void onRevokeClientAccess(grant.id)}
-                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-rose-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

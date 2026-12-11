@@ -410,7 +410,7 @@ export async function exportFeeBillImage(
   ctx.fillStyle = '#64748b';
   ctx.font = '15px "Public Sans", system-ui, sans-serif';
   ctx.fillText(
-    'Thank you for your business — Generated via K9 GST Desk',
+    'Thank you for your business — Generated via K9 Tax Care · Billing · Returns · Tax Care',
     width / 2,
     1068
   );

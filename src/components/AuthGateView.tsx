@@ -13,6 +13,8 @@ import { FormEvent, useEffect, useState } from 'react';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { CONSULTANT_ADMIN_EMAIL } from '../firebase';
 import { ClientAccessRequest } from '../types/gst';
+import { BrandLogo } from './BrandLogo';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface SignInScreenProps {
   authError: string;
@@ -30,34 +32,21 @@ export function SignInScreen({
   const [copiedDomain, setCopiedDomain] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-5">
-      <div className="max-w-md w-full bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
-        <div className="bg-[#0f172a] px-7 py-6 text-white">
+    <div className="min-h-screen bg-[#f4f6fa] dark:bg-slate-950 flex flex-col items-center justify-center p-5 gap-4">
+      <div className="max-w-md w-full flex justify-end">
+        <ThemeSwitcher compact />
+      </div>
+
+      <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+        <div className="bg-slate-900 dark:bg-[#071224] px-7 py-6 text-white border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                className="w-4 h-4"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M5 4v16" />
-                <path d="M13 4 6.5 11.5 13 20" />
-                <path d="M17 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
-              </svg>
-            </span>
+            <BrandLogo size="md" />
             <div>
               <h1 className="font-display text-xl font-bold tracking-tight">
-                K9 GST Desk
+                K9 Tax Care
               </h1>
-              <p className="text-xs text-slate-300 mt-0.5">
-                GST Return Portal &amp; Authorized Client Invoicing
+              <p className="text-xs text-teal-300 font-medium mt-0.5">
+                Billing · Returns · Tax Care
               </p>
             </div>
           </div>
@@ -65,33 +54,33 @@ export function SignInScreen({
 
         <div className="p-7 space-y-5">
           <div className="space-y-2">
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Sign in with Google
             </h2>
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               Consultants access the full GST Return Dashboard and Client Ledgers.
               Approved shop clients sign in with their authorized Google account to
               open the Invoice Generator and sync bills directly.
             </p>
           </div>
 
-          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs text-slate-600">
-            <div className="flex items-center gap-2 font-medium text-slate-800">
-              <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0" />
+          <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3.5 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+            <div className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+              <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" />
               <span>Role-Protected Cloud Access</span>
             </div>
-            <p className="pl-6 text-[11px] text-slate-500">
+            <p className="pl-6 text-[11px] text-slate-500 dark:text-slate-400">
               Client accounts only see their own shop&apos;s Invoice Generator and
               cannot view other shops, purchase ITC, or GST portal passwords.
             </p>
           </div>
 
           {authError && (
-            <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5 space-y-2">
+            <div className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-md px-3.5 py-2.5 space-y-2">
               <div>{authError}</div>
               {unauthorizedDomain && (
-                <div className="pt-1 border-t border-red-200/80 space-y-2 text-[11px] text-red-900">
-                  <div className="font-mono bg-white border border-red-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-2">
+                <div className="pt-1 border-t border-red-200/80 dark:border-red-800/70 space-y-2 text-[11px] text-red-900 dark:text-red-200">
+                  <div className="font-mono bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 rounded px-2.5 py-1.5 flex items-center justify-between gap-2">
                     <span className="truncate">{unauthorizedDomain}</span>
                     <button
                       type="button"
@@ -104,7 +93,7 @@ export function SignInScreen({
                           // ignore
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-sans font-semibold bg-red-50 hover:bg-red-100 text-red-800 rounded shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-sans font-semibold bg-red-50 dark:bg-red-900/50 hover:bg-red-100 text-red-800 dark:text-red-200 rounded shrink-0 cursor-pointer"
                     >
                       {copiedDomain ? (
                         <>
@@ -123,7 +112,7 @@ export function SignInScreen({
                     href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold underline hover:text-red-700"
+                    className="inline-flex items-center gap-1 font-semibold underline hover:text-red-700 dark:hover:text-red-300"
                   >
                     Open Firebase Authorized Domains Settings
                     <ExternalLink className="w-3 h-3" />
@@ -137,7 +126,7 @@ export function SignInScreen({
             type="button"
             disabled={signingIn}
             onClick={onSignIn}
-            className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 transition-colors cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-lg hover:bg-slate-800 dark:hover:bg-teal-500 disabled:opacity-60 transition-colors cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
             {signingIn ? 'Signing in...' : 'Continue with Google'}
@@ -198,38 +187,42 @@ export function PendingApprovalScreen({
   const isPending = myAccessRequest?.status === 'PENDING';
 
   return (
-    <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-5">
-      <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl shadow-sm p-7 space-y-5">
+    <div className="min-h-screen bg-[#f4f6fa] dark:bg-slate-950 flex flex-col items-center justify-center p-5 gap-4">
+      <div className="max-w-md w-full flex justify-end">
+        <ThemeSwitcher compact />
+      </div>
+
+      <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-7 space-y-5">
         <div className="flex items-center gap-3">
-          <span className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+          <span className="w-10 h-10 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
             <Clock className="w-5 h-5" />
           </span>
           <div>
-            <h1 className="text-lg font-bold text-slate-900">
+            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
               Consultant Approval Required
             </h1>
-            <p className="text-xs text-slate-500">
-              K9 GST Desk · Invoice Generator Access
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              K9 Tax Care · Billing · Returns · Tax Care
             </p>
           </div>
         </div>
 
-        <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-2.5 text-xs text-slate-700">
+        <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
           <div>
             Signed in as:{' '}
-            <span className="font-mono font-semibold text-slate-900 break-all">
+            <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 break-all">
               {userEmail}
             </span>
           </div>
           {displayName && (
-            <div className="text-slate-600">
-              Name: <span className="font-medium text-slate-900">{displayName}</span>
+            <div className="text-slate-600 dark:text-slate-400">
+              Name: <span className="font-medium text-slate-900 dark:text-slate-100">{displayName}</span>
             </div>
           )}
 
           {accessRequestSynced && isPending ? (
-            <div className="flex items-start gap-2 rounded-md bg-emerald-50 border border-emerald-200 px-3 py-2 text-emerald-900">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-emerald-900 dark:text-emerald-200">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
               <span>
                 Your login request has been sent to the GST Consultant (
                 <span className="font-mono">{CONSULTANT_ADMIN_EMAIL}</span>). Once
@@ -238,10 +231,10 @@ export function PendingApprovalScreen({
               </span>
             </div>
           ) : (
-            <p className="text-slate-600 leading-relaxed">
+            <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
               This Google account does not have active Invoice Generator permission
               yet. Submit your request below or contact your GST Consultant (
-              <span className="font-mono text-slate-800">{CONSULTANT_ADMIN_EMAIL}</span>
+              <span className="font-mono text-slate-800 dark:text-slate-200">{CONSULTANT_ADMIN_EMAIL}</span>
               ) to authorize your shop.
             </p>
           )}
@@ -251,7 +244,7 @@ export function PendingApprovalScreen({
           <div>
             <label
               htmlFor="client-shop-note"
-              className="block text-xs font-medium text-slate-700 mb-1"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
             >
               Shop / Firm Name &amp; Phone (helps consultant identify you)
             </label>
@@ -262,17 +255,17 @@ export function PendingApprovalScreen({
               value={shopNote}
               onChange={(e) => setShopNote(e.target.value)}
               placeholder="e.g. Zoram Hardware, 98620xxxxx"
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
             />
           </div>
 
           {feedback && (
-            <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+            <div className="text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md px-3 py-2">
               {feedback}
             </div>
           )}
           {errorMsg && (
-            <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+            <div className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-md px-3 py-2">
               {errorMsg}
             </div>
           )}
@@ -280,7 +273,7 @@ export function PendingApprovalScreen({
           <button
             type="submit"
             disabled={submitting || !isOnline}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50 transition-colors cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-teal-600 rounded-lg hover:bg-teal-700 disabled:opacity-50 transition-colors cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
             {submitting
@@ -294,7 +287,7 @@ export function PendingApprovalScreen({
         <button
           type="button"
           onClick={onSignOut}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
           Sign Out / Switch Google Account

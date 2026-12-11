@@ -55,28 +55,28 @@ export function PWAInstallButton({
 
       {showGuideModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
           onClick={() => setShowGuideModal(false)}
         >
           <div
-            className="w-full max-w-md bg-white border border-slate-200 rounded-lg shadow-xl p-6 space-y-4"
+            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-semibold text-slate-900">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                   {isIOS
                     ? 'Install on iPhone / iPad'
-                    : 'Install K9 GST Desk on Desktop'}
+                    : 'Install K9 Tax Care on Desktop'}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Run K9 GST Desk in its own standalone desktop window
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Run K9 Tax Care in its own standalone desktop window
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuideModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded cursor-pointer"
                 aria-label="Close install instructions"
               >
                 <X className="w-4 h-4" />
@@ -84,7 +84,7 @@ export function PWAInstallButton({
             </div>
 
             {isIOS ? (
-              <ol className="text-sm text-slate-700 space-y-2 list-decimal list-inside">
+              <ol className="text-sm text-slate-700 dark:text-slate-300 space-y-2 list-decimal list-inside">
                 <li>
                   Tap the <strong>Share</strong> button in Safari&apos;s toolbar.
                 </li>
@@ -92,14 +92,14 @@ export function PWAInstallButton({
                   Scroll down and tap <strong>Add to Home Screen</strong>.
                 </li>
                 <li>
-                  Tap <strong>Add</strong> to install K9 GST Desk.
+                  Tap <strong>Add</strong> to install K9 Tax Care.
                 </li>
               </ol>
             ) : (
-              <div className="space-y-3 text-xs text-slate-700">
+              <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
                 {isInIframe && (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-amber-900">
-                    Browsers block app installation inside an embedded preview frame. Open your deployed site URL (e.g. your Vercel URL) directly in a normal Chrome or Edge tab first.
+                  <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-md text-amber-900 dark:text-amber-200">
+                    Browsers block app installation inside an embedded preview frame. Open your deployed site URL directly in a normal Chrome or Edge tab first.
                   </div>
                 )}
                 <ol className="space-y-2 list-decimal list-inside text-sm">
@@ -109,7 +109,7 @@ export function PWAInstallButton({
                   </li>
                   <li>
                     Click the <strong>Install icon</strong> (monitor with down arrow) on the right side of the address bar, OR click{' '}
-                    <strong>⋮ Menu → Cast, save, and share → Install K9 GST Desk</strong> (Edge:{' '}
+                    <strong>⋮ Menu → Cast, save, and share → Install K9 Tax Care</strong> (Edge:{' '}
                     <strong>⋯ → Apps → Install this site as an app</strong>).
                   </li>
                 </ol>
@@ -120,7 +120,7 @@ export function PWAInstallButton({
               <button
                 type="button"
                 onClick={() => setShowGuideModal(false)}
-                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 cursor-pointer"
               >
                 Got it
               </button>

@@ -1,15 +1,18 @@
 import { Bell, CloudUpload, LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { PendingApprovalScreen, SignInScreen } from './components/AuthGateView';
+import { BrandLogo } from './components/BrandLogo';
 import { ClientShopsView } from './components/ClientShopsView';
 import { ConsultantBillingView } from './components/ConsultantBillingView';
 import { DashboardReturnsView } from './components/DashboardReturnsView';
+import { HomeOverviewView } from './components/HomeOverviewView';
 import { InvoiceGeneratorView } from './components/InvoiceGeneratorView';
 import { LedgerEntryView } from './components/LedgerEntryView';
 import { SaveBackupDialogModal } from './components/LocalBackupCard';
 import { PrintableInvoiceModal } from './components/PrintableInvoiceModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { Sidebar, WorkspaceTab } from './components/Sidebar';
+import { ThemeSwitcher } from './components/ThemeSwitcher';
 import { useAuth } from './hooks/useAuth';
 import {
   FigureRoundingProvider,
@@ -20,6 +23,7 @@ import {
   useFirestoreGstStore,
 } from './hooks/useFirestoreGstStore';
 import { useLocalDriveBackup } from './hooks/useLocalDriveBackup';
+import { ThemeProvider } from './hooks/useTheme';
 import { GstInvoice } from './types/gst';
 
 function AppShell() {
@@ -89,16 +93,16 @@ function AppShell() {
     selectedMonth,
   });
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('home');
   const [previewInvoice, setPreviewInvoice] = useState<GstInvoice | null>(null);
   const [migratingLocal, setMigratingLocal] = useState(false);
   const [migrationNotice, setMigrationNotice] = useState('');
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-6">
-        <div className="k9-surface px-6 py-5 text-sm font-medium text-slate-700">
-          Loading K9 GST Desk...
+      <div className="min-h-screen bg-[#f4f6fa] dark:bg-slate-950 flex items-center justify-center p-6">
+        <div className="k9-surface px-6 py-5 text-sm font-medium text-slate-700 dark:text-slate-200">
+          Loading K9 Tax Care...
         </div>
       </div>
     );
@@ -119,8 +123,8 @@ function AppShell() {
   if (!isAdmin) {
     if (shops.length === 0 && !clientGrantsLoaded && isOnline) {
       return (
-        <div className="min-h-screen bg-[#f3f5f8] flex items-center justify-center p-6">
-          <div className="k9-surface px-6 py-5 text-sm font-medium text-slate-700">
+        <div className="min-h-screen bg-[#f4f6fa] dark:bg-slate-950 flex items-center justify-center p-6">
+          <div className="k9-surface px-6 py-5 text-sm font-medium text-slate-700 dark:text-slate-200">
             Checking your Invoice Generator authorization...
           </div>
         </div>
@@ -142,34 +146,17 @@ function AppShell() {
     }
 
     return (
-      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f3f5f8] text-slate-900">
-        <header className="no-print bg-[#0f172a] text-white border-b border-slate-800 px-4 sm:px-6 py-3">
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <header className="no-print bg-slate-900 dark:bg-[#071224] text-white border-b border-slate-800 px-4 sm:px-6 py-3">
           <div className="w-full max-w-[1200px] mx-auto flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <span
-                aria-hidden="true"
-                className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="w-4 h-4"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M5 4v16" />
-                  <path d="M13 4 6.5 11.5 13 20" />
-                  <path d="M17 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
-                </svg>
-              </span>
+              <BrandLogo size="sm" />
               <div className="min-w-0">
                 <div className="font-display text-base font-bold tracking-tight truncate">
-                  K9 GST Desk · Client Invoice Generator
+                  K9 Tax Care · Client Invoice Generator
                 </div>
-                <div className="text-[11px] text-slate-300 font-mono truncate">
-                  {user.email}
+                <div className="text-[11px] text-teal-300 font-mono truncate">
+                  Billing · Returns · Tax Care · {user.email}
                 </div>
               </div>
             </div>
@@ -188,6 +175,7 @@ function AppShell() {
                   ))}
                 </select>
               )}
+              <ThemeSwitcher compact tone="dark" />
               <PWAInstallButton compact tone="dark" />
               <button
                 type="button"
@@ -229,7 +217,7 @@ function AppShell() {
   ).length;
 
   return (
-    <div className="min-h-screen w-full max-w-[1440px] mx-auto overflow-x-clip flex flex-col lg:flex-row bg-[#f3f5f8] text-slate-900 2xl:border-x 2xl:border-slate-200/80">
+    <div className="min-h-screen w-full max-w-[1440px] mx-auto overflow-x-clip flex flex-col lg:flex-row bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100 2xl:border-x 2xl:border-slate-200/80 dark:2xl:border-slate-800/80">
       <Sidebar
         shops={shops}
         activeShop={activeShop}
@@ -247,9 +235,9 @@ function AppShell() {
 
       <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:px-8 lg:py-8 space-y-5">
         {pendingRequestCount > 0 && activeTab !== 'clients' && (
-          <div className="no-print k9-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-amber-300 bg-amber-50/90">
-            <div className="flex items-center gap-2.5 text-xs text-amber-950">
-              <Bell className="w-4 h-4 text-amber-700 shrink-0" />
+          <div className="no-print k9-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-amber-300 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/35">
+            <div className="flex items-center gap-2.5 text-xs text-amber-950 dark:text-amber-200">
+              <Bell className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
               <span>
                 <strong className="font-semibold">
                   {pendingRequestCount} incoming login{' '}
@@ -261,19 +249,19 @@ function AppShell() {
             <button
               type="button"
               onClick={() => setActiveTab('clients')}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 whitespace-nowrap self-start sm:self-auto cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 whitespace-nowrap self-start sm:self-auto cursor-pointer"
             >
               Review Requests
             </button>
           </div>
         )}
         {showLegacyMigrationBanner && (
-          <div className="no-print k9-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-teal-200 bg-teal-50/50">
-            <div className="text-xs text-slate-700">
-              <div className="font-semibold text-slate-900">
+          <div className="no-print k9-surface px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-teal-200 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-950/35">
+            <div className="text-xs text-slate-700 dark:text-slate-300">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 Existing Browser Data Found
               </div>
-              <p className="mt-0.5 text-slate-600">
+              <p className="mt-0.5 text-slate-600 dark:text-slate-400">
                 Your cloud database is currently empty. Import your existing local shops and invoices into Firestore so clients can sync live with your dashboard.
               </p>
             </div>
@@ -290,7 +278,7 @@ function AppShell() {
                 );
                 setMigratingLocal(false);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-60 whitespace-nowrap cursor-pointer"
             >
               <CloudUpload className="w-4 h-4" />
               {migratingLocal ? 'Syncing to Cloud...' : 'Sync Local Data to Cloud'}
@@ -299,9 +287,22 @@ function AppShell() {
         )}
 
         {migrationNotice && (
-          <div className="no-print text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-4 py-2.5">
+          <div className="no-print text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md px-4 py-2.5">
             {migrationNotice}
           </div>
+        )}
+
+        {activeTab === 'home' && (
+          <HomeOverviewView
+            shops={shops}
+            invoices={invoices}
+            feeRecords={feeRecords}
+            firmSettings={firmSettings}
+            selectedMonth={selectedMonth}
+            onChangeMonth={setSelectedMonth}
+            onNavigateTab={setActiveTab}
+            pendingRequestCount={pendingRequestCount}
+          />
         )}
 
         {activeTab === 'dashboard' && (
@@ -408,8 +409,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <FigureRoundingProvider>
-      <AppShell />
-    </FigureRoundingProvider>
+    <ThemeProvider>
+      <FigureRoundingProvider>
+        <AppShell />
+      </FigureRoundingProvider>
+    </ThemeProvider>
   );
 }

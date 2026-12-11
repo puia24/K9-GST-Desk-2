@@ -58,23 +58,23 @@ function getTypeBadgeMeta(docType: SmartImportDocType): {
     case 'SALES_B2B':
       return {
         label: 'B2B',
-        classes: 'bg-blue-50 text-blue-700 border-blue-200',
+        classes: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/80',
       };
     case 'SALES_B2C':
       return {
         label: 'B2C',
-        classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        classes: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/80',
       };
     case 'CHALLAN_CREDIT':
       return {
         label: 'PMT-06',
-        classes: 'bg-teal-50 text-teal-800 border-teal-200',
+        classes: 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-200 dark:border-teal-800/80',
       };
     case 'PURCHASE_INVOICE':
     default:
       return {
         label: 'Purchase',
-        classes: 'bg-amber-50 text-amber-800 border-amber-200',
+        classes: 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/80',
       };
   }
 }
@@ -510,10 +510,10 @@ export function SmartUploadImportPanel({
     <section className="k9-surface p-5 sm:p-6 space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             Smart File Upload (Excel / CSV / PDF / Image)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {importMode === 'SALES'
               ? `Auto-tags Sales B2B (with valid 15-char GSTIN) vs Sales B2C (empty/N/A/Unregistered) and splits CGST+SGST (${shop.stateCode}-${shop.stateName}) vs IGST.`
               : importMode === 'PURCHASE'
@@ -527,15 +527,15 @@ export function SmartUploadImportPanel({
           <div
             role="group"
             aria-label="Transaction import mode"
-            className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 border border-slate-200/80 rounded-lg max-w-full"
+            className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-800/80 rounded-lg max-w-full"
           >
             <button
               type="button"
               onClick={() => setImportMode('PURCHASE')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 importMode === 'PURCHASE'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-slate-900 dark:bg-teal-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Upload Purchase Bills (ITC)
@@ -546,7 +546,7 @@ export function SmartUploadImportPanel({
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 importMode === 'SALES'
                   ? 'bg-teal-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Upload Sales Bills (Outward B2B &amp; B2C)
@@ -556,8 +556,8 @@ export function SmartUploadImportPanel({
               onClick={() => setImportMode('AUTO')}
               className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 importMode === 'AUTO'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-xs border border-slate-200 dark:border-slate-800'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Auto-Detect
@@ -567,7 +567,7 @@ export function SmartUploadImportPanel({
           <div className="flex flex-wrap items-center gap-2 max-w-full">
             <label
               htmlFor="ai-scan-model-select"
-              className="text-xs font-medium text-slate-600 whitespace-nowrap"
+              className="text-xs font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap"
             >
               AI Model:
             </label>
@@ -578,7 +578,7 @@ export function SmartUploadImportPanel({
                 handleModelChange(e.target.value as AiExtractorModelOption)
               }
               disabled={isProcessing}
-              className="max-w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer disabled:opacity-50"
+              className="max-w-full px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer disabled:opacity-50"
             >
               <option value="auto">Auto (Smart Fallback)</option>
               <option value="gemini-3.1-flash-lite">
@@ -608,10 +608,10 @@ export function SmartUploadImportPanel({
         }}
         className={`border border-dashed rounded-xl px-5 py-6 text-center transition-all duration-150 cursor-pointer ${
           isDragging
-            ? 'border-teal-700 bg-teal-50/50'
+            ? 'border-teal-700 bg-teal-50/50 dark:bg-teal-950/40'
             : importMode === 'SALES'
-              ? 'border-teal-300 bg-teal-50/25 hover:border-teal-500 hover:bg-teal-50/45'
-              : 'border-slate-300 bg-slate-50/75 hover:border-slate-400 hover:bg-slate-100/60'
+              ? 'border-teal-300 dark:border-teal-700 bg-teal-50/25 dark:bg-teal-950/25 hover:border-teal-500 hover:bg-teal-50/45 dark:hover:bg-teal-950/45'
+              : 'border-slate-300 dark:border-slate-700 bg-slate-50/75 dark:bg-slate-800/60 hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-100/60 dark:hover:bg-slate-800/70'
         }`}
       >
         <input
@@ -625,37 +625,37 @@ export function SmartUploadImportPanel({
 
         {isProcessing ? (
           <div className="flex flex-col items-center gap-2 py-1">
-            <Loader2 className="w-6 h-6 text-teal-700 animate-spin" />
-            <div className="text-xs font-semibold text-slate-900">
+            <Loader2 className="w-6 h-6 text-teal-700 dark:text-teal-400 animate-spin" />
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
               {processingLabel || 'Extracting document details...'}
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
               Detecting B2B / B2C classification, Place of Supply, and CGST / SGST / IGST split
             </div>
           </div>
         ) : (
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-teal-700 shrink-0">
+            <div className="w-10 h-10 rounded-lg bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-800 flex items-center justify-center text-teal-700 dark:text-teal-400 shrink-0">
               <Upload className="w-5 h-5" />
             </div>
             <div className="text-left">
-              <div className="text-sm font-semibold text-slate-900">
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {importMode === 'SALES'
                   ? 'Drop Sales Register Excel/CSV, GSTR-1 Sheets, or Sales Invoice PDFs/Photos'
                   : importMode === 'PURCHASE'
                     ? 'Drop GSTR-2B Excel/CSV, Purchase Bills, or PMT-06 Challan PDFs'
                     : 'Drag and drop Sales or Purchase GST files here, or click to browse'}
               </div>
-              <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="inline-flex items-center gap-1">
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                   {importMode === 'SALES'
                     ? 'Excel / CSV (Sales Registers & GSTR-1 Sheets)'
                     : 'Excel / CSV (GSTR-2B, GSTR-1 & Tally/POS Sheets)'}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5 text-teal-700" />
+                  <FileText className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                   {importMode === 'SALES'
                     ? 'PDF / Photo (B2B & B2C Sales Bills via Gemini AI)'
                     : 'PDF / Photo (Invoices & PMT-06 via Gemini AI)'}
@@ -669,7 +669,7 @@ export function SmartUploadImportPanel({
       </div>
 
       {uploadError && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs font-medium text-red-700 dark:text-rose-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/80 rounded-md px-3.5 py-2.5">
           <div className="flex items-start gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="break-words min-w-0">{uploadError}</span>
@@ -679,7 +679,7 @@ export function SmartUploadImportPanel({
               type="button"
               disabled={isProcessing}
               onClick={() => void processFiles(failedFiles)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-800 bg-white border border-red-300 rounded hover:bg-red-100/60 shrink-0 self-start sm:self-center cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-800 dark:text-rose-200 bg-white dark:bg-slate-800/90 border border-red-300 dark:border-red-700/80 rounded hover:bg-red-100/60 dark:hover:bg-red-900/45 shrink-0 self-start sm:self-center cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Retry {failedFiles.length > 1 ? `(${failedFiles.length})` : ''}
@@ -689,7 +689,7 @@ export function SmartUploadImportPanel({
       )}
 
       {saveNotice && (
-        <div className="flex items-start gap-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3.5 py-2.5">
+        <div className="flex items-start gap-2 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 rounded-md px-3.5 py-2.5">
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{saveNotice}</span>
         </div>
@@ -697,14 +697,14 @@ export function SmartUploadImportPanel({
 
       {/* One-Click Preview & Verification Table */}
       {reviewRows.length > 0 && (
-        <div className="border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-xs font-semibold text-slate-900">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 Preview &amp; Verification Table ({summary.selectedCount} of{' '}
                 {reviewRows.length} selected)
               </h3>
-              <div className="text-xs text-slate-600 mt-0.5 font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <div className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 font-mono tabular-nums flex flex-wrap items-center gap-x-3 gap-y-0.5">
                 {summary.salesCount > 0 && (
                   <span>
                     Sales: {summary.salesB2bCount} B2B · {summary.salesB2cCount} B2C (
@@ -730,7 +730,7 @@ export function SmartUploadImportPanel({
               <button
                 type="button"
                 onClick={() => setReviewRows([])}
-                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Clear Preview
               </button>
@@ -747,7 +747,7 @@ export function SmartUploadImportPanel({
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className="bg-white text-slate-600 border-b border-slate-200">
+              <thead className="bg-white dark:bg-slate-800/90 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="px-3 py-2.5 text-center w-9">
                     <input
@@ -755,7 +755,7 @@ export function SmartUploadImportPanel({
                       checked={allSelected}
                       onChange={toggleAll}
                       aria-label="Select all extracted rows"
-                      className="rounded border-slate-300 text-teal-700 focus:ring-teal-700 cursor-pointer"
+                      className="rounded border-slate-300 dark:border-slate-700 text-teal-700 dark:text-teal-400 focus:ring-teal-700 cursor-pointer"
                     />
                   </th>
                   <th className="px-2.5 py-2.5 text-left font-semibold w-40">
@@ -788,7 +788,7 @@ export function SmartUploadImportPanel({
                   <th className="px-2 py-2.5 w-9" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 bg-white">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-800/90">
                 {reviewRows.map((row) => {
                   const badge = getTypeBadgeMeta(row.documentType);
                   const isInter = row.stateCode !== shop.stateCode;
@@ -796,7 +796,7 @@ export function SmartUploadImportPanel({
                     <tr
                       key={row.id}
                       className={
-                        row.selected ? 'hover:bg-slate-50/70' : 'bg-slate-50/60 opacity-70'
+                        row.selected ? 'hover:bg-slate-50/70 dark:hover:bg-slate-800/50' : 'bg-slate-50/60 dark:bg-slate-800/50 opacity-70'
                       }
                     >
                       <td className="px-3 py-2 text-center align-top pt-2.5">
@@ -807,7 +807,7 @@ export function SmartUploadImportPanel({
                             updateRow(row.id, { selected: e.target.checked })
                           }
                           aria-label={`Include ${row.referenceNumber}`}
-                          className="rounded border-slate-300 text-teal-700 focus:ring-teal-700 cursor-pointer"
+                          className="rounded border-slate-300 dark:border-slate-700 text-teal-700 dark:text-teal-400 focus:ring-teal-700 cursor-pointer"
                         />
                       </td>
                       <td className="px-2 py-2 align-top space-y-1.5">
@@ -825,7 +825,7 @@ export function SmartUploadImportPanel({
                                 documentType: e.target.value as SmartImportDocType,
                               })
                             }
-                            className="w-full px-1.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded cursor-pointer"
+                            className="w-full px-1.5 py-1 text-xs font-medium bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded cursor-pointer"
                           >
                             <option value="SALES_B2B">Sales (B2B)</option>
                             <option value="SALES_B2C">Sales (B2C)</option>
@@ -844,7 +844,7 @@ export function SmartUploadImportPanel({
                           onChange={(e) =>
                             updateRow(row.id, { referenceNumber: e.target.value })
                           }
-                          className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded"
+                          className="w-full px-2 py-1 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded"
                         />
                       </td>
                       <td className="px-2 py-2 align-top">
@@ -854,7 +854,7 @@ export function SmartUploadImportPanel({
                           onChange={(e) =>
                             updateRow(row.id, { date: e.target.value })
                           }
-                          className="w-full px-2 py-1 text-xs font-mono bg-white border border-slate-300 rounded"
+                          className="w-full px-2 py-1 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded"
                         />
                       </td>
                       <td className="px-2 py-2 align-top space-y-1">
@@ -865,7 +865,7 @@ export function SmartUploadImportPanel({
                             updateRow(row.id, { partyName: e.target.value })
                           }
                           placeholder="Customer / Party Name"
-                          className="w-full px-2 py-1 text-xs font-medium bg-white border border-slate-300 rounded"
+                          className="w-full px-2 py-1 text-xs font-medium bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded"
                         />
                         <div className="flex flex-wrap items-center gap-1.5">
                           {row.documentType !== 'CHALLAN_CREDIT' && (
@@ -880,7 +880,7 @@ export function SmartUploadImportPanel({
                                   ? 'Unregistered (B2C)'
                                   : '15-char GSTIN'
                               }
-                              className="w-36 px-2 py-0.5 text-[11px] font-mono uppercase bg-white border border-slate-200 rounded"
+                              className="w-36 px-2 py-0.5 text-[11px] font-mono uppercase bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-800 rounded"
                             />
                           )}
                           {row.documentType !== 'CHALLAN_CREDIT' && (
@@ -890,7 +890,7 @@ export function SmartUploadImportPanel({
                               onChange={(e) =>
                                 updateRow(row.id, { stateCode: e.target.value })
                               }
-                              className="px-1.5 py-0.5 text-[11px] bg-white border border-slate-200 rounded text-slate-700 cursor-pointer"
+                              className="px-1.5 py-0.5 text-[11px] bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-800 rounded text-slate-700 dark:text-slate-300 cursor-pointer"
                             >
                               {INDIAN_STATES.map((st) => (
                                 <option key={st.code} value={st.code}>
@@ -902,8 +902,8 @@ export function SmartUploadImportPanel({
                           <span
                             className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                               isInter
-                                ? 'bg-indigo-50 text-indigo-700'
-                                : 'bg-slate-100 text-slate-600'
+                                ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {row.documentType === 'CHALLAN_CREDIT'
@@ -914,7 +914,7 @@ export function SmartUploadImportPanel({
                           </span>
                         </div>
                         {row.taxSlabs && row.taxSlabs.length > 1 && (
-                          <div className="text-[11px] font-mono text-teal-800 bg-teal-50 border border-teal-200/80 rounded px-2 py-0.5">
+                          <div className="text-[11px] font-mono text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/80 rounded px-2 py-0.5">
                             Slabs:{' '}
                             {row.taxSlabs
                               .map((s) => `${s.gstRate}% (${formatINR(s.taxableValue)})`)
@@ -922,7 +922,7 @@ export function SmartUploadImportPanel({
                           </div>
                         )}
                         {row.flagReason && (
-                          <div className="text-[11px] font-medium text-amber-700">
+                          <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
                             Note: {row.flagReason}
                           </div>
                         )}
@@ -943,7 +943,7 @@ export function SmartUploadImportPanel({
                                 taxableValue: round2(Number(e.target.value) || 0),
                               })
                             }
-                            className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
+                            className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded"
                           />
                         )}
                       </td>
@@ -958,7 +958,7 @@ export function SmartUploadImportPanel({
                               cgst: round2(Number(e.target.value) || 0),
                             })
                           }
-                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
+                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded"
                         />
                       </td>
                       <td className="px-2 py-2 align-top">
@@ -972,7 +972,7 @@ export function SmartUploadImportPanel({
                               sgst: round2(Number(e.target.value) || 0),
                             })
                           }
-                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
+                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded"
                         />
                       </td>
                       <td className="px-2 py-2 align-top">
@@ -986,10 +986,10 @@ export function SmartUploadImportPanel({
                               igst: round2(Number(e.target.value) || 0),
                             })
                           }
-                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded"
+                          className="w-full px-2 py-1 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded"
                         />
                       </td>
-                      <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-slate-900 align-top pt-3 whitespace-nowrap">
+                      <td className="px-2.5 py-2 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 align-top pt-3 whitespace-nowrap">
                         {formatINR(row.totalAmount)}
                       </td>
                       <td className="px-2 py-2 text-center align-top pt-2">
@@ -997,7 +997,7 @@ export function SmartUploadImportPanel({
                           type="button"
                           onClick={() => removeRow(row.id)}
                           title="Remove row"
-                          className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                          className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-rose-400 rounded cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

@@ -517,16 +517,16 @@ export function InvoiceGeneratorView({
   if (!shop) {
     return (
       <div className="k9-surface p-10 text-center max-w-xl mx-auto mt-10">
-        <h2 className="text-lg font-semibold text-slate-900">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
           No Client Shop Selected
         </h2>
-        <p className="text-sm text-slate-600 mt-2">
+        <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
           Select or create a client shop to generate printable GST Tax Invoices.
         </p>
         <button
           type="button"
           onClick={onGoToClients}
-          className="mt-5 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer"
+          className="mt-5 px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-lg hover:bg-slate-800 dark:hover:bg-teal-500 cursor-pointer"
         >
           Manage Client Shops
         </button>
@@ -672,23 +672,23 @@ export function InvoiceGeneratorView({
   return (
     <div className="space-y-6">
       {/* Top Toolbar */}
-      <div className="no-print flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className="no-print flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {isComposition
               ? 'Printable Bill of Supply Generator'
               : isArmsDealer
                 ? 'Arms & Ammunition GST Invoice Generator'
                 : 'Printable GST Invoice Generator'}
           </h1>
-          <div className="mt-1 text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="mt-1 text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
               {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
               {shop.stateName} ({shop.stateCode}) ·{' '}
               {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
             </span>
             {isArmsDealer && (
-              <span className="px-2 py-0.5 text-[11px] font-semibold bg-slate-900 text-white rounded">
+              <span className="px-2 py-0.5 text-[11px] font-semibold bg-slate-900 dark:bg-teal-600 text-white rounded">
                 Arms Dealer Mode
                 {shop.armsLicenseNumber ? ` · Lic: ${shop.armsLicenseNumber}` : ''}
               </span>
@@ -701,7 +701,7 @@ export function InvoiceGeneratorView({
             <select
               defaultValue=""
               onChange={(e) => e.target.value && loadExistingInvoice(e.target.value)}
-              className="w-full sm:w-auto max-w-full px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-md text-slate-700 cursor-pointer"
+              className="w-full sm:w-auto max-w-full px-3 py-2 text-xs font-medium bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer"
             >
               <option value="" disabled>
                 Load Existing Sales Invoice...
@@ -718,9 +718,9 @@ export function InvoiceGeneratorView({
           <button
             type="button"
             onClick={() => resetForNewInvoice()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <FilePlus2 className="w-3.5 h-3.5 text-teal-700" />
+            <FilePlus2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
             New Invoice
           </button>
 
@@ -742,14 +742,14 @@ export function InvoiceGeneratorView({
 
           <FigureRoundOffControl id="invoice-round-off-select" />
 
-          <div className="inline-flex items-center rounded-md border border-slate-300 bg-white p-0.5 text-xs shrink-0">
+          <div className="inline-flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 p-0.5 text-xs shrink-0">
             <button
               type="button"
               onClick={() => setPaperSize('A4')}
               className={`px-2 py-1 rounded font-semibold cursor-pointer ${
                 paperSize === 'A4'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               A4
@@ -759,8 +759,8 @@ export function InvoiceGeneratorView({
               onClick={() => setPaperSize('A5')}
               className={`px-2 py-1 rounded font-semibold cursor-pointer ${
                 paperSize === 'A5'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               A5
@@ -770,7 +770,7 @@ export function InvoiceGeneratorView({
           <button
             type="button"
             onClick={() => exportTaxInvoicePdf(shop, previewInvoice, paperSize)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Download PDF ({paperSize})
@@ -779,7 +779,7 @@ export function InvoiceGeneratorView({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             {isComposition ? `Print Bill (${paperSize})` : `Print Invoice (${paperSize})`}
@@ -794,13 +794,13 @@ export function InvoiceGeneratorView({
               <CloudOff className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
             ) : (
               <RefreshCw
-                className={`w-4 h-4 text-teal-700 shrink-0 mt-0.5 sm:mt-0 ${
+                className={`w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5 sm:mt-0 ${
                   syncingOffline ? 'animate-spin' : ''
                 }`}
               />
             )}
             <div>
-              <div className="font-semibold text-slate-900">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
                 {!isOnline
                   ? 'Working Offline — Invoices Saved Locally on This Device'
                   : pendingOfflineCount > 0
@@ -811,7 +811,7 @@ export function InvoiceGeneratorView({
                         shopInvoices.length === 1 ? 'Invoice' : 'Invoices'
                       })`}
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 Export your invoice data anytime (even offline) to share with your GST consultant.
               </div>
             </div>
@@ -845,7 +845,7 @@ export function InvoiceGeneratorView({
               type="button"
               disabled={shopInvoices.length === 0}
               onClick={() => downloadClientOfflineJson(clientEmail, shop, shopInvoices)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 disabled:opacity-45 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Export Offline JSON ({shopInvoices.length})
@@ -855,7 +855,7 @@ export function InvoiceGeneratorView({
               type="button"
               disabled={shopInvoices.length === 0}
               onClick={() => downloadClientOfflineExcel(shop, shopInvoices)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 disabled:opacity-45 cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               Export Excel
@@ -865,7 +865,7 @@ export function InvoiceGeneratorView({
       )}
 
       {isComposition && (
-        <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-amber-50 border-amber-200 text-amber-900">
+        <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/80 text-amber-900 dark:text-amber-200">
           Composition Taxable Person, not eligible to collect tax on supplies — GST % fields are hidden and bill format is set to Bill of Supply.
         </div>
       )}
@@ -874,10 +874,10 @@ export function InvoiceGeneratorView({
         <div
           className={`no-print text-xs font-medium px-4 py-2.5 rounded-md border ${
             savedStatus === 'error'
-              ? 'bg-red-50 border-red-200 text-red-800'
+              ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/80 text-red-800 dark:text-rose-200'
               : savedStatus === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-slate-50 border-slate-300 text-slate-800'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 text-emerald-900 dark:text-emerald-200'
+                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200'
           }`}
         >
           {savedMessage}
@@ -887,20 +887,20 @@ export function InvoiceGeneratorView({
       {/* Builder Controls */}
       <div className="no-print k9-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-900">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             {isComposition
               ? 'Bill of Supply Details & Line Items'
               : 'Invoice Details & Line Items'}
           </h2>
           {!isComposition && (
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
               <button
                 type="button"
                 onClick={() => setSupplyMode('SALES_B2B')}
                 className={`px-3 py-1 text-xs font-semibold rounded cursor-pointer ${
                   supplyMode === 'SALES_B2B'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 B2B Tax Invoice
@@ -913,8 +913,8 @@ export function InvoiceGeneratorView({
                 }}
                 className={`px-3 py-1 text-xs font-semibold rounded cursor-pointer ${
                   supplyMode === 'SALES_B2C'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 B2C Retail Invoice
@@ -929,29 +929,29 @@ export function InvoiceGeneratorView({
           } gap-3`}
         >
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
               {isComposition ? 'Bill No' : 'Invoice No'}
             </label>
             <input
               type="text"
               value={invoiceNo}
               onChange={(e) => setInvoiceNo(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
               {isComposition ? 'Bill Date' : 'Invoice Date'}
             </label>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
               Buyer / Customer Name
             </label>
             <input
@@ -959,12 +959,12 @@ export function InvoiceGeneratorView({
               value={buyerName}
               onChange={(e) => setBuyerName(e.target.value)}
               placeholder={isArmsDealer ? 'License Holder / Buyer Name' : 'Buyer Name'}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
           {!isComposition && (
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                 Buyer GSTIN
               </label>
               <input
@@ -973,18 +973,18 @@ export function InvoiceGeneratorView({
                 value={buyerGstin}
                 onChange={(e) => handleBuyerGstinChange(e.target.value)}
                 placeholder={supplyMode === 'SALES_B2C' ? 'Unregistered' : '15-char GSTIN'}
-                className="w-full px-2.5 py-1.5 text-xs font-mono uppercase border border-slate-300 rounded-md disabled:bg-slate-100"
+                className="w-full px-2.5 py-1.5 text-xs font-mono uppercase border border-slate-300 dark:border-slate-700 rounded-md disabled:bg-slate-100 dark:disabled:bg-slate-800/60"
               />
             </div>
           )}
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
               Place of Supply
             </label>
             <select
               value={buyerStateCode}
               onChange={(e) => setBuyerStateCode(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md cursor-pointer"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
             >
               {INDIAN_STATES.map((st) => (
                 <option key={st.code} value={st.code}>
@@ -997,19 +997,19 @@ export function InvoiceGeneratorView({
 
         {/* Buyer Address, Phone & Arms Compliance Section */}
         {isArmsDealer && (
-          <div className="rounded-lg border border-slate-200 bg-slate-50/75 p-4 space-y-3">
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/60 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-slate-900">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 Buyer License &amp; Compliance Details (Arms Rules, 2016)
               </h3>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 Printed on Tax Invoice for Police / NDAL-ALIS record
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Buyer Address
                 </label>
                 <input
@@ -1018,11 +1018,11 @@ export function InvoiceGeneratorView({
                   value={buyerAddress}
                   onChange={(e) => setBuyerAddress(e.target.value)}
                   placeholder="House No, Locality / Veng, District, State"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Buyer Phone
                 </label>
                 <input
@@ -1031,11 +1031,11 @@ export function InvoiceGeneratorView({
                   value={buyerPhone}
                   onChange={(e) => setBuyerPhone(e.target.value)}
                   placeholder="+91 94361 ..."
-                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Buyer Arms License No.
                 </label>
                 <input
@@ -1044,14 +1044,14 @@ export function InvoiceGeneratorView({
                   value={buyerArmsLicenseNo}
                   onChange={(e) => setBuyerArmsLicenseNo(e.target.value)}
                   placeholder="e.g. DM/AZL/2023/114"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   UIN (18 Digits){' '}
-                  <span className="font-mono text-[10px] text-slate-500">
+                  <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                     ({buyerUin.length}/18)
                   </span>
                 </label>
@@ -1065,29 +1065,29 @@ export function InvoiceGeneratorView({
                     )
                   }
                   placeholder="18-digit NDAL UIN"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   License Valid Upto
                 </label>
                 <input
                   type="date"
                   value={licenseValidUpto}
                   onChange={(e) => setLicenseValidUpto(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   ID Proof (0.177 Air Guns / Secondary)
                 </label>
                 <div className="flex gap-1.5">
                   <select
                     value={idProofType}
                     onChange={(e) => setIdProofType(e.target.value)}
-                    className="w-28 shrink-0 px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md cursor-pointer"
+                    className="w-28 shrink-0 px-2 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
                   >
                     <option value="">ID Type</option>
                     <option value="Aadhaar">Aadhaar</option>
@@ -1102,12 +1102,12 @@ export function InvoiceGeneratorView({
                     value={idProofNumber}
                     onChange={(e) => setIdProofNumber(e.target.value)}
                     placeholder="ID Number"
-                    className="w-full min-w-0 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                    className="w-full min-w-0 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   NOC / Transport Permit No. (Optional)
                 </label>
                 <input
@@ -1116,7 +1116,7 @@ export function InvoiceGeneratorView({
                   value={nocPermitNo}
                   onChange={(e) => setNocPermitNo(e.target.value)}
                   placeholder="Out-of-district/state NOC"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
                 />
               </div>
             </div>
@@ -1126,7 +1126,7 @@ export function InvoiceGeneratorView({
         {/* Quick Arms Category / HSN Presets */}
         {isArmsDealer && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-semibold text-slate-600">Quick Arms HSN:</span>
+            <span className="font-semibold text-slate-600 dark:text-slate-400">Quick Arms HSN:</span>
             {[
               { label: 'Revolver / Pistol', hsn: '9302', bore: '.32', rate: 40 as GstRate },
               { label: '12 Bore / Rifle / Shotgun', hsn: '9303', bore: '12 Bore', rate: 18 as GstRate },
@@ -1152,12 +1152,12 @@ export function InvoiceGeneratorView({
                     false
                   );
                 }}
-                className="px-2.5 py-1 rounded border border-slate-300 bg-white hover:border-teal-700 hover:bg-teal-50/40 text-slate-800 cursor-pointer"
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:border-teal-700 hover:bg-teal-50/40 dark:hover:bg-teal-950/40 text-slate-800 dark:text-slate-200 cursor-pointer"
               >
-                <span className="font-mono font-semibold text-teal-800">{preset.hsn}</span>{' '}
+                <span className="font-mono font-semibold text-teal-800 dark:text-teal-300">{preset.hsn}</span>{' '}
                 · {preset.label}{' '}
                 {!isComposition && (
-                  <span className="font-mono text-slate-500">({preset.rate}%)</span>
+                  <span className="font-mono text-slate-500 dark:text-slate-400">({preset.rate}%)</span>
                 )}
               </button>
             ))}
@@ -1165,13 +1165,13 @@ export function InvoiceGeneratorView({
         )}
 
         {/* Editable Line Items */}
-        <div className="overflow-x-auto max-w-full border border-slate-200 rounded-md">
+        <div className="overflow-x-auto max-w-full border border-slate-200 dark:border-slate-800 rounded-md">
           <table className={`w-full ${isArmsDealer ? 'min-w-[980px]' : 'min-w-[780px]'} text-xs`}>
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">
                   {isArmsDealer ? 'Category / Make & Model' : 'Item Description'}{' '}
-                  <span className="font-normal text-teal-700">
+                  <span className="font-normal text-teal-700 dark:text-teal-400">
                     (Auto-fills HSN &amp; GST %)
                   </span>
                 </th>
@@ -1191,7 +1191,7 @@ export function InvoiceGeneratorView({
                 <th className="px-3 py-2 text-right font-semibold w-28">
                   MRP (₹)
                   {!isComposition && (
-                    <span className="block text-[10px] font-normal text-teal-700">
+                    <span className="block text-[10px] font-normal text-teal-700 dark:text-teal-400">
                       Incl. GST
                     </span>
                   )}
@@ -1202,7 +1202,7 @@ export function InvoiceGeneratorView({
                 <th className="px-3 py-2 text-right font-semibold w-28">
                   Rate (₹)
                   {!isComposition && (
-                    <span className="block text-[10px] font-normal text-slate-500">
+                    <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                       Auto ex-GST
                     </span>
                   )}
@@ -1213,7 +1213,7 @@ export function InvoiceGeneratorView({
                 <th className="px-3 py-2 w-10" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {items.map((item) => (
                 <tr key={item.id}>
                   <td className="px-2 py-1.5">
@@ -1234,7 +1234,7 @@ export function InvoiceGeneratorView({
                           ? 'e.g. IOF .32 Revolver, 12 Bore DBBL, .177 Air Rifle...'
                           : 'e.g. Paint (Rawng), Roller, Brush, Putty, Cement...'
                       }
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                     />
                   </td>
                   {isArmsDealer && (
@@ -1252,7 +1252,7 @@ export function InvoiceGeneratorView({
                             )
                           }
                           placeholder=".32 / 12 Bore"
-                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
+                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
                         />
                       </td>
                       <td className="px-2 py-1.5">
@@ -1268,7 +1268,7 @@ export function InvoiceGeneratorView({
                             )
                           }
                           placeholder="e.g. FG-48219"
-                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
+                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
                         />
                       </td>
                     </>
@@ -1280,12 +1280,12 @@ export function InvoiceGeneratorView({
                         value={item.hsnSac}
                         onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
                         placeholder={isArmsDealer ? '9302/9303' : 'Auto'}
-                        className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono"
+                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
                       />
                       {autoMatchedRowId === item.id && item.hsnSac && (
                         <span
                           title="Auto-filled from item description"
-                          className="ml-1 text-[10px] font-semibold text-teal-700 bg-teal-50 px-1 rounded shrink-0"
+                          className="ml-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-1 rounded shrink-0"
                         >
                           Auto
                         </span>
@@ -1300,7 +1300,7 @@ export function InvoiceGeneratorView({
                       onChange={(e) =>
                         updateItem(item.id, { quantity: Number(e.target.value) || 0 })
                       }
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right"
+                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
                     />
                   </td>
                   <td className="px-2 py-1.5">
@@ -1308,7 +1308,7 @@ export function InvoiceGeneratorView({
                       type="text"
                       value={item.unit}
                       onChange={(e) => updateItem(item.id, { unit: e.target.value })}
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs"
+                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs"
                     />
                   </td>
                   <td className="px-2 py-1.5">
@@ -1320,7 +1320,7 @@ export function InvoiceGeneratorView({
                       onChange={(e) => handleMrpChange(item.id, e.target.value)}
                       placeholder="MRP"
                       title="Enter MRP (inclusive of GST) to auto-fill base Rate"
-                      className="w-full px-2 py-1 border border-teal-200 bg-teal-50/30 rounded text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                      className="w-full px-2 py-1 border border-teal-200 dark:border-teal-800/80 bg-teal-50/30 dark:bg-teal-950/30 rounded text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                     />
                   </td>
                   {!isComposition && (
@@ -1332,7 +1332,7 @@ export function InvoiceGeneratorView({
                             gstRate: Number(e.target.value) as GstRate,
                           })
                         }
-                        className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs font-mono cursor-pointer"
+                        className="w-full px-1.5 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono cursor-pointer"
                       >
                         {RATES.map((r) => (
                           <option key={r} value={r}>
@@ -1350,7 +1350,7 @@ export function InvoiceGeneratorView({
                       value={item.ratePerUnit}
                       onChange={(e) => handleRateChange(item.id, e.target.value)}
                       title="Base Rate (auto-filled from MRP, or edit manually)"
-                      className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-right"
+                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
                     />
                   </td>
                   <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium">
@@ -1365,7 +1365,7 @@ export function InvoiceGeneratorView({
                         delete priceSourceRef.current[item.id];
                         setItems((prev) => prev.filter((i) => i.id !== item.id));
                       }}
-                      className="p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-rose-400 disabled:opacity-30 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1378,9 +1378,9 @@ export function InvoiceGeneratorView({
 
         {/* Smart HSN/SAC & Rate Quick-Pick Suggestions */}
         {activeFocusedItem && activeSuggestions.length > 0 && (
-          <div className="bg-slate-50 border border-slate-200 rounded-md px-3 py-2.5 space-y-1.5">
-            <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+          <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2.5 space-y-1.5">
+            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
               <span>
                 HSN/SAC &amp; GST Suggestions (click to fill row):
               </span>
@@ -1394,14 +1394,14 @@ export function InvoiceGeneratorView({
                     e.preventDefault();
                     applySuggestionToRow(activeFocusedItem.id, sug);
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white border border-slate-200 rounded hover:border-teal-600 hover:bg-teal-50/50 text-slate-800 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-800 rounded hover:border-teal-600 hover:bg-teal-50/50 dark:hover:bg-teal-950/45 text-slate-800 dark:text-slate-200 transition-colors cursor-pointer"
                 >
                   <span className="font-medium">{sug.matchedLabel}</span>
-                  <span className="font-mono text-[11px] text-teal-800 bg-teal-50 px-1 rounded">
+                  <span className="font-mono text-[11px] text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 px-1 rounded">
                     {sug.hsnSac}
                   </span>
                   {!isComposition && (
-                    <span className="font-mono text-[11px] text-slate-600">
+                    <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
                       {sug.gstRate}%
                     </span>
                   )}
@@ -1415,45 +1415,45 @@ export function InvoiceGeneratorView({
           <button
             type="button"
             onClick={() => setItems((prev) => [...prev, createEmptyItem()])}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Line Item
           </button>
 
           <div className="flex items-center gap-2 flex-1 max-w-md">
-            <label className="text-xs font-medium text-slate-500 whitespace-nowrap">
+            <label className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
               Terms:
             </label>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
         </div>
 
         {/* Bottom Quick Save & New Invoice Bar */}
-        <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
               Taxable:{' '}
-              <strong className="font-mono text-slate-900">
+              <strong className="font-mono text-slate-900 dark:text-slate-100">
                 {formatINR(aggregated.totalTaxable)}
               </strong>
             </span>
             {!isComposition && (
               <span>
                 GST:{' '}
-                <strong className="font-mono text-slate-900">
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
                   {formatINR(aggregated.totalTax)}
                 </strong>
               </span>
             )}
             <span>
               Grand Total:{' '}
-              <strong className="font-mono text-sm text-teal-800">
+              <strong className="font-mono text-sm text-teal-800 dark:text-teal-300">
                 {formatINR(isComposition ? aggregated.totalTaxable : aggregated.totalAmount)}
               </strong>
             </span>
@@ -1480,7 +1480,7 @@ export function InvoiceGeneratorView({
               type="button"
               disabled={saving}
               onClick={() => void handleSaveLedger({ startNewAfterSave: true })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
               Save &amp; New Invoice
@@ -1490,7 +1490,7 @@ export function InvoiceGeneratorView({
               type="button"
               disabled={saving}
               onClick={() => resetForNewInvoice()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               New Blank Invoice
@@ -1502,10 +1502,10 @@ export function InvoiceGeneratorView({
           <div
             className={`text-xs font-medium px-3 py-2 rounded-md border ${
               savedStatus === 'error'
-                ? 'bg-red-50 border-red-200 text-red-800'
+                ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800/80 text-red-800 dark:text-rose-200'
                 : savedStatus === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  : 'bg-slate-50 border-slate-200 text-slate-700'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 text-emerald-900 dark:text-emerald-200'
+                  : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
             }`}
           >
             {savedMessage}

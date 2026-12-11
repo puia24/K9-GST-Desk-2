@@ -1,11 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#0f766e" />
-  <rect x="116" y="88" width="280" height="336" rx="28" fill="#ffffff" />
-  <rect x="156" y="138" width="140" height="24" rx="12" fill="#0f172a" />
-  <rect x="156" y="196" width="200" height="18" rx="9" fill="#94a3b8" />
-  <rect x="156" y="242" width="200" height="18" rx="9" fill="#94a3b8" />
-  <rect x="156" y="288" width="136" height="18" rx="9" fill="#94a3b8" />
-  <rect x="156" y="344" width="200" height="36" rx="10" fill="#0f766e" fill-opacity="0.14" />
-  <rect x="174" y="355" width="90" height="14" rx="7" fill="#0f766e" />
-  <circle cx="332" cy="362" r="10" fill="#0f766e" />
+  <rect width="512" height="512" rx="96" fill="#ffffff" />
+  <rect x="8" y="8" width="496" height="496" rx="88" fill="none" stroke="#e2e8f0" stroke-width="12" />
+  <g transform="translate(36, 48) scale(4.4)">
+    <path d="M12 18H23.5V41.5L12 30Z" fill="#0B1C36" />
+    <path d="M30.5 57L38 48.5L54 73H42L30.5 57Z" fill="#0B1C36" />
+    <path
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M66.5 17.5C55.2 17.5 46.5 25.6 46.5 36.2C46.5 46.6 54.6 54.4 64.8 54.4C67.4 54.4 69.6 53.9 71.4 53L58.5 73H70.8L83.2 51.4C85.4 47.4 86.5 42.3 86.5 36.6C86.5 25.6 78 17.5 66.5 17.5ZM66.5 27.6C71.5 27.6 75.1 31.3 75.1 36.1C75.1 40.9 71.5 44.6 66.5 44.6C61.5 44.6 57.9 40.9 57.9 36.1C57.9 31.3 61.5 27.6 66.5 27.6Z"
+      fill="#0B1C36"
+    />
+    <path d="M12 34.5L24.5 46.5L65.5 6L30.2 55.2L12 73V34.5Z" fill="#008648" />
+  </g>
 </svg>

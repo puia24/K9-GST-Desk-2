@@ -281,13 +281,13 @@ export function ConsultantBillingView({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Consultant Billing &amp; Fee Tracker
           </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
-            <span className="font-medium text-slate-900">{firmSettings.firmName}</span>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-medium text-slate-900 dark:text-slate-100">{firmSettings.firmName}</span>
             <span aria-hidden="true">·</span>
             <span>
               UPI: <span className="font-mono">{firmSettings.upiId || 'Not set'}</span>
@@ -300,10 +300,10 @@ export function ConsultantBillingView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-3 py-1.5">
+          <div className="flex items-center gap-2 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5">
             <label
               htmlFor="fee-month-picker"
-              className="text-xs font-medium text-slate-500 whitespace-nowrap"
+              className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap"
             >
               Billing Month
             </label>
@@ -312,20 +312,20 @@ export function ConsultantBillingView({
               type="month"
               value={selectedMonth}
               onChange={(e) => e.target.value && onChangeMonth(e.target.value)}
-              className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
+              className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"
             />
           </div>
 
           <FigureRoundOffControl id="fee-tracker-round-off-select" />
 
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-700/70 rounded-lg">
             <button
               type="button"
               onClick={() => setSubTab('dashboard')}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 subTab === 'dashboard'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Monthly Fee Dashboard
@@ -338,8 +338,8 @@ export function ConsultantBillingView({
               }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 subTab === 'settings'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Settings className="w-3.5 h-3.5" />
@@ -355,17 +355,17 @@ export function ConsultantBillingView({
           className="k9-surface p-5 sm:p-6 space-y-6 max-w-4xl"
         >
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Consultancy Firm Profile &amp; UPI QR Code
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               These details appear on all Service Fee Bills (PDF &amp; WhatsApp Image)
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Consultancy / Firm Name *
               </label>
               <input
@@ -373,12 +373,12 @@ export function ConsultantBillingView({
                 value={firmName}
                 onChange={(e) => setFirmName(e.target.value)}
                 placeholder="e.g. Zoram Tax & Accounting Consultancy"
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Phone / WhatsApp Number
               </label>
               <input
@@ -386,12 +386,12 @@ export function ConsultantBillingView({
                 value={firmPhone}
                 onChange={(e) => setFirmPhone(e.target.value)}
                 placeholder="+91 98620 ..."
-                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Office Address
               </label>
               <input
@@ -399,12 +399,12 @@ export function ConsultantBillingView({
                 value={firmAddress}
                 onChange={(e) => setFirmAddress(e.target.value)}
                 placeholder="e.g. Dawrpui Veng, Aizawl, Mizoram - 796001"
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                 UPI ID (GPay / PhonePe / Paytm)
               </label>
               <input
@@ -412,19 +412,19 @@ export function ConsultantBillingView({
                 value={firmUpiId}
                 onChange={(e) => setFirmUpiId(e.target.value)}
                 placeholder="e.g. yourname@okicici"
-                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
               />
             </div>
           </div>
 
           {/* QR Code Upload Area */}
-          <div className="pt-4 border-t border-slate-200">
-            <label className="block text-xs font-semibold text-slate-700 mb-2">
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
               GPay / PhonePe QR Code Image
             </label>
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
               {qrDataUrl ? (
-                <div className="relative bg-white border border-slate-300 rounded-lg p-2.5">
+                <div className="relative bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5">
                   <img
                     src={qrDataUrl}
                     alt="Uploaded UPI QR Code"
@@ -433,7 +433,7 @@ export function ConsultantBillingView({
                   />
                 </div>
               ) : (
-                <div className="w-40 h-40 border border-dashed border-slate-300 rounded-lg bg-slate-50 flex flex-col items-center justify-center text-xs text-slate-500 p-3 text-center">
+                <div className="w-40 h-40 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800/60 flex flex-col items-center justify-center text-xs text-slate-500 dark:text-slate-400 p-3 text-center">
                   <QrCode className="w-7 h-7 text-slate-400 mb-1.5" />
                   <span>No QR uploaded</span>
                 </div>
@@ -450,7 +450,7 @@ export function ConsultantBillingView({
                     Generate QR from UPI ID
                   </button>
 
-                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
                     {qrDataUrl ? 'Replace QR Image' : 'Upload QR Image'}
                     <input
@@ -470,23 +470,23 @@ export function ConsultantBillingView({
                         onUpdateFirmSettings({ qrCodeDataUrl: '' });
                         setSettingsSavedMsg('QR Code removed.');
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-600 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-600 dark:text-rose-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/80 rounded-md hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       Remove QR
                     </button>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 max-w-md">
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
                   Updating your UPI ID automatically generates a scannable GPay/PhonePe/Paytm QR code, or you can upload your own cropped QR screenshot. It embeds directly into every Fee Bill.
                 </p>
-                {qrError && <p className="text-xs text-red-600">{qrError}</p>}
+                {qrError && <p className="text-xs text-red-600 dark:text-rose-400">{qrError}</p>}
               </div>
             </div>
           </div>
 
           {settingsSavedMsg && (
-            <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3.5 py-2.5">
+            <div className="text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 rounded-md px-3.5 py-2.5">
               {settingsSavedMsg}
             </div>
           )}
@@ -495,13 +495,13 @@ export function ConsultantBillingView({
             <button
               type="button"
               onClick={() => setSubTab('dashboard')}
-              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
             >
               Back to Fee Dashboard
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+              className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 cursor-pointer"
             >
               Save Firm Settings
             </button>
@@ -512,14 +512,14 @@ export function ConsultantBillingView({
           {/* Prompt if QR not uploaded yet */}
           {!firmSettings.qrCodeDataUrl && (
             <div className="k9-surface px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-slate-700">
+              <div className="text-xs text-slate-700 dark:text-slate-300">
                 Upload your GPay / PhonePe QR Code in Firm Settings so every Fee Bill is
                 ready for instant WhatsApp payment collection.
               </div>
               <button
                 type="button"
                 onClick={() => setSubTab('settings')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-md hover:bg-teal-100 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/50 whitespace-nowrap cursor-pointer"
               >
                 <QrCode className="w-3.5 h-3.5" />
                 Upload QR Code
@@ -529,54 +529,54 @@ export function ConsultantBillingView({
 
           {/* 4-Column Monthly Earnings Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
-              <div className="text-xs font-medium text-slate-500">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Total Monthly Billing ({formatMonthLabel(selectedMonth)})
               </div>
-              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-slate-100">
                 {formatINR(totals.totalBilling)}
               </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-500 dark:text-slate-400">
                 Across {shops.length} active {shops.length === 1 ? 'client' : 'clients'}
               </div>
             </div>
 
-            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
-              <div className="text-xs font-medium text-slate-500">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Earnings Collected (Paid)
               </div>
-              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-emerald-700">
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
                 {formatINR(totals.collected)}
               </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
                 {totals.paidCount} of {shops.length} clients paid
               </div>
             </div>
 
-            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
-              <div className="text-xs font-medium text-slate-500">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Pending Receivables (Unpaid)
               </div>
               <div
                 className={`mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${
-                  totals.pending > 0 ? 'text-amber-700' : 'text-emerald-700'
+                  totals.pending > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'
                 }`}
               >
                 {formatINR(totals.pending)}
               </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
                 {shops.length - totals.paidCount} clients pending payment
               </div>
             </div>
 
-            <div className="k9-surface p-5 transition-colors hover:border-slate-300">
-              <div className="text-xs font-medium text-slate-500">
+            <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 GST Return Filing Progress
               </div>
-              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
+              <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-slate-100">
                 {totals.gstr3bFiled} / {shops.length}
               </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 text-xs text-slate-600 font-mono tabular-nums">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                 GSTR-1: {totals.gstr1Filed}/{shops.length} · GSTR-3B: {totals.gstr3bFiled}/
                 {shops.length}
               </div>
@@ -585,12 +585,12 @@ export function ConsultantBillingView({
 
           {/* Client Fee & Filing Status Table */}
           <section className="k9-surface overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   Client Fee &amp; Filing Tracker — {formatMonthLabel(selectedMonth)}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Click any filing or payment status to toggle, edit monthly fees inline, or
                   generate a WhatsApp-ready Fee Bill
                 </p>
@@ -599,7 +599,7 @@ export function ConsultantBillingView({
 
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="px-4 py-2.5 text-left font-semibold">Client Shop</th>
                     <th className="px-4 py-2.5 text-center font-semibold">GSTR-1</th>
@@ -613,15 +613,15 @@ export function ConsultantBillingView({
                     <th className="px-4 py-2.5 text-right font-semibold">Fee Bill</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
                         <div>No client shops registered yet.</div>
                         <button
                           type="button"
                           onClick={onGoToClients}
-                          className="mt-3 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+                          className="mt-3 px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 cursor-pointer"
                         >
                           Add Client Shop
                         </button>
@@ -637,12 +637,12 @@ export function ConsultantBillingView({
                         row.paymentStatus === 'Paid' ? 'Unpaid' : 'Paid';
 
                       return (
-                        <tr key={row.shop.id} className="hover:bg-slate-50/70">
+                        <tr key={row.shop.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                           <td className="px-4 py-3">
-                            <div className="font-semibold text-slate-900">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
                               {row.shop.shopName}
                             </div>
-                            <div className="text-slate-500 mt-0.5">
+                            <div className="text-slate-500 dark:text-slate-400 mt-0.5">
                               {row.shop.ownerName} ·{' '}
                               <span className="font-mono">{row.shop.gstin}</span> ·{' '}
                               {row.shop.registrationType === 'COMPOSITION'
@@ -668,8 +668,8 @@ export function ConsultantBillingView({
                               }
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                                 row.gstr1Status === 'Filed'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/80 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                                  : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
                               }`}
                             >
                               {row.gstr1Status === 'Filed' ? (
@@ -697,8 +697,8 @@ export function ConsultantBillingView({
                               }
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                                 row.gstr3bStatus === 'Filed'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/80 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                                  : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
                               }`}
                             >
                               {row.gstr3bStatus === 'Filed' ? (
@@ -726,7 +726,7 @@ export function ConsultantBillingView({
                                     feeAmount: val,
                                   });
                                 }}
-                                className="w-24 px-2 py-1 text-right font-mono tabular-nums font-semibold text-slate-900 bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                                className="w-24 px-2 py-1 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                               />
                             </div>
                           </td>
@@ -746,7 +746,7 @@ export function ConsultantBillingView({
                               className={`inline-flex items-center gap-1 px-3 py-1 rounded text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                                 row.paymentStatus === 'Paid'
                                   ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
-                                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700/80 hover:bg-amber-100 dark:hover:bg-amber-900/50'
                               }`}
                             >
                               {row.paymentStatus}
@@ -757,7 +757,7 @@ export function ConsultantBillingView({
                             <button
                               type="button"
                               onClick={() => setBillShopId(row.shop.id)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors cursor-pointer"
                             >
                               <FileText className="w-3.5 h-3.5" />
                               Fee Bill (PDF/Img)

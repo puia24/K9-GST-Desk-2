@@ -76,10 +76,10 @@ export function FeeBillModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-start justify-center overflow-y-auto p-4 sm:p-6">
-      <div className="bg-white border border-slate-200 rounded-lg w-full max-w-3xl overflow-hidden my-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-full max-w-3xl overflow-hidden my-auto">
         {/* Modal Top Toolbar */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
-          <div className="text-sm font-semibold text-slate-900">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70">
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Service Fee Bill · {shop.shopName}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -87,7 +87,7 @@ export function FeeBillModal({
               type="button"
               disabled={exportingImage}
               onClick={handleDownloadImage}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-teal-600 rounded-md hover:bg-teal-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               <ImageIcon className="w-3.5 h-3.5" />
               {exportingImage ? 'Rendering...' : 'Download Image (WhatsApp)'}
@@ -96,7 +96,7 @@ export function FeeBillModal({
             <button
               type="button"
               onClick={() => exportFeeBillPdf(firm, shop, billPayload)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Download PDF
@@ -105,7 +105,7 @@ export function FeeBillModal({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               Print
@@ -115,7 +115,7 @@ export function FeeBillModal({
               type="button"
               onClick={onClose}
               aria-label="Close fee bill preview"
-              className="p-2 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-200/60 cursor-pointer"
+              className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 rounded-md hover:bg-slate-200/60 dark:hover:bg-slate-700/60 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -123,31 +123,31 @@ export function FeeBillModal({
         </div>
 
         {/* Quick Customization Bar */}
-        <div className="no-print px-5 py-3.5 bg-white border-b border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div className="no-print px-5 py-3.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-3">
-            <label className="block text-xs font-medium text-slate-500 mb-1">
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
               Bill No
             </label>
             <input
               type="text"
               value={billNo}
               onChange={(e) => setBillNo(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
+              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
           <div className="sm:col-span-6">
-            <label className="block text-xs font-medium text-slate-500 mb-1">
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
               Service Description
             </label>
             <input
               type="text"
               value={serviceDescription}
               onChange={(e) => setServiceDescription(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
+              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
           <div className="sm:col-span-3">
-            <label className="block text-xs font-medium text-slate-500 mb-1">
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
               Amount (Rs.)
             </label>
             <input
@@ -156,14 +156,14 @@ export function FeeBillModal({
               step="50"
               value={amountStr}
               onChange={(e) => setAmountStr(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums border border-slate-300 rounded-md"
+              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
         </div>
 
         {/* Printable Service Fee Bill Preview */}
-        <div className="p-4 sm:p-6 bg-slate-100/70">
-          <div className="print-only-container bg-white border border-slate-300 max-w-[640px] mx-auto overflow-hidden">
+        <div className="p-4 sm:p-6 bg-slate-100/70 dark:bg-slate-950/70">
+          <div className="print-only-container bg-white text-slate-900 border border-slate-300 max-w-[640px] mx-auto overflow-hidden">
             {/* Firm Header */}
             <div className="bg-slate-900 text-white px-6 py-5">
               <h2 className="text-lg font-bold tracking-tight">

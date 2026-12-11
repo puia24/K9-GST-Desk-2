@@ -510,17 +510,17 @@ export function LedgerEntryView({
 
   if (!shop) {
     return (
-      <div className="bg-white border border-slate-200 rounded-lg p-10 text-center max-w-xl mx-auto mt-10">
-        <h2 className="text-lg font-semibold text-slate-900">
+      <div className="bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-800 rounded-lg p-10 text-center max-w-xl mx-auto mt-10">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
           No Client Shop Selected
         </h2>
-        <p className="text-sm text-slate-600 mt-2">
+        <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
           Add a client shop first before recording Purchase or Sales invoices.
         </p>
         <button
           type="button"
           onClick={onGoToClients}
-          className="mt-5 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+          className="mt-5 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 cursor-pointer"
         >
           Go to Client Shops
         </button>
@@ -531,22 +531,22 @@ export function LedgerEntryView({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Purchase &amp; Sales Entry
           </h1>
-          <div className="mt-1 text-xs text-slate-600">
+          <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
             {shop.stateName} (Code {shop.stateCode}) ·{' '}
             {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-3 py-1.5">
+          <div className="flex items-center gap-2 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5">
             <label
               htmlFor="ledger-month-picker"
-              className="text-xs font-medium text-slate-500"
+              className="text-xs font-medium text-slate-500 dark:text-slate-400"
             >
               Period
             </label>
@@ -560,7 +560,7 @@ export function LedgerEntryView({
                   if (!editingId) setDate(`${e.target.value}-15`);
                 }
               }}
-              className="text-xs font-mono font-medium text-slate-900 bg-transparent focus:outline-none cursor-pointer"
+              className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"
             />
           </div>
           <FigureRoundOffControl id="ledger-round-off-select" />
@@ -570,26 +570,26 @@ export function LedgerEntryView({
       {/* Period ITC & Cash Ledger Live Balance Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="k9-surface px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Purchase ITC Credit ({selectedMonth})
           </div>
-          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-emerald-700">
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
             {isComposition ? `${formatINR(0)} (Not Eligible)` : formatINR(ledgerBalances.purchaseItc)}
           </div>
         </div>
         <div className="k9-surface px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Electronic Cash Ledger / PMT-06 ({selectedMonth})
           </div>
-          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-teal-800">
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-teal-800 dark:text-teal-300">
             {formatINR(ledgerBalances.cashCredit)}
           </div>
         </div>
         <div className="k9-surface px-5 py-4">
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Sales Output Tax ({selectedMonth})
           </div>
-          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-slate-900">
+          <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-slate-100">
             {formatINR(ledgerBalances.outputTax)}
           </div>
         </div>
@@ -616,14 +616,14 @@ export function LedgerEntryView({
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {editingId
                 ? 'Edit Entry'
                 : isCompositionSale
                   ? 'Record Bill of Supply (Composition Sales)'
                   : 'Record New GST Invoice'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {isComposition
                 ? 'Composition Taxable Person — Sales collect 0% GST (Bill of Supply); 1% tax is computed quarterly on CMP-08'
                 : `Auto-calculates CGST + SGST for ${shop.stateName} (Code ${shop.stateCode}) or IGST for outside ${shop.stateName}`}
@@ -631,7 +631,7 @@ export function LedgerEntryView({
           </div>
 
           {/* Entry Category Segmented Selector */}
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
             {(isComposition
               ? ([
                   { id: 'SALES_B2C', label: 'Sales (Bill of Supply)' },
@@ -653,8 +653,8 @@ export function LedgerEntryView({
                 }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   category === opt.id
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {opt.label}
@@ -665,7 +665,7 @@ export function LedgerEntryView({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Invoice No *
             </label>
             <input
@@ -675,24 +675,24 @@ export function LedgerEntryView({
               placeholder={
                 category === 'PURCHASE_B2B' ? 'e.g. SUP/26-27/104' : 'e.g. INV/26-27/105'
               }
-              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Invoice Date *
             </label>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               {category === 'PURCHASE_B2B'
                 ? 'Supplier Name'
                 : category === 'SALES_B2B'
@@ -708,12 +708,12 @@ export function LedgerEntryView({
                   ? 'Walk-in Retail Customer'
                   : 'e.g. Aizawl Traders Pvt Ltd'
               }
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Party GSTIN {category === 'SALES_B2C' ? '(Not Required for B2C)' : '*'}
             </label>
             <input
@@ -726,15 +726,15 @@ export function LedgerEntryView({
               }
               className={`w-full px-3 py-2 text-sm font-mono uppercase border rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 ${
                 category === 'SALES_B2C'
-                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                  : 'bg-white border-slate-300 text-slate-900'
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-800 cursor-not-allowed'
+                  : 'bg-white dark:bg-slate-800/90 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100'
               }`}
             />
             {category !== 'SALES_B2C' && gstinValidation && !gstinValidation.valid && (
-              <p className="mt-1 text-xs text-red-600">{gstinValidation.error}</p>
+              <p className="mt-1 text-xs text-red-600 dark:text-rose-400">{gstinValidation.error}</p>
             )}
             {category !== 'SALES_B2C' && gstinValidation?.valid && (
-              <p className="mt-1 text-xs text-emerald-700">
+              <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
                 Valid GSTIN · {gstinValidation.stateCode} ({gstinValidation.stateName})
               </p>
             )}
@@ -743,13 +743,13 @@ export function LedgerEntryView({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Place of Supply / Party State *
             </label>
             <select
               value={partyStateCode}
               onChange={(e) => setPartyStateCode(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
             >
               {INDIAN_STATES.map((st) => (
                 <option key={st.code} value={st.code}>
@@ -760,7 +760,7 @@ export function LedgerEntryView({
           </div>
 
           <div className="sm:col-span-1 lg:col-span-3">
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Invoice Description / Remarks (Optional)
             </label>
             <input
@@ -768,21 +768,21 @@ export function LedgerEntryView({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="e.g. Mixed Hardware, Electrical & Plumbing Supplies"
-              className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
         </div>
 
         {/* Multi-Rate Tax Slab Breakdown */}
-        <div className="border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-semibold text-slate-900">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 {isCompositionSale
                   ? 'Bill of Supply Items Breakdown'
                   : 'Multi-Rate GST Breakdown (Tax Slabs)'}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {isCompositionSale
                   ? 'Add line items — typing Item Particulars auto-fills HSN / SAC'
                   : 'Add one row per GST slab (0%, 5%, 12%, 18%, 28%, 40%) — typing Item Particulars auto-fills HSN/SAC & GST %'}
@@ -791,7 +791,7 @@ export function LedgerEntryView({
             <button
               type="button"
               onClick={addSlabRow}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-white border border-teal-300 rounded-md hover:bg-teal-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-800/90 border border-teal-300 dark:border-teal-700 rounded-md hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               {isCompositionSale ? 'Add Item Row' : 'Add Tax Slab'}
@@ -800,7 +800,7 @@ export function LedgerEntryView({
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className="bg-white text-slate-600 border-b border-slate-200">
+              <thead className="bg-white dark:bg-slate-800/90 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="px-3 py-2 text-center font-semibold w-10">#</th>
                   {!isCompositionSale && (
@@ -813,7 +813,7 @@ export function LedgerEntryView({
                   </th>
                   <th className="px-3 py-2 text-left font-semibold min-w-[200px]">
                     Item / Slab Particulars{' '}
-                    <span className="font-normal text-teal-700">
+                    <span className="font-normal text-teal-700 dark:text-teal-400">
                       (Auto-fills HSN &amp; GST %)
                     </span>
                   </th>
@@ -844,12 +844,12 @@ export function LedgerEntryView({
                   <th className="px-2 py-2 w-10" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 bg-white">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-800/90">
                 {slabRows.map((row, idx) => {
                   const calc = computedSlabs[idx];
                   return (
                     <tr key={row.id}>
-                      <td className="px-3 py-2 text-center font-mono tabular-nums text-slate-500">
+                      <td className="px-3 py-2 text-center font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {idx + 1}
                       </td>
                       {!isCompositionSale && (
@@ -862,7 +862,7 @@ export function LedgerEntryView({
                                 gstRate: Number(e.target.value) as GstRate,
                               })
                             }
-                            className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
                           >
                             {GST_RATES.map((rate) => (
                               <option key={rate} value={rate}>
@@ -881,12 +881,12 @@ export function LedgerEntryView({
                               updateSlabRow(row.id, { hsnCode: e.target.value })
                             }
                             placeholder="Auto"
-                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                           />
                           {autoMatchedSlabId === row.id && row.hsnCode && (
                             <span
                               title="Auto-filled from particulars"
-                              className="ml-1 text-[10px] font-semibold text-teal-700 bg-teal-50 px-1 rounded shrink-0"
+                              className="ml-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-1 rounded shrink-0"
                             >
                               Auto
                             </span>
@@ -913,7 +913,7 @@ export function LedgerEntryView({
                               ? 'e.g. Revolver, 12 Bore Rifle, Ammunition...'
                               : 'e.g. Paint, Cement, Medicines, Cigarettes...'
                           }
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                         />
                       </td>
                       <td className="px-2 py-2">
@@ -929,26 +929,26 @@ export function LedgerEntryView({
                             })
                           }
                           placeholder="0.00"
-                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums text-right bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                         />
                       </td>
                       {!isCompositionSale && calc && (
                         <>
                           {isInterState ? (
-                            <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                               {formatINR(calc.igst)}
                             </td>
                           ) : (
                             <>
-                              <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                              <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                 {formatINR(calc.cgst)}
                               </td>
-                              <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                              <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                 {formatINR(calc.sgst)}
                               </td>
                             </>
                           )}
-                          <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                          <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                             {formatINR(calc.totalAmount)}
                           </td>
                         </>
@@ -959,7 +959,7 @@ export function LedgerEntryView({
                           disabled={slabRows.length <= 1}
                           title="Remove Tax Slab"
                           onClick={() => removeSlabRow(row.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-30 disabled:cursor-not-allowed rounded cursor-pointer"
+                          className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-rose-400 disabled:opacity-30 disabled:cursor-not-allowed rounded cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -972,9 +972,9 @@ export function LedgerEntryView({
           </div>
 
           {activeFocusedSlab && activeSlabSuggestions.length > 0 && (
-            <div className="bg-slate-50 border-t border-slate-200 px-4 py-2.5 space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+            <div className="bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 px-4 py-2.5 space-y-1.5">
+              <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                 <span>
                   HSN/SAC &amp; GST Suggestions (click to fill row):
                 </span>
@@ -988,14 +988,14 @@ export function LedgerEntryView({
                       e.preventDefault();
                       applySuggestionToSlab(activeFocusedSlab.id, sug);
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white border border-slate-200 rounded hover:border-teal-600 hover:bg-teal-50/50 text-slate-800 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-800 rounded hover:border-teal-600 hover:bg-teal-50/50 dark:hover:bg-teal-950/45 text-slate-800 dark:text-slate-200 transition-colors cursor-pointer"
                   >
                     <span className="font-medium">{sug.matchedLabel}</span>
-                    <span className="font-mono text-[11px] text-teal-800 bg-teal-50 px-1 rounded">
+                    <span className="font-mono text-[11px] text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 px-1 rounded">
                       {sug.hsnSac}
                     </span>
                     {!isCompositionSale && (
-                      <span className="font-mono text-[11px] text-slate-600">
+                      <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
                         {sug.gstRate}%
                       </span>
                     )}
@@ -1007,11 +1007,11 @@ export function LedgerEntryView({
         </div>
 
         {/* Live GST Auto-Calculation Strip */}
-        <div className="bg-slate-50 border border-slate-200 rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-4">
           {isCompositionSale ? (
             <>
-              <div className="text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">
+              <div className="text-xs text-slate-700 dark:text-slate-300">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
                   Bill of Supply (Composition Scheme)
                 </span>
                 <span className="mx-2 text-slate-400">·</span>
@@ -1020,16 +1020,16 @@ export function LedgerEntryView({
                 </span>
               </div>
               <div className="text-xs font-mono tabular-nums">
-                <span className="text-slate-500">Total Bill Value: </span>
-                <span className="text-sm font-bold text-teal-800">
+                <span className="text-slate-500 dark:text-slate-400">Total Bill Value: </span>
+                <span className="text-sm font-bold text-teal-800 dark:text-teal-300">
                   {formatINR(taxPreview.totalAmount)}
                 </span>
               </div>
             </>
           ) : (
             <>
-              <div className="text-xs text-slate-600">
-                <span className="font-semibold text-slate-900">
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
                   {taxPreview.isInterState
                     ? `Inter-State Supply (Outside ${shop.stateName})`
                     : `Intra-State Supply (Within ${shop.stateName} · Code ${shop.stateCode})`}
@@ -1041,7 +1041,7 @@ export function LedgerEntryView({
                   {taxPreview.isInterState ? 'IGST applied' : 'CGST + SGST applied'}
                 </span>
                 {isComposition && category === 'PURCHASE_B2B' && (
-                  <span className="ml-2 text-amber-700 font-medium">
+                  <span className="ml-2 text-amber-700 dark:text-amber-400 font-medium">
                     · Note: No ITC eligible under Composition Scheme
                   </span>
                 )}
@@ -1049,32 +1049,32 @@ export function LedgerEntryView({
 
               <div className="flex flex-wrap items-center gap-5 text-xs font-mono tabular-nums">
                 <div>
-                  <span className="text-slate-500">Taxable: </span>
-                  <span className="font-semibold text-slate-900">
+                  <span className="text-slate-500 dark:text-slate-400">Taxable: </span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {formatINR(taxPreview.taxableValue)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500">CGST: </span>
-                  <span className="font-semibold text-slate-900">
+                  <span className="text-slate-500 dark:text-slate-400">CGST: </span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {formatINR(taxPreview.cgst)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500">SGST: </span>
-                  <span className="font-semibold text-slate-900">
+                  <span className="text-slate-500 dark:text-slate-400">SGST: </span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {formatINR(taxPreview.sgst)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500">IGST: </span>
-                  <span className="font-semibold text-slate-900">
+                  <span className="text-slate-500 dark:text-slate-400">IGST: </span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
                     {formatINR(taxPreview.igst)}
                   </span>
                 </div>
-                <div className="pl-3 border-l border-slate-300">
-                  <span className="text-slate-500">Grand Invoice Total: </span>
-                  <span className="text-sm font-bold text-teal-800">
+                <div className="pl-3 border-l border-slate-300 dark:border-slate-700">
+                  <span className="text-slate-500 dark:text-slate-400">Grand Invoice Total: </span>
+                  <span className="text-sm font-bold text-teal-800 dark:text-teal-300">
                     {formatINR(taxPreview.totalAmount)}
                   </span>
                 </div>
@@ -1084,12 +1084,12 @@ export function LedgerEntryView({
         </div>
 
         {formError && (
-          <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3.5 py-2.5">
+          <div className="text-xs font-medium text-red-700 dark:text-rose-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/80 rounded-md px-3.5 py-2.5">
             {formError}
           </div>
         )}
         {formSuccess && (
-          <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3.5 py-2.5">
+          <div className="text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 rounded-md px-3.5 py-2.5">
             {formSuccess}
           </div>
         )}
@@ -1099,14 +1099,14 @@ export function LedgerEntryView({
             <button
               type="button"
               onClick={() => resetForm()}
-              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
             >
               Cancel Edit
             </button>
           )}
           <button
             type="submit"
-            className="px-5 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+            className="px-5 py-2.5 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors cursor-pointer"
           >
             {editingId ? 'Update Invoice' : 'Save Invoice to Ledger'}
           </button>
@@ -1115,9 +1115,9 @@ export function LedgerEntryView({
 
       {/* Recorded Invoices Ledger Table */}
       <section className="k9-surface overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
               {(
                 [
                   { id: 'ALL', label: 'All' },
@@ -1132,8 +1132,8 @@ export function LedgerEntryView({
                   onClick={() => setFilterCategory(tab.id)}
                   className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap cursor-pointer ${
                     filterCategory === tab.id
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -1141,14 +1141,14 @@ export function LedgerEntryView({
               ))}
             </div>
 
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
               <button
                 type="button"
                 onClick={() => setPeriodScope('MONTH')}
                 className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
                   periodScope === 'MONTH'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {selectedMonth}
@@ -1158,8 +1158,8 @@ export function LedgerEntryView({
                 onClick={() => setPeriodScope('ALL')}
                 className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
                   periodScope === 'ALL'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 All Months
@@ -1226,7 +1226,7 @@ export function LedgerEntryView({
             <button
               type="button"
               onClick={() => clientJsonInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-md hover:bg-teal-100 whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/50 whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
               Import Client Offline JSON
@@ -1238,20 +1238,20 @@ export function LedgerEntryView({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search invoice, party, GSTIN..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
               />
             </div>
           </div>
         </div>
         {clientImportMsg && (
-          <div className="px-5 py-2.5 bg-teal-50/70 border-b border-teal-200 text-xs font-medium text-teal-900">
+          <div className="px-5 py-2.5 bg-teal-50/70 dark:bg-teal-950/45 border-b border-teal-200 dark:border-teal-800/80 text-xs font-medium text-teal-900 dark:text-teal-200">
             {clientImportMsg}
           </div>
         )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="px-4 py-2.5 text-left font-semibold">Date</th>
                 <th className="px-4 py-2.5 text-left font-semibold">Type</th>
@@ -1267,10 +1267,10 @@ export function LedgerEntryView({
                 <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {shopInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={12} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                     No matching invoices found. Use the form above to record a Purchase or
                     Sales invoice.
                   </td>
@@ -1285,28 +1285,28 @@ export function LedgerEntryView({
                         : 'Sales B2C';
                   const typeTone =
                     inv.category === 'PURCHASE_B2B'
-                      ? 'text-emerald-700'
-                      : 'text-slate-900';
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-900 dark:text-slate-100';
 
                   return (
-                    <tr key={inv.id} className="hover:bg-slate-50/70">
+                    <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                       <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
                         {inv.date}
                       </td>
                       <td className={`px-4 py-2.5 font-semibold whitespace-nowrap ${typeTone}`}>
                         {typeLabel}
                       </td>
-                      <td className="px-4 py-2.5 font-mono font-medium text-slate-900 whitespace-nowrap">
+                      <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         <div>{inv.invoiceNo}</div>
                         {inv.source === 'CLIENT' && (
-                          <div className="text-[10px] font-sans font-medium text-teal-700">
+                          <div className="text-[10px] font-sans font-medium text-teal-700 dark:text-teal-400">
                             Via Client{inv.createdByEmail ? ` · ${inv.createdByEmail}` : ''}
                           </div>
                         )}
                       </td>
                       <td className="px-4 py-2.5">
-                        <div className="font-medium text-slate-900">{inv.partyName}</div>
-                        <div className="font-mono text-slate-500">
+                        <div className="font-medium text-slate-900 dark:text-slate-100">{inv.partyName}</div>
+                        <div className="font-mono text-slate-500 dark:text-slate-400">
                           {inv.partyGstin || 'Unregistered'}
                         </div>
                       </td>
@@ -1328,7 +1328,7 @@ export function LedgerEntryView({
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                         {formatINR(inv.igst)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-900">
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                         {formatINR(inv.totalAmount)}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
@@ -1337,7 +1337,7 @@ export function LedgerEntryView({
                             type="button"
                             title="Print / Download Tax Invoice"
                             onClick={() => onPreviewInvoice(inv)}
-                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded cursor-pointer"
+                            className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
@@ -1345,7 +1345,7 @@ export function LedgerEntryView({
                             type="button"
                             title="Edit Invoice"
                             onClick={() => startEdit(inv)}
-                            className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-slate-100 rounded cursor-pointer"
+                            className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
@@ -1353,7 +1353,7 @@ export function LedgerEntryView({
                             type="button"
                             title="Delete Invoice"
                             onClick={() => onDeleteInvoice(inv.id)}
-                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-rose-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1370,24 +1370,24 @@ export function LedgerEntryView({
 
       {/* Electronic Cash Ledger (PMT-06 Challan Credits) */}
       <section className="k9-surface overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Electronic Cash Ledger Credits (PMT-06 Challans)
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Tax deposits imported from PMT-06 PDFs or spreadsheets for{' '}
               {periodScope === 'MONTH' ? selectedMonth : 'all periods'}
             </p>
           </div>
-          <span className="text-xs font-mono text-slate-600">
+          <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
             {shopChallans.length} {shopChallans.length === 1 ? 'Challan' : 'Challans'}
           </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="px-4 py-2.5 text-left font-semibold">Date</th>
                 <th className="px-4 py-2.5 text-left font-semibold">CPIN / Challan No</th>
@@ -1399,25 +1399,25 @@ export function LedgerEntryView({
                 <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
               {shopChallans.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
                     No PMT-06 Challan credits recorded yet. Upload a PMT-06 PDF or image above to credit the Electronic Cash Ledger.
                   </td>
                 </tr>
               ) : (
                 shopChallans.map((ch) => (
-                  <tr key={ch.id} className="hover:bg-slate-50/70">
+                  <tr key={ch.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
                       {ch.date}
                     </td>
-                    <td className="px-4 py-2.5 font-mono font-medium text-slate-900 whitespace-nowrap">
+                    <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                       {ch.challanNo}
                     </td>
                     <td className="px-4 py-2.5">
-                      <div className="font-medium text-slate-900">{ch.partyOrBank}</div>
-                      {ch.notes && <div className="text-slate-500">{ch.notes}</div>}
+                      <div className="font-medium text-slate-900 dark:text-slate-100">{ch.partyOrBank}</div>
+                      {ch.notes && <div className="text-slate-500 dark:text-slate-400">{ch.notes}</div>}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                       {formatINR(ch.igst)}
@@ -1428,7 +1428,7 @@ export function LedgerEntryView({
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                       {formatINR(ch.sgst)}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-teal-800">
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-teal-800 dark:text-teal-300">
                       {formatINR(ch.totalAmount)}
                     </td>
                     <td className="px-4 py-2.5 text-right">
@@ -1436,7 +1436,7 @@ export function LedgerEntryView({
                         type="button"
                         title="Delete Challan Credit"
                         onClick={() => onDeleteChallan(ch.id)}
-                        className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-rose-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

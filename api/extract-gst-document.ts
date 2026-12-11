@@ -5,6 +5,8 @@ interface VercelLikeRequest extends IncomingMessage {
   body?: unknown;
 }
 
+type PreferredAiModel = 'auto' | 'gemini-3.1-flash-lite' | 'gemini-4-hydrogen';
+
 interface ExtractRequestBody {
   fileBase64?: string;
   mimeType?: string;
@@ -13,6 +15,7 @@ interface ExtractRequestBody {
   shopGstin?: string;
   shopStateCode?: string;
   importMode?: 'PURCHASE' | 'SALES' | 'AUTO';
+  preferredModel?: PreferredAiModel;
 }
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -22,6 +25,210 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/webp',
 ]);
+
+interface ParsedGeminiError {
+  statusCode: number;
+  statusText: string;
+  message: string;
+}
+
+let hydrogenQuotaCooldownUntil = 0;
+let flashLiteQuotaCooldownUntil = 0;
+
+function parseGeminiErrorDetails(err: unknown): ParsedGeminiError {
+  const errObj = err as {
+    status?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  let statusCode =
+    typeof errObj?.status === 'number'
+      ? errObj.status
+      : typeof errObj?.code === 'number'
+        ? errObj.code
+        : 500;
+  let statusText = '';
+  let message =
+    err instanceof Error
+      ? err.message
+      : typeof errObj?.message === 'string'
+        ? errObj.message
+        : 'Failed to process document with Gemini API.';
+
+  const trimmed = message.trim();
+  const jsonStart = trimmed.indexOf('{');
+  const jsonEnd = trimmed.lastIndexOf('}');
+  if (jsonStart >= 0 && jsonEnd > jsonStart) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(jsonStart, jsonEnd + 1)) as {
+        error?: { code?: number; message?: string; status?: string };
+        code?: number;
+        message?: string;
+        status?: string;
+      };
+      const inner = parsed.error ?? parsed;
+      if (typeof inner.code === 'number') {
+        statusCode = inner.code;
+      }
+      if (typeof inner.status === 'string') {
+        statusText = inner.status;
+      }
+      if (typeof inner.message === 'string' && inner.message.trim()) {
+        message = inner.message.trim();
+      }
+    } catch {
+      // Keep original message if not valid JSON
+    }
+  }
+
+  const lowerMsg = message.toLowerCase();
+  if (
+    statusCode === 500 &&
+    (lowerMsg.includes('exceeded your current quota') ||
+      lowerMsg.includes('quota exceeded') ||
+      lowerMsg.includes('rate limit'))
+  ) {
+    statusCode = 429;
+    if (!statusText) statusText = 'RESOURCE_EXHAUSTED';
+  }
+
+  return { statusCode, statusText, message };
+}
+
+function isQuotaOrRateLimitError(details: ParsedGeminiError): boolean {
+  if (details.statusCode === 429) return true;
+  if (details.statusText.toUpperCase() === 'RESOURCE_EXHAUSTED') return true;
+  const lower = details.message.toLowerCase();
+  return (
+    lower.includes('exceeded your current quota') ||
+    lower.includes('quota exceeded') ||
+    lower.includes('free_tier')
+  );
+}
+
+function isDailyQuotaExhausted(details: ParsedGeminiError): boolean {
+  const lower = details.message.toLowerCase();
+  return (
+    lower.includes('per day') ||
+    lower.includes('perday') ||
+    lower.includes('free_tier_requests') ||
+    lower.includes('limit: 20')
+  );
+}
+
+function isTransientServerError(details: ParsedGeminiError): boolean {
+  if ([500, 502, 503, 504].includes(details.statusCode)) {
+    return true;
+  }
+  const upperStatus = details.statusText.toUpperCase();
+  if (
+    upperStatus === 'UNAVAILABLE' ||
+    upperStatus === 'INTERNAL' ||
+    upperStatus === 'DEADLINE_EXCEEDED'
+  ) {
+    return true;
+  }
+  const lowerMsg = details.message.toLowerCase();
+  return (
+    lowerMsg.includes('high demand') ||
+    lowerMsg.includes('overloaded') ||
+    lowerMsg.includes('unavailable') ||
+    lowerMsg.includes('temporarily') ||
+    lowerMsg.includes('econnreset') ||
+    lowerMsg.includes('etimedout') ||
+    lowerMsg.includes('fetch failed')
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function generateWithRetryAndFallback(
+  ai: GoogleGenAI,
+  preferredModel: PreferredAiModel,
+  params: {
+    contents: {
+      parts: Array<
+        | { inlineData: { mimeType: string; data: string } }
+        | { text: string }
+      >;
+    };
+    config: {
+      systemInstruction: string;
+      responseMimeType: string;
+      responseSchema: Record<string, unknown>;
+    };
+  }
+) {
+  const now = Date.now();
+  const hydrogenReady = now >= hydrogenQuotaCooldownUntil;
+  const flashLiteReady = now >= flashLiteQuotaCooldownUntil;
+
+  let modelsToTry: Array<{ model: string; maxAttempts: number }>;
+
+  if (preferredModel === 'gemini-3.1-flash-lite') {
+    modelsToTry = [
+      { model: 'gemini-3.1-flash-lite', maxAttempts: 2 },
+      ...(hydrogenReady ? [{ model: 'gemini-4-hydrogen', maxAttempts: 1 }] : []),
+    ];
+  } else if (preferredModel === 'gemini-4-hydrogen') {
+    modelsToTry = [
+      { model: 'gemini-4-hydrogen', maxAttempts: 2 },
+      ...(flashLiteReady ? [{ model: 'gemini-3.1-flash-lite', maxAttempts: 1 }] : []),
+    ];
+  } else {
+    if (!hydrogenReady && flashLiteReady) {
+      modelsToTry = [{ model: 'gemini-3.1-flash-lite', maxAttempts: 2 }];
+    } else if (!flashLiteReady && hydrogenReady) {
+      modelsToTry = [{ model: 'gemini-4-hydrogen', maxAttempts: 2 }];
+    } else {
+      modelsToTry = [
+        { model: 'gemini-3.1-flash-lite', maxAttempts: 2 },
+        { model: 'gemini-4-hydrogen', maxAttempts: 2 },
+      ];
+    }
+  }
+
+  let lastError: unknown;
+
+  for (const target of modelsToTry) {
+    for (let attempt = 0; attempt < target.maxAttempts; attempt++) {
+      if (attempt > 0) {
+        const delayMs = 700 * attempt + Math.floor(Math.random() * 250);
+        await sleep(delayMs);
+      }
+
+      try {
+        return await ai.models.generateContent({
+          model: target.model,
+          contents: params.contents,
+          config: params.config,
+        });
+      } catch (err: unknown) {
+        lastError = err;
+        const details = parseGeminiErrorDetails(err);
+
+        if (isQuotaOrRateLimitError(details)) {
+          if (isDailyQuotaExhausted(details)) {
+            if (target.model === 'gemini-4-hydrogen') {
+              hydrogenQuotaCooldownUntil = Date.now() + 30 * 60 * 1000;
+            } else if (target.model === 'gemini-3.1-flash-lite') {
+              flashLiteQuotaCooldownUntil = Date.now() + 30 * 60 * 1000;
+            }
+          }
+          break;
+        }
+
+        if (!isTransientServerError(details)) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  throw lastError;
+}
 
 function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
   res.statusCode = statusCode;
@@ -83,6 +290,11 @@ export default async function handler(
       body.importMode === 'SALES' || body.importMode === 'PURCHASE'
         ? body.importMode
         : 'AUTO';
+    const preferredModel: PreferredAiModel =
+      body.preferredModel === 'gemini-3.1-flash-lite' ||
+      body.preferredModel === 'gemini-4-hydrogen'
+        ? body.preferredModel
+        : 'auto';
     const shopGstin =
       typeof body.shopGstin === 'string' ? body.shopGstin.trim().toUpperCase() : '';
 
@@ -140,8 +352,16 @@ export default async function handler(
         : '',
       modeInstruction,
       '',
-      'If the PDF/image is a single invoice or single challan, return 1 item in "entries".',
-      'If the PDF/image is a multi-invoice Sales Register / Purchase Register / statement table, return 1 item per distinct invoice row in "entries".',
+      'MULTI-PAGE PDF INVOICE RULES (CRITICAL):',
+      '- ALWAYS inspect ALL pages of the PDF from Page 1 through the very last page before finalizing any numbers.',
+      '- For a multi-page single invoice, IGNORE intermediate page subtotals / "Carried Forward (C/F)" / "Brought Forward (B/F)" totals on earlier pages.',
+      '- Extract the final Grand Total Tax Summary from the LAST page of the invoice (so taxableValue, igst, cgst, sgst, and totalAmount match the final Grand Total on the last page), and return 1 entry for that invoice (do NOT emit duplicate entries per page).',
+      '- Only return multiple items in "entries" when the document is a multi-invoice Sales/Purchase Register or statement listing multiple distinct invoice numbers.',
+      '',
+      'GST SLAB SPLITTING RULES (0%, 5%, 12%, 18%, 28%, 40%):',
+      '- Inspect the invoice Tax Summary / HSN-wise Tax Breakup / Rate-wise GST Table (usually on the last page).',
+      '- Accurately split the taxable amounts and tax amounts into their exact GST slabs (0, 5, 12, 18, 28, 40) in "taxSlabs", with one object per GST rate slab present in the invoice.',
+      '- Ensure the sum of taxSlabs[].taxableValue matches the invoice final taxableValue, and the sum of taxSlabs[].igst / cgst / sgst matches the invoice final igst / cgst / sgst.',
       '',
       'Extract exact values for each entry:',
       '- documentType: "SALES_B2B" | "SALES_B2C" | "PURCHASE_INVOICE" | "CHALLAN_CREDIT"',
@@ -152,12 +372,13 @@ export default async function handler(
       '- placeOfSupply: Customer/Place of Supply State Code or State Name (e.g. "15-Mizoram", "18-Assam", or state name) if visible, else empty string',
       '- hsnCode: Primary HSN/SAC code if visible, else empty string',
       '- description: Concise item summary or challan deposit note',
-      '- taxableValue: Taxable base value before GST in INR (0 for PMT-06 challan)',
-      '- gstRate: Applicable GST percentage (0, 5, 12, 18, or 28; 0 if unknown or challan)',
-      '- igst: Exact IGST amount in INR (0 if none)',
-      '- cgst: Exact CGST amount in INR (0 if none)',
-      '- sgst: Exact SGST / UTGST amount in INR (0 if none)',
-      '- totalAmount: Grand Total Invoice Value or Total Challan Amount in INR',
+      '- taxableValue: Final Grand Total taxable base value before GST in INR (0 for PMT-06 challan)',
+      '- gstRate: Primary or highest-share GST percentage (0, 5, 12, 18, 28, or 40; 0 if unknown or challan)',
+      '- igst: Final Grand Total IGST amount in INR (0 if none)',
+      '- cgst: Final Grand Total CGST amount in INR (0 if none)',
+      '- sgst: Final Grand Total SGST / UTGST amount in INR (0 if none)',
+      '- totalAmount: Final Grand Total Invoice Value or Total Challan Amount in INR from the last page',
+      '- taxSlabs: Array of exact GST rate slab totals [{ gstRate, hsnCode, taxableValue, igst, cgst, sgst }] from the invoice tax table (empty array for PMT-06 challans)',
       '- isRcmOrIneligible: true if Reverse Charge (RCM) is marked Yes or purchase ITC is blocked u/s 17(5), else false',
       '- ineligibleReason: Short reason if isRcmOrIneligible is true, else empty string',
     ]
@@ -207,7 +428,7 @@ export default async function handler(
         },
         gstRate: {
           type: Type.NUMBER,
-          description: 'GST rate percentage (0, 5, 12, 18, or 28).',
+          description: 'GST rate percentage (0, 5, 12, 18, 28, or 40).',
         },
         igst: { type: Type.NUMBER, description: 'IGST amount in INR.' },
         cgst: { type: Type.NUMBER, description: 'CGST amount in INR.' },
@@ -215,6 +436,32 @@ export default async function handler(
         totalAmount: {
           type: Type.NUMBER,
           description: 'Grand total invoice or challan deposit amount in INR.',
+        },
+        taxSlabs: {
+          type: Type.ARRAY,
+          description:
+            'Rate-wise GST slab breakdown (0, 5, 12, 18, 28, 40) from the final invoice Grand Total tax summary table.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              gstRate: {
+                type: Type.NUMBER,
+                description: 'GST slab percentage (0, 5, 12, 18, 28, or 40).',
+              },
+              hsnCode: {
+                type: Type.STRING,
+                description: 'HSN/SAC code for this slab if shown.',
+              },
+              taxableValue: {
+                type: Type.NUMBER,
+                description: 'Taxable amount in INR for this GST slab.',
+              },
+              igst: { type: Type.NUMBER, description: 'IGST amount in INR for this slab.' },
+              cgst: { type: Type.NUMBER, description: 'CGST amount in INR for this slab.' },
+              sgst: { type: Type.NUMBER, description: 'SGST/UTGST amount in INR for this slab.' },
+            },
+            required: ['gstRate', 'taxableValue', 'igst', 'cgst', 'sgst'],
+          },
         },
         isRcmOrIneligible: {
           type: Type.BOOLEAN,
@@ -240,8 +487,7 @@ export default async function handler(
       ],
     };
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateWithRetryAndFallback(ai, preferredModel, {
       contents: {
         parts: [
           {
@@ -255,7 +501,7 @@ export default async function handler(
       },
       config: {
         systemInstruction:
-          'You are a precision Indian GST Chartered Accountant document extractor. Extract numeric amounts accurately without rounding distortion, distinguish Seller vs Buyer GSTIN accurately, normalize dates to YYYY-MM-DD, and return strictly valid JSON matching the schema.',
+          'You are a precision Indian GST Chartered Accountant document extractor. For multi-page PDFs, always inspect every page through the final page, ignore intermediate page subtotals, extract the final Grand Total Tax Summary from the last page, and split multi-rate invoices accurately into their exact GST slabs (0%, 5%, 12%, 18%, 28%). Extract numeric amounts accurately without rounding distortion, distinguish Seller vs Buyer GSTIN accurately, normalize dates to YYYY-MM-DD, and return strictly valid JSON matching the schema.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -283,10 +529,23 @@ export default async function handler(
     const entries = Array.isArray(parsed.entries) ? parsed.entries : [parsed];
     sendJson(res, 200, { extracted: entries[0], entries });
   } catch (err: unknown) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : 'Failed to process document with Gemini API.';
-    sendJson(res, 500, { error: message });
+    const details = parseGeminiErrorDetails(err);
+    if (details.statusCode === 503 || details.statusText.toUpperCase() === 'UNAVAILABLE') {
+      sendJson(res, 503, {
+        error:
+          'AI document reader is temporarily busy due to high server demand. Please tap Retry in a few seconds.',
+      });
+      return;
+    }
+    if (isQuotaOrRateLimitError(details)) {
+      const errorMsg = isDailyQuotaExhausted(details)
+        ? 'Free-tier daily AI scan quota is exhausted for today. You can still upload Excel/CSV files (no limit), enter bills manually, or select a billing-enabled Gemini API key.'
+        : 'AI document reader rate limit reached temporarily. Please wait 20–30 seconds and tap Retry.';
+      sendJson(res, 429, { error: errorMsg });
+      return;
+    }
+    const httpStatus =
+      details.statusCode >= 400 && details.statusCode < 600 ? details.statusCode : 500;
+    sendJson(res, httpStatus, { error: details.message });
   }
 }
