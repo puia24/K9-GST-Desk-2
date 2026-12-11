@@ -25,6 +25,7 @@ import {
 import {
   computeMonthlyReturns,
   computeQuarterlyCmp08,
+  computeQuarterlyRegularReturns,
   getFiscalQuarterFromMonth,
   getInvoiceRateBuckets,
   round2,
@@ -56,6 +57,38 @@ const QUARTER_OPTIONS: { id: Cmp08Quarter; label: string; monthsLabel: string }[
   { id: 'Q4', label: 'Q4', monthsLabel: 'Jan-Mar' },
 ];
 
+const REGULAR_RETURN_MODE_STORAGE_KEY = 'k9_regular_return_mode_v1';
+
+function readShopRegularReturnMode(shopId?: string): 'monthly' | 'quarterly' {
+  if (!shopId || typeof window === 'undefined') return 'monthly';
+  try {
+    const raw = window.localStorage.getItem(REGULAR_RETURN_MODE_STORAGE_KEY);
+    if (!raw) return 'monthly';
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed[shopId] === 'quarterly' ? 'quarterly' : 'monthly';
+  } catch {
+    return 'monthly';
+  }
+}
+
+function writeShopRegularReturnMode(
+  shopId: string,
+  mode: 'monthly' | 'quarterly'
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(REGULAR_RETURN_MODE_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    parsed[shopId] = mode;
+    window.localStorage.setItem(
+      REGULAR_RETURN_MODE_STORAGE_KEY,
+      JSON.stringify(parsed)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function DashboardReturnsView({
   shop,
   invoices,
@@ -73,6 +106,13 @@ export function DashboardReturnsView({
   const initialPeriod = getFiscalQuarterFromMonth(selectedMonth);
   const [cmpQuarter, setCmpQuarter] = useState<Cmp08Quarter>(initialPeriod.quarter);
   const [cmpFyStart, setCmpFyStart] = useState<number>(initialPeriod.fiscalYearStart);
+  const [regularReturnMode, setRegularReturnMode] = useState<'monthly' | 'quarterly'>(
+    () => readShopRegularReturnMode(shop?.id)
+  );
+
+  useEffect(() => {
+    setRegularReturnMode(readShopRegularReturnMode(shop?.id));
+  }, [shop?.id]);
 
   useEffect(() => {
     const derived = getFiscalQuarterFromMonth(selectedMonth);
@@ -80,12 +120,58 @@ export function DashboardReturnsView({
     setCmpFyStart(derived.fiscalYearStart);
   }, [selectedMonth]);
 
+  const handleRegularModeChange = (mode: 'monthly' | 'quarterly') => {
+    setRegularReturnMode(mode);
+    if (shop?.id) {
+      writeShopRegularReturnMode(shop.id, mode);
+    }
+  };
+
+  const isRegularQuarterly =
+    shop?.registrationType === 'REGULAR' && regularReturnMode === 'quarterly';
+
+  const shopInvoices = useMemo(
+    () => (shop ? invoices.filter((i) => i.shopId === shop.id) : []),
+    [invoices, shop]
+  );
+
+  const shopChallans = useMemo(
+    () => (shop ? challans.filter((c) => c.shopId === shop.id) : []),
+    [challans, shop]
+  );
+
+  const monthlySummary = useMemo(() => {
+    if (!shop) return null;
+    return computeMonthlyReturns(shop, shopInvoices, selectedMonth);
+  }, [shop, shopInvoices, selectedMonth]);
+
+  const qrmpSummary = useMemo(() => {
+    if (!shop || shop.registrationType !== 'REGULAR') return null;
+    return computeQuarterlyRegularReturns(
+      shop,
+      shopInvoices,
+      cmpFyStart,
+      cmpQuarter
+    );
+  }, [shop, shopInvoices, cmpFyStart, cmpQuarter]);
+
+  const activePeriodKey =
+    isRegularQuarterly && qrmpSummary ? qrmpSummary.periodKey : selectedMonth;
+  const activePeriodLabel =
+    isRegularQuarterly && qrmpSummary
+      ? `${qrmpSummary.fyLabel} · ${qrmpSummary.quarterLabel}`
+      : selectedMonth;
+  const summary =
+    isRegularQuarterly && qrmpSummary ? qrmpSummary.summary : monthlySummary;
+
   const activeMonthFeeRecord = useMemo(
     () =>
       shop
-        ? feeRecords.find((r) => r.shopId === shop.id && r.month === selectedMonth)
+        ? feeRecords.find(
+            (r) => r.shopId === shop.id && r.month === activePeriodKey
+          )
         : undefined,
-    [feeRecords, shop, selectedMonth]
+    [feeRecords, shop, activePeriodKey]
   );
 
   const persistedTdsCgst = round2(Math.max(0, activeMonthFeeRecord?.tdsCgst ?? 0));
@@ -101,7 +187,7 @@ export function DashboardReturnsView({
   useEffect(() => {
     setTdsCgstInput(persistedTdsCgst > 0 ? String(persistedTdsCgst) : '');
     setTdsSgstInput(persistedTdsSgst > 0 ? String(persistedTdsSgst) : '');
-  }, [shop?.id, selectedMonth, persistedTdsCgst, persistedTdsSgst]);
+  }, [shop?.id, activePeriodKey, persistedTdsCgst, persistedTdsSgst]);
 
   const parseTdsAmount = (raw: string): number => {
     const num = Number(raw);
@@ -120,29 +206,23 @@ export function DashboardReturnsView({
     const cleanCgst = round2(Math.max(0, nextCgst));
     const cleanSgst = round2(Math.max(0, nextSgst));
     if (cleanCgst === persistedTdsCgst && cleanSgst === persistedTdsSgst) return;
-    onUpsertFeeRecord(shop.id, selectedMonth, {
+    onUpsertFeeRecord(shop.id, activePeriodKey, {
       tdsCgst: cleanCgst,
       tdsSgst: cleanSgst,
     });
   };
 
-  const shopInvoices = useMemo(
-    () => (shop ? invoices.filter((i) => i.shopId === shop.id) : []),
-    [invoices, shop]
-  );
-
-  const shopChallans = useMemo(
-    () => (shop ? challans.filter((c) => c.shopId === shop.id) : []),
-    [challans, shop]
-  );
-
-  const monthChallans = useMemo(
-    () =>
-      shopChallans
-        .filter((c) => c.date.startsWith(selectedMonth))
-        .sort((a, b) => a.date.localeCompare(b.date)),
-    [shopChallans, selectedMonth]
-  );
+  const monthChallans = useMemo(() => {
+    if (isRegularQuarterly && qrmpSummary) {
+      const monthSet = new Set(qrmpSummary.months);
+      return shopChallans
+        .filter((c) => monthSet.has(c.date.slice(0, 7)))
+        .sort((a, b) => a.date.localeCompare(b.date));
+    }
+    return shopChallans
+      .filter((c) => c.date.startsWith(selectedMonth))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [shopChallans, selectedMonth, isRegularQuarterly, qrmpSummary]);
 
   const monthChallanTotals = useMemo(
     () =>
@@ -157,11 +237,6 @@ export function DashboardReturnsView({
       ),
     [monthChallans]
   );
-
-  const summary = useMemo(() => {
-    if (!shop) return null;
-    return computeMonthlyReturns(shop, shopInvoices, selectedMonth);
-  }, [shop, shopInvoices, selectedMonth]);
 
   const cmp08Summary = useMemo(() => {
     if (!shop || shop.registrationType !== 'COMPOSITION') return null;
@@ -783,13 +858,17 @@ export function DashboardReturnsView({
       excessCashLedgerBalance.sgst
   );
 
+  const regFyOptions = [cmpFyStart - 1, cmpFyStart, cmpFyStart + 1];
+
   return (
     <div className="space-y-6">
       {/* Top Toolbar */}
       <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            GST Return Dashboard
+            {isRegularQuarterly
+              ? 'Quarterly GST Return Dashboard (QRMP)'
+              : 'GST Return Dashboard'}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
             <span className="font-medium text-slate-900 dark:text-slate-100">{shop.shopName}</span>
@@ -805,31 +884,112 @@ export function DashboardReturnsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5">
-            <label
-              htmlFor="dashboard-month-picker"
-              className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap"
+          {/* Monthly vs Quarterly (QRMP) Mode Toggle */}
+          <div
+            role="group"
+            aria-label="Regular Return Filing Frequency"
+            className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-700/70 rounded-lg"
+          >
+            <button
+              type="button"
+              onClick={() => handleRegularModeChange('monthly')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                regularReturnMode === 'monthly'
+                  ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
             >
-              Return Period
-            </label>
-            <input
-              id="dashboard-month-picker"
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => e.target.value && onChangeMonth(e.target.value)}
-              className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"
-            />
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRegularModeChange('quarterly')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                regularReturnMode === 'quarterly'
+                  ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Quarterly (QRMP)
+            </button>
           </div>
+
+          {isRegularQuarterly ? (
+            <>
+              <div className="flex items-center gap-2 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5">
+                <label
+                  htmlFor="qrmp-fy-select"
+                  className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap"
+                >
+                  Fiscal Year
+                </label>
+                <select
+                  id="qrmp-fy-select"
+                  value={cmpFyStart}
+                  onChange={(e) => setCmpFyStart(Number(e.target.value))}
+                  className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"
+                >
+                  {regFyOptions.map((fy) => {
+                    const nextShort = String((fy + 1) % 100).padStart(2, '0');
+                    return (
+                      <option key={fy} value={fy}>
+                        FY {fy}-{nextShort}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-700/70 rounded-lg">
+                {QUARTER_OPTIONS.map((q) => (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => setCmpQuarter(q.id)}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      cmpQuarter === q.id
+                        ? 'bg-white dark:bg-slate-800/90 text-slate-900 dark:text-slate-100 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {q.label}: {q.monthsLabel}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center gap-2 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5">
+              <label
+                htmlFor="dashboard-month-picker"
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap"
+              >
+                Return Period
+              </label>
+              <input
+                id="dashboard-month-picker"
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => e.target.value && onChangeMonth(e.target.value)}
+                className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"
+              />
+            </div>
+          )}
 
           <FigureRoundOffControl id="dashboard-round-off-select" />
 
           <button
             type="button"
             onClick={() =>
-              exportMonthlyGstrCsv(shop, selectedMonth, summary, {
-                cgst: draftTdsCgst,
-                sgst: draftTdsSgst,
-              })
+              exportMonthlyGstrCsv(
+                shop,
+                activePeriodKey,
+                summary,
+                {
+                  cgst: draftTdsCgst,
+                  sgst: draftTdsSgst,
+                },
+                activePeriodLabel
+              )
             }
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -840,10 +1000,16 @@ export function DashboardReturnsView({
           <button
             type="button"
             onClick={() =>
-              exportMonthlyGstrExcel(shop, selectedMonth, summary, {
-                cgst: draftTdsCgst,
-                sgst: draftTdsSgst,
-              })
+              exportMonthlyGstrExcel(
+                shop,
+                activePeriodKey,
+                summary,
+                {
+                  cgst: draftTdsCgst,
+                  sgst: draftTdsSgst,
+                },
+                activePeriodLabel
+              )
             }
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -854,10 +1020,16 @@ export function DashboardReturnsView({
           <button
             type="button"
             onClick={() =>
-              exportMonthlyGstrPdf(shop, selectedMonth, summary, {
-                cgst: draftTdsCgst,
-                sgst: draftTdsSgst,
-              })
+              exportMonthlyGstrPdf(
+                shop,
+                activePeriodKey,
+                summary,
+                {
+                  cgst: draftTdsCgst,
+                  sgst: draftTdsSgst,
+                },
+                activePeriodLabel
+              )
             }
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -879,13 +1051,13 @@ export function DashboardReturnsView({
       {/* Direct GST Portal Filing & Credentials Bar */}
       <GstPortalFilingBar
         shop={shop}
-        periodKey={selectedMonth}
-        periodLabel={selectedMonth}
+        periodKey={activePeriodKey}
+        periodLabel={activePeriodLabel}
         feeRecord={feeRecords.find(
-          (r) => r.shopId === shop.id && r.month === selectedMonth
+          (r) => r.shopId === shop.id && r.month === activePeriodKey
         )}
         onUpdateFilingRecord={(patch) =>
-          onUpsertFeeRecord(shop.id, selectedMonth, patch)
+          onUpsertFeeRecord(shop.id, activePeriodKey, patch)
         }
         onGoToClients={onGoToClients}
       />
@@ -970,7 +1142,7 @@ export function DashboardReturnsView({
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-500 dark:text-slate-400">
             {salesB2B.length + salesB2C.length} Sales · {purchasesB2B.length} Purchases in{' '}
-            <span className="font-mono">{selectedMonth}</span>
+            <span className="font-mono">{activePeriodLabel}</span>
           </div>
           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
             IGST {formatINR(settlement.excessItcCarriedForward.igst)} · CGST{' '}
@@ -980,15 +1152,15 @@ export function DashboardReturnsView({
         </div>
       </div>
 
-      {/* Empty State Banner for Month */}
+      {/* Empty State Banner for Period */}
       {!hasAnyMonthData ? (
         <div className="k9-surface p-8 text-center">
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            No GST entries recorded for {selectedMonth}
+            No GST entries recorded for {activePeriodLabel}
           </h3>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-lg mx-auto">
             Record Sales (B2B/B2C) or Purchase (B2B) invoices for {shop.shopName} in{' '}
-            {selectedMonth} to populate GSTR-1 and GSTR-3B return tables automatically.
+            {activePeriodLabel} to populate GSTR-1 and GSTR-3B return tables automatically.
           </p>
           <button
             type="button"
@@ -1013,7 +1185,9 @@ export function DashboardReturnsView({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                GSTR-3B Monthly Return Summary
+                {isRegularQuarterly
+                  ? 'GSTR-3B Quarterly Summary (QRMP)'
+                  : 'GSTR-3B Monthly Return Summary'}
               </button>
               <button
                 type="button"
@@ -1038,7 +1212,7 @@ export function DashboardReturnsView({
                     Table 3.1 &amp; Table 4 — Outward Taxable Supplies vs. Eligible ITC
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Summary values ready for GSTR-3B portal filing for period {selectedMonth}
+                    Summary values ready for GSTR-3B portal filing for period {activePeriodLabel}
                   </p>
                 </div>
                 <div className="overflow-x-auto">
@@ -1394,12 +1568,81 @@ export function DashboardReturnsView({
                 </div>
               </section>
 
+              {isRegularQuarterly && qrmpSummary && (
+                <section className="k9-surface overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        QRMP Month-by-Month Tax Breakdown — {qrmpSummary.quarterLabel}
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Review Month 1 &amp; Month 2 cash estimates for monthly PMT-06 challan deposits, combined into your Quarterly GSTR-3B
+                      </p>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="px-4 py-2.5 text-left font-semibold">Month</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Bills</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Taxable Sales</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Output Tax</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Eligible ITC</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Est. Cash Payable</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {qrmpSummary.monthlyBreakdown.map((mRow, idx) => (
+                          <tr key={mRow.month} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                            <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                              <span className="font-mono text-slate-500 dark:text-slate-400 mr-2">
+                                M{idx + 1}
+                              </span>
+                              {mRow.monthLabel}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                              {mRow.salesCount}S · {mRow.purchaseCount}P
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {formatINR(mRow.taxableSales)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {formatINR(mRow.outputTax)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(mRow.eligibleItc)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-amber-700 dark:text-amber-400">
+                              {formatINR(mRow.netCashPayable)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onChangeMonth(mRow.month);
+                                  handleRegularModeChange('monthly');
+                                }}
+                                className="px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                Inspect Month
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
               {monthChallans.length > 0 && (
                 <section className="k9-surface overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <div>
                       <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        Electronic Cash Ledger Credits (PMT-06 Challans) — {selectedMonth}
+                        Electronic Cash Ledger Credits (PMT-06 Challans) — {activePeriodLabel}
                       </h2>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         Imported GST challans deposited toward GSTR-3B cash liability
@@ -1531,7 +1774,7 @@ export function DashboardReturnsView({
                       {salesB2B.length === 0 ? (
                         <tr>
                           <td colSpan={11} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
-                            No B2B Sales invoices recorded in {selectedMonth}.
+                            No B2B Sales invoices recorded in {activePeriodLabel}.
                           </td>
                         </tr>
                       ) : (
@@ -1681,7 +1924,7 @@ export function DashboardReturnsView({
                       {gstr1.b2cOthersRows.length === 0 ? (
                         <tr>
                           <td colSpan={9} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
-                            No B2C Sales recorded in {selectedMonth}.
+                            No B2C Sales recorded in {activePeriodLabel}.
                           </td>
                         </tr>
                       ) : (

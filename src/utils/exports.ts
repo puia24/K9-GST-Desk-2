@@ -72,19 +72,26 @@ export function exportMonthlyGstrCsv(
   shop: ShopClient,
   month: string,
   summary: MonthlyReturnsSummary,
-  tdsCredit?: { cgst: number; sgst: number }
+  tdsCredit?: { cgst: number; sgst: number },
+  periodLabel?: string
 ) {
   const lines: string[] = [];
   const { gstr1, gstr3b } = summary;
   const { settlement } = gstr3b;
   const tdsSummary = computeNetCashAfterTds(settlement, tdsCredit);
+  const isQuarterly = /-Q[1-4]$/.test(month);
+  const displayPeriod = periodLabel || month;
 
-  lines.push(`GST RETURN SUMMARY (GSTR-1 & GSTR-3B)`);
+  lines.push(
+    isQuarterly
+      ? `QUARTERLY GST RETURN SUMMARY (QRMP: GSTR-1 & GSTR-3B)`
+      : `GST RETURN SUMMARY (GSTR-1 & GSTR-3B)`
+  );
   lines.push(`Shop Name,${csvCell(shop.shopName)},GSTIN,${csvCell(shop.gstin)}`);
   lines.push(
     `Owner,${csvCell(shop.ownerName)},State,${csvCell(`${shop.stateName} (${shop.stateCode})`)}`
   );
-  lines.push(`Return Period,${csvCell(month)}`);
+  lines.push(`Return Period,${csvCell(displayPeriod)}`);
   lines.push('');
 
   lines.push('GSTR-3B: TABLE 3.1 & TABLE 4 SUMMARY');
@@ -218,19 +225,26 @@ export function exportMonthlyGstrExcel(
   shop: ShopClient,
   month: string,
   summary: MonthlyReturnsSummary,
-  tdsCredit?: { cgst: number; sgst: number }
+  tdsCredit?: { cgst: number; sgst: number },
+  periodLabel?: string
 ) {
   const wb = XLSX.utils.book_new();
   const { gstr1, gstr3b } = summary;
   const { settlement } = gstr3b;
   const tdsSummary = computeNetCashAfterTds(settlement, tdsCredit);
+  const isQuarterly = /-Q[1-4]$/.test(month);
+  const displayPeriod = periodLabel || month;
 
   // Sheet 1: GSTR-3B Summary
   const gstr3bRows = [
-    ['GSTR-3B MONTHLY RETURN SUMMARY'],
+    [
+      isQuarterly
+        ? 'GSTR-3B QUARTERLY RETURN SUMMARY (QRMP)'
+        : 'GSTR-3B MONTHLY RETURN SUMMARY',
+    ],
     ['Shop Name', shop.shopName, 'GSTIN', shop.gstin],
     ['Owner Name', shop.ownerName, 'State', `${shop.stateCode} - ${shop.stateName}`],
-    ['Return Period', month, 'Generated On', new Date().toISOString().slice(0, 10)],
+    ['Return Period', displayPeriod, 'Generated On', new Date().toISOString().slice(0, 10)],
     [],
     ['TABLE 3.1 & TABLE 4 - TAXABLE SUPPLIES & ELIGIBLE ITC'],
     ['Section', 'Taxable Value (INR)', 'IGST (INR)', 'CGST (INR)', 'SGST (INR)', 'Total Tax (INR)'],
@@ -458,25 +472,34 @@ export function exportMonthlyGstrPdf(
   shop: ShopClient,
   month: string,
   summary: MonthlyReturnsSummary,
-  tdsCredit?: { cgst: number; sgst: number }
+  tdsCredit?: { cgst: number; sgst: number },
+  periodLabel?: string
 ) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const { gstr1, gstr3b } = summary;
   const { settlement } = gstr3b;
   const tdsSummary = computeNetCashAfterTds(settlement, tdsCredit);
+  const isQuarterly = /-Q[1-4]$/.test(month);
+  const displayPeriod = periodLabel || month;
 
   // Header
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
   doc.setTextColor(15, 23, 42);
-  doc.text('MONTHLY GST RETURN SUMMARY (GSTR-1 & GSTR-3B)', 14, 16);
+  doc.text(
+    isQuarterly
+      ? 'QUARTERLY GST RETURN SUMMARY (QRMP: GSTR-1 & GSTR-3B)'
+      : 'MONTHLY GST RETURN SUMMARY (GSTR-1 & GSTR-3B)',
+    14,
+    16
+  );
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(51, 65, 85);
   doc.text(`Client Shop: ${shop.shopName}`, 14, 23);
   doc.text(`GSTIN: ${shop.gstin}   |   State: ${shop.stateName} (Code ${shop.stateCode})`, 14, 28);
-  doc.text(`Proprietor / Owner: ${shop.ownerName}   |   Return Period: ${month}`, 14, 33);
+  doc.text(`Proprietor / Owner: ${shop.ownerName}   |   Return Period: ${displayPeriod}`, 14, 33);
 
   doc.setDrawColor(203, 213, 225);
   doc.line(14, 36, 196, 36);

@@ -275,13 +275,15 @@ export function computeRule88aSettlement(
   };
 }
 
-export function computeMonthlyReturns(
+export function computeReturnsForMonths(
   _shop: ShopClient,
   allShopInvoices: GstInvoice[],
-  month: string
+  months: string[],
+  periodKey: string
 ): MonthlyReturnsSummary {
+  const monthSet = new Set(months);
   const monthInvoices = allShopInvoices
-    .filter((inv) => inv.date.startsWith(month))
+    .filter((inv) => monthSet.has(inv.date.slice(0, 7)))
     .sort((a, b) => a.date.localeCompare(b.date) || a.invoiceNo.localeCompare(b.invoiceNo));
 
   const salesB2B = monthInvoices.filter((i) => i.category === 'SALES_B2B');
@@ -406,7 +408,7 @@ export function computeMonthlyReturns(
   const settlement = computeRule88aSettlement(overallOutwardTotals, table4Itc);
 
   return {
-    month,
+    month: periodKey,
     salesB2B,
     salesB2C,
     purchasesB2B,
@@ -427,6 +429,92 @@ export function computeMonthlyReturns(
       table4Itc,
       settlement,
     },
+  };
+}
+
+export function computeMonthlyReturns(
+  shop: ShopClient,
+  allShopInvoices: GstInvoice[],
+  month: string
+): MonthlyReturnsSummary {
+  return computeReturnsForMonths(shop, allShopInvoices, [month], month);
+}
+
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+export interface QrmpMonthBreakdownRow {
+  month: string;
+  monthLabel: string;
+  salesCount: number;
+  purchaseCount: number;
+  taxableSales: number;
+  outputTax: number;
+  eligibleItc: number;
+  netCashPayable: number;
+}
+
+export interface QuarterlyRegularReturnsSummary {
+  fiscalYearStart: number;
+  fyLabel: string;
+  quarter: Cmp08Quarter;
+  quarterLabel: string;
+  periodKey: string;
+  months: string[];
+  summary: MonthlyReturnsSummary;
+  monthlyBreakdown: QrmpMonthBreakdownRow[];
+}
+
+export function computeQuarterlyRegularReturns(
+  shop: ShopClient,
+  allShopInvoices: GstInvoice[],
+  fiscalYearStart: number,
+  quarter: Cmp08Quarter
+): QuarterlyRegularReturnsSummary {
+  const { months, quarterLabel, fyLabel } = getQuarterMonths(
+    fiscalYearStart,
+    quarter
+  );
+  const periodKey = `${fiscalYearStart}-${quarter}`;
+  const summary = computeReturnsForMonths(shop, allShopInvoices, months, periodKey);
+
+  const monthlyBreakdown: QrmpMonthBreakdownRow[] = months.map((m) => {
+    const mSum = computeMonthlyReturns(shop, allShopInvoices, m);
+    const [yr, mo] = m.split('-');
+    const mIdx = Math.max(0, Math.min(11, (Number(mo) || 1) - 1));
+    return {
+      month: m,
+      monthLabel: `${MONTH_SHORT_NAMES[mIdx]} ${yr}`,
+      salesCount: mSum.salesB2B.length + mSum.salesB2C.length,
+      purchaseCount: mSum.purchasesB2B.length,
+      taxableSales: mSum.gstr3b.table31a.taxableValue,
+      outputTax: mSum.gstr3b.table31a.totalTax,
+      eligibleItc: mSum.gstr3b.table4Itc.totalTax,
+      netCashPayable: mSum.gstr3b.settlement.netCashPayable.total,
+    };
+  });
+
+  return {
+    fiscalYearStart,
+    fyLabel,
+    quarter,
+    quarterLabel,
+    periodKey,
+    months,
+    summary,
+    monthlyBreakdown,
   };
 }
 

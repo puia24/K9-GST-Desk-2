@@ -22,8 +22,8 @@ export default defineConfig(() => {
           short_name: 'K9 Tax Care',
           description:
             'Multi-client GST accounting, billing, GSTR-1 & GSTR-3B return preparation, and printable tax invoice workspace for Indian tax consultants.',
-          theme_color: '#0f766e',
-          background_color: '#f8fafc',
+          theme_color: '#0B1C36',
+          background_color: '#ffffff',
           display: 'standalone',
           start_url: '/',
           scope: '/',
