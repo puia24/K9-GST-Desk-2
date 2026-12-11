@@ -1,4 +1,4 @@
-import { Bell, CloudUpload, LogOut } from 'lucide-react';
+import { AlertCircle, Bell, CloudUpload, Loader2, LogOut, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { PendingApprovalScreen, SignInScreen } from './components/AuthGateView';
 import { BrandLogo } from './components/BrandLogo';
@@ -56,6 +56,8 @@ function AppShell() {
     setSelectedMonth,
     cloudLoading,
     clientGrantsLoaded,
+    clientAuthError,
+    retryClientAuthCheck,
     isOnline,
     syncingOffline,
     pendingOfflineCount,
@@ -124,8 +126,67 @@ function AppShell() {
     if (shops.length === 0 && !clientGrantsLoaded && isOnline) {
       return (
         <div className="min-h-screen bg-[#f4f6fa] dark:bg-slate-950 flex items-center justify-center p-6">
-          <div className="k9-surface px-6 py-5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            Checking your Invoice Generator authorization...
+          <div className="k9-surface max-w-sm w-full px-6 py-6 text-center space-y-4">
+            <div className="flex items-center justify-center gap-2.5 text-sm font-medium text-slate-800 dark:text-slate-100">
+              <Loader2 className="w-4 h-4 animate-spin text-teal-600 shrink-0" />
+              <span>Checking your Invoice Generator authorization...</span>
+            </div>
+            {user.email && (
+              <div className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all">
+                {user.email}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out / Switch Account
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (shops.length === 0 && clientAuthError) {
+      return (
+        <div className="min-h-screen bg-[#f4f6fa] dark:bg-slate-950 flex items-center justify-center p-6">
+          <div className="k9-surface max-w-md w-full px-6 py-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h1 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Authorization Check Interrupted
+                </h1>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {clientAuthError}
+                </p>
+                {user.email && (
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all pt-1">
+                    Signed in as: {user.email}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={retryClientAuthCheck}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Check
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOutUser()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out / Switch Account
+              </button>
+            </div>
           </div>
         </div>
       );

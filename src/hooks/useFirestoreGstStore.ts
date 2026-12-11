@@ -4,10 +4,12 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
+  QuerySnapshot,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -352,6 +354,14 @@ export function useFirestoreGstStore(
     return [];
   });
   const [clientGrantsLoaded, setClientGrantsLoaded] = useState<boolean>(false);
+  const [clientAuthError, setClientAuthError] = useState<string>('');
+  const [clientCheckNonce, setClientCheckNonce] = useState<number>(0);
+
+  const retryClientAuthCheck = useCallback(() => {
+    setClientAuthError('');
+    setClientGrantsLoaded(false);
+    setClientCheckNonce((n) => n + 1);
+  }, []);
 
   const [pendingOfflineQueue, setPendingOfflineQueue] = useState<QueuedOfflineInvoice[]>(
     () => {
@@ -724,12 +734,84 @@ export function useFirestoreGstStore(
   // 2. CLIENT USER SUBSCRIPTIONS (ONLY GRANTS + GRANTED SHOPS + SHOP SALES)
   // ===========================================================================
   useEffect(() => {
-    if (!authReady || !uid || isAdmin || !userEmailLower || !emailVerified) {
+    if (!authReady || !uid || isAdmin) {
+      if (authReady && !uid) {
+        setClientAuthError('');
+        setClientGrantsLoaded(false);
+      }
       return;
     }
 
+    if (!userEmailLower || !emailVerified) {
+      setClientAuthError(
+        !userEmailLower
+          ? 'No email address was returned by your Google account.'
+          : 'Your Google account email is not verified yet. Please sign in with a verified Gmail / Google account.'
+      );
+      setClientGrantsLoaded(true);
+      setCloudLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    let resolvedOnce = false;
     setCloudLoading(true);
     setClientGrantsLoaded(false);
+    setClientAuthError('');
+
+    const restoreCachedOfflineProfile = (): boolean => {
+      try {
+        const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.PROFILE);
+        if (raw) {
+          const parsed = JSON.parse(raw) as CachedClientProfile;
+          if (
+            parsed.uid === uid &&
+            Array.isArray(parsed.shops) &&
+            parsed.shops.length > 0
+          ) {
+            setClientGrantedShops(parsed.shops);
+            return true;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      return false;
+    };
+
+    const recordFirestoreClientError = (
+      err: unknown,
+      operationType: OperationType,
+      path: string
+    ) => {
+      try {
+        handleFirestoreError(err, operationType, path);
+      } catch {
+        // Structured error already logged to console by handleFirestoreError
+      }
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      if (rawMsg.toLowerCase().includes('permission')) {
+        setClientAuthError(
+          'Unable to verify your shop authorization due to database permissions. Please contact your GST Consultant or tap Retry.'
+        );
+      } else {
+        setClientAuthError(
+          'Could not connect to server to check authorization. Please check your internet connection and tap Retry.'
+        );
+      }
+    };
+
+    const finishTimeoutId = window.setTimeout(() => {
+      if (cancelled || resolvedOnce) return;
+      const hadCache = restoreCachedOfflineProfile();
+      if (!hadCache) {
+        setClientAuthError(
+          'Authorization check is taking longer than expected. Please check your internet connection and tap Retry.'
+        );
+      }
+      setClientGrantsLoaded(true);
+      setCloudLoading(false);
+    }, 10000);
 
     const grantsQuery = query(
       collection(db, 'shopGrants'),
@@ -737,126 +819,167 @@ export function useFirestoreGstStore(
       limit(10)
     );
 
-    const unsubGrants = onSnapshot(
-      grantsQuery,
-      async (snap) => {
-        const activeGrants: ShopClientGrant[] = snap.docs
-          .map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              shopId: String(data.shopId ?? ''),
-              shopName: String(data.shopName ?? ''),
-              email: String(data.email ?? ''),
-              active: Boolean(data.active),
-              grantedBy: String(data.grantedBy ?? ''),
-              createdAt: toIsoString(data.createdAt),
-              updatedAt: toIsoString(data.updatedAt),
-            };
-          })
-          .filter((g) => g.active);
+    const processGrantsSnapshot = async (snap: QuerySnapshot) => {
+      if (cancelled) return;
+      resolvedOnce = true;
+      window.clearTimeout(finishTimeoutId);
 
-        setShopGrants(activeGrants);
+      const activeGrants: ShopClientGrant[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            shopName: String(data.shopName ?? ''),
+            email: String(data.email ?? ''),
+            active: Boolean(data.active),
+            grantedBy: String(data.grantedBy ?? ''),
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        })
+        .filter((g) => g.active);
 
-        if (activeGrants.length === 0) {
-          // If online and server confirms zero active grants, clear stale offline shop cache
-          if (!snap.metadata.fromCache || navigator.onLine) {
-            setClientGrantedShops([]);
-            try {
-              localStorage.removeItem(OFFLINE_CLIENT_KEYS.PROFILE);
-            } catch {
-              // ignore
-            }
-          }
-          setClientGrantsLoaded(true);
-          setCloudLoading(false);
-          return;
-        }
+      setShopGrants(activeGrants);
 
-        // Fetch non-secret public shop metadata for each granted shop
-        const loadedShops: ShopClient[] = [];
-        for (const grant of activeGrants) {
+      if (activeGrants.length === 0) {
+        if (!snap.metadata.fromCache || navigator.onLine) {
+          setClientGrantedShops([]);
           try {
-            const shopSnap = await getDoc(doc(db, 'shops', grant.shopId));
-            if (shopSnap.exists()) {
-              const data = shopSnap.data();
-              loadedShops.push({
-                id: shopSnap.id,
-                shopName: String(data.shopName ?? ''),
-                gstin: String(data.gstin ?? ''),
-                ownerName: String(data.ownerName ?? ''),
-                stateCode: String(data.stateCode ?? '15'),
-                stateName: String(data.stateName ?? 'Mizoram'),
-                address: String(data.address ?? ''),
-                phone: String(data.phone ?? ''),
-                monthlyFee: 0,
-                registrationType:
-                  data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
-                businessMode:
-                  data.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
-                armsLicenseNumber:
-                  typeof data.armsLicenseNumber === 'string'
-                    ? data.armsLicenseNumber
-                    : '',
-                ndalAlisDealerId:
-                  typeof data.ndalAlisDealerId === 'string'
-                    ? data.ndalAlisDealerId
-                    : '',
-                createdAt: toIsoString(data.createdAt),
-              });
-            }
-          } catch (err) {
-            if (!isNetworkOrOfflineError(err)) {
-              handleFirestoreError(err, OperationType.GET, `shops/${grant.shopId}`);
-            }
-          }
-        }
-
-        if (loadedShops.length > 0) {
-          setClientGrantedShops(loadedShops);
-          try {
-            const cachedProfile: CachedClientProfile = {
-              uid,
-              email: userEmailLower,
-              shops: loadedShops,
-              updatedAt: new Date().toISOString(),
-            };
-            localStorage.setItem(
-              OFFLINE_CLIENT_KEYS.PROFILE,
-              JSON.stringify(cachedProfile)
-            );
+            localStorage.removeItem(OFFLINE_CLIENT_KEYS.PROFILE);
           } catch {
             // ignore
           }
         }
-
+        setClientAuthError('');
         setClientGrantsLoaded(true);
         setCloudLoading(false);
+        return;
+      }
+
+      const loadedShops: ShopClient[] = [];
+      let shopFetchError: unknown = null;
+
+      for (const grant of activeGrants) {
+        try {
+          const shopSnap = await getDoc(doc(db, 'shops', grant.shopId));
+          if (cancelled) return;
+          if (shopSnap.exists()) {
+            const data = shopSnap.data();
+            loadedShops.push({
+              id: shopSnap.id,
+              shopName: String(data.shopName ?? ''),
+              gstin: String(data.gstin ?? ''),
+              ownerName: String(data.ownerName ?? ''),
+              stateCode: String(data.stateCode ?? '15'),
+              stateName: String(data.stateName ?? 'Mizoram'),
+              address: String(data.address ?? ''),
+              phone: String(data.phone ?? ''),
+              monthlyFee: 0,
+              registrationType:
+                data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+              businessMode:
+                data.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
+              armsLicenseNumber:
+                typeof data.armsLicenseNumber === 'string'
+                  ? data.armsLicenseNumber
+                  : '',
+              ndalAlisDealerId:
+                typeof data.ndalAlisDealerId === 'string'
+                  ? data.ndalAlisDealerId
+                  : '',
+              createdAt: toIsoString(data.createdAt),
+            });
+          }
+        } catch (err) {
+          if (!isNetworkOrOfflineError(err)) {
+            shopFetchError = err;
+            try {
+              handleFirestoreError(err, OperationType.GET, `shops/${grant.shopId}`);
+            } catch {
+              // logged
+            }
+          }
+        }
+      }
+
+      if (cancelled) return;
+
+      if (loadedShops.length > 0) {
+        setClientGrantedShops(loadedShops);
+        setClientAuthError('');
+        try {
+          const cachedProfile: CachedClientProfile = {
+            uid,
+            email: userEmailLower,
+            shops: loadedShops,
+            updatedAt: new Date().toISOString(),
+          };
+          localStorage.setItem(
+            OFFLINE_CLIENT_KEYS.PROFILE,
+            JSON.stringify(cachedProfile)
+          );
+        } catch {
+          // ignore
+        }
+      } else if (shopFetchError) {
+        recordFirestoreClientError(
+          shopFetchError,
+          OperationType.GET,
+          `shops/${activeGrants[0]?.shopId ?? ''}`
+        );
+      }
+
+      setClientGrantsLoaded(true);
+      setCloudLoading(false);
+    };
+
+    const handleGrantsFailure = (err: unknown) => {
+      if (cancelled) return;
+      resolvedOnce = true;
+      window.clearTimeout(finishTimeoutId);
+
+      if (isNetworkOrOfflineError(err)) {
+        restoreCachedOfflineProfile();
+        setClientGrantsLoaded(true);
+        setCloudLoading(false);
+        return;
+      }
+
+      recordFirestoreClientError(err, OperationType.LIST, 'shopGrants');
+      setClientGrantsLoaded(true);
+      setCloudLoading(false);
+    };
+
+    // Fast one-shot check so slow WebChannel handshakes never block initial load
+    void getDocs(grantsQuery)
+      .then((snap) => {
+        if (!cancelled && !resolvedOnce) {
+          return processGrantsSnapshot(snap);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && !resolvedOnce) {
+          handleGrantsFailure(err);
+        }
+      });
+
+    const unsubGrants = onSnapshot(
+      grantsQuery,
+      (snap) => {
+        void processGrantsSnapshot(snap);
       },
       (err) => {
-        if (isNetworkOrOfflineError(err)) {
-          // Offline fallback: keep cached granted shops if UID matches
-          try {
-            const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.PROFILE);
-            if (raw) {
-              const parsed = JSON.parse(raw) as CachedClientProfile;
-              if (parsed.uid === uid && Array.isArray(parsed.shops)) {
-                setClientGrantedShops(parsed.shops);
-              }
-            }
-          } catch {
-            // ignore
-          }
-          setClientGrantsLoaded(true);
-          setCloudLoading(false);
-          return;
-        }
-        handleFirestoreError(err, OperationType.LIST, 'shopGrants');
+        handleGrantsFailure(err);
       }
     );
 
-    return () => unsubGrants();
-  }, [authReady, uid, isAdmin, userEmailLower, emailVerified]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(finishTimeoutId);
+      unsubGrants();
+    };
+  }, [authReady, uid, isAdmin, userEmailLower, emailVerified, clientCheckNonce]);
 
   // Automatically record incoming login request when a verified non-admin user has 0 active shop grants
   useEffect(() => {
@@ -943,11 +1066,15 @@ export function useFirestoreGstStore(
         }
       } catch (err) {
         if (!isNetworkOrOfflineError(err)) {
-          handleFirestoreError(
-            err,
-            OperationType.WRITE,
-            `accessRequests/${requestId}`
-          );
+          try {
+            handleFirestoreError(
+              err,
+              OperationType.WRITE,
+              `accessRequests/${requestId}`
+            );
+          } catch {
+            // already logged
+          }
         }
       }
     };
@@ -1824,6 +1951,8 @@ export function useFirestoreGstStore(
     setSelectedMonth,
     cloudLoading,
     clientGrantsLoaded,
+    clientAuthError,
+    retryClientAuthCheck,
     isOnline,
     syncingOffline,
     pendingOfflineCount,
