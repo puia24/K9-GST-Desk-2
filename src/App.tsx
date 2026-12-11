@@ -32,6 +32,10 @@ function AppShell() {
     user,
     authReady,
     isAdmin,
+    resolvedEmail,
+    providerEmail,
+    tokenEmail,
+    tokenEmailVerified,
     authError,
     unauthorizedDomain,
     signingIn,
@@ -83,7 +87,12 @@ function AppShell() {
     resetDemoData,
     restoreBackupPayload,
     migrateLocalStorageToCloud,
-  } = useFirestoreGstStore(user, authReady, isAdmin);
+  } = useFirestoreGstStore(user, authReady, isAdmin, {
+    resolvedEmail,
+    providerEmail,
+    tokenEmail,
+    tokenEmailVerified,
+  });
 
   const backup = useLocalDriveBackup({
     shops,
@@ -131,9 +140,9 @@ function AppShell() {
               <Loader2 className="w-4 h-4 animate-spin text-teal-600 shrink-0" />
               <span>Checking your Invoice Generator authorization...</span>
             </div>
-            {user.email && (
+            {resolvedEmail && (
               <div className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all">
-                {user.email}
+                {resolvedEmail}
               </div>
             )}
             <button
@@ -162,11 +171,11 @@ function AppShell() {
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   {clientAuthError}
                 </p>
-                {user.email && (
-                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all pt-1">
-                    Signed in as: {user.email}
-                  </p>
-                )}
+                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 break-all pt-1">
+                  {resolvedEmail
+                    ? `Signed in as: ${resolvedEmail}`
+                    : `Signed in account ID: ${user.uid.slice(0, 10)}... (no email returned)`}
+                </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -195,7 +204,7 @@ function AppShell() {
     if (shops.length === 0) {
       return (
         <PendingApprovalScreen
-          userEmail={user.email ?? 'Unknown account'}
+          userEmail={resolvedEmail || 'Unknown account'}
           displayName={user.displayName ?? undefined}
           myAccessRequest={myAccessRequest}
           accessRequestSynced={accessRequestSynced}
@@ -217,7 +226,7 @@ function AppShell() {
                   K9 Tax Care · Client Invoice Generator
                 </div>
                 <div className="text-[11px] text-teal-300 font-mono truncate">
-                  Billing · Returns · Tax Care · {user.email}
+                  Billing · Returns · Tax Care · {resolvedEmail}
                 </div>
               </div>
             </div>
@@ -258,7 +267,7 @@ function AppShell() {
             onSaveToSalesLedger={addInvoice}
             onGoToClients={() => {}}
             clientMode
-            clientEmail={user.email ?? ''}
+            clientEmail={resolvedEmail}
             isOnline={isOnline}
             pendingOfflineCount={pendingOfflineCount}
             syncingOffline={syncingOffline}
@@ -288,7 +297,7 @@ function AppShell() {
         onQuickAddShop={() => setActiveTab('clients')}
         backup={backup}
         onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
-        userEmail={user.email ?? undefined}
+        userEmail={resolvedEmail || undefined}
         isOnline={isOnline}
         pendingRequestCount={pendingRequestCount}
         onSignOut={() => void signOutUser()}

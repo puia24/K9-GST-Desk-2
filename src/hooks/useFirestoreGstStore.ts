@@ -29,6 +29,8 @@ import {
   CONSULTANT_ADMIN_EMAIL,
   db,
   encodeEmailKey,
+  getProviderEmail,
+  getUserEmail,
 } from '../firebase';
 import {
   ClientAccessRequest,
@@ -304,15 +306,35 @@ export function hasLocalStorageLegacyData(): boolean {
   }
 }
 
+export interface StoreAuthDetails {
+  resolvedEmail?: string;
+  providerEmail?: string;
+  tokenEmail?: string;
+  tokenEmailVerified?: boolean;
+}
+
 export function useFirestoreGstStore(
   user: User | null,
   authReady: boolean,
-  isAdmin: boolean
+  isAdmin: boolean,
+  authDetails?: StoreAuthDetails
 ) {
   const defaultMonth = getCurrentYearMonth();
   const uid = user?.uid ?? null;
-  const userEmailLower = (user?.email ?? '').trim().toLowerCase();
-  const emailVerified = Boolean(user?.emailVerified);
+  const rawPrimaryEmail = (user?.email ?? '').trim().toLowerCase();
+  const tokenEmailLower = (authDetails?.tokenEmail ?? '').trim().toLowerCase();
+  const providerEmailLower = (
+    authDetails?.providerEmail ?? getProviderEmail(user)
+  )
+    .trim()
+    .toLowerCase();
+  const ruleVisibleEmailLower = rawPrimaryEmail || tokenEmailLower;
+  const userEmailLower =
+    ruleVisibleEmailLower ||
+    (authDetails?.resolvedEmail ?? getUserEmail(user)).trim().toLowerCase();
+  const emailVerified = Boolean(
+    user?.emailVerified || authDetails?.tokenEmailVerified
+  );
 
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -742,12 +764,20 @@ export function useFirestoreGstStore(
       return;
     }
 
-    if (!userEmailLower || !emailVerified) {
-      setClientAuthError(
-        !userEmailLower
-          ? 'No email address was returned by your Google account.'
-          : 'Your Google account email is not verified yet. Please sign in with a verified Gmail / Google account.'
-      );
+    if (!ruleVisibleEmailLower || !emailVerified) {
+      if (!ruleVisibleEmailLower && providerEmailLower) {
+        setClientAuthError(
+          `Your Google account (${providerEmailLower}) signed in without a primary Firebase Auth email. Tap "Sign Out / Switch Account" and sign in again with a standard @gmail.com account, or ask your GST Consultant to set Firebase Authentication → User account linking to "Link accounts that use the same email".`
+        );
+      } else if (!userEmailLower) {
+        setClientAuthError(
+          'No email address was returned by your Google account. Please tap "Sign Out / Switch Account" and sign in with a standard @gmail.com account.'
+        );
+      } else {
+        setClientAuthError(
+          `Your Google account (${userEmailLower}) is not marked as verified yet. Please tap "Sign Out / Switch Account" and sign in with a verified @gmail.com account.`
+        );
+      }
       setClientGrantsLoaded(true);
       setCloudLoading(false);
       return;
@@ -979,7 +1009,16 @@ export function useFirestoreGstStore(
       window.clearTimeout(finishTimeoutId);
       unsubGrants();
     };
-  }, [authReady, uid, isAdmin, userEmailLower, emailVerified, clientCheckNonce]);
+  }, [
+    authReady,
+    uid,
+    isAdmin,
+    ruleVisibleEmailLower,
+    providerEmailLower,
+    userEmailLower,
+    emailVerified,
+    clientCheckNonce,
+  ]);
 
   // Automatically record incoming login request when a verified non-admin user has 0 active shop grants
   useEffect(() => {
@@ -987,7 +1026,7 @@ export function useFirestoreGstStore(
       !authReady ||
       !uid ||
       isAdmin ||
-      !userEmailLower ||
+      !ruleVisibleEmailLower ||
       !emailVerified ||
       !clientGrantsLoaded ||
       clientGrantedShops.length > 0 ||

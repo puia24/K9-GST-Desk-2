@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, User } from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -17,7 +17,24 @@ export const db = initializeFirestore(
 );
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export function getProviderEmail(user: User | null): string {
+  if (!user) return '';
+  for (const profile of user.providerData ?? []) {
+    if (typeof profile?.email === 'string' && profile.email.trim()) {
+      return profile.email.trim();
+    }
+  }
+  return '';
+}
+
+export function getUserEmail(user: User | null): string {
+  const primary = typeof user?.email === 'string' ? user.email.trim() : '';
+  return primary || getProviderEmail(user);
+}
 
 export function encodeEmailKey(email: string): string {
   return email
