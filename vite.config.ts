@@ -15,7 +15,12 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'favicon-32x32.png', 'icon.svg', 'apple-touch-icon.png'],
+        includeAssets: [
+          'favicon.ico',
+          'favicon-32x32.png',
+          'apple-touch-icon.png',
+          'assets/aistudio/K9taxcare_Official_Logo_054557dd.png',
+        ],
         manifest: {
           id: '/',
           name: 'K9 Tax Care',

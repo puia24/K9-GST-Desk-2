@@ -6,9 +6,9 @@ import {
 } from '../types/gst';
 
 export const DEFAULT_FIRM_SETTINGS: FirmSettings = {
-  firmName: 'Zoram Tax & Accounting Consultancy',
-  address: 'Dawrpui Veng, Aizawl, Mizoram - 796001',
-  phone: '+91 98620 44120',
+  firmName: 'K9 Tax Care',
+  address: 'J77 Republic Veng, Aizawl - 796005',
+  phone: '+91 9774462943',
   upiId: 'zoramtax@okaxis',
   qrCodeDataUrl: '',
 };

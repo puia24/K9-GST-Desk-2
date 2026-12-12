@@ -359,6 +359,39 @@ export function LedgerEntryView({
       return;
     }
 
+    if (!editingId) {
+      const upperInvNo = cleanInvNo.toUpperCase();
+      if (category === 'PURCHASE_B2B') {
+        const cleanSupplierGstin = partyGstin.trim().toUpperCase();
+        const dupPurchase = invoices.find(
+          (inv) =>
+            inv.shopId === shop.id &&
+            inv.category === 'PURCHASE_B2B' &&
+            inv.invoiceNo.trim().toUpperCase() === upperInvNo &&
+            inv.partyGstin.trim().toUpperCase() === cleanSupplierGstin
+        );
+        if (dupPurchase) {
+          setFormError(
+            `Duplicate Purchase Invoice "${cleanInvNo}" from supplier ${cleanSupplierGstin || dupPurchase.partyName} is already saved.`
+          );
+          return;
+        }
+      } else {
+        const dupSales = invoices.find(
+          (inv) =>
+            inv.shopId === shop.id &&
+            inv.category !== 'PURCHASE_B2B' &&
+            inv.invoiceNo.trim().toUpperCase() === upperInvNo
+        );
+        if (dupSales) {
+          setFormError(
+            `Duplicate Sales Invoice No "${cleanInvNo}" is already saved for ${shop.shopName}. Please use a new Invoice Number.`
+          );
+          return;
+        }
+      }
+    }
+
     const isB2B = category === 'SALES_B2B' || category === 'PURCHASE_B2B';
     if (isB2B) {
       const check = validateGstin(partyGstin);

@@ -10,7 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   getArmsDefaultGstRateForHsn,
   getDefaultGstRateForHsn,
@@ -93,9 +93,133 @@ function createEmptyItem(isComposition = false): InvoiceLineItem {
   };
 }
 
+const PREFIX_STOP_WORDS = new Set([
+  'and',
+  'of',
+  'the',
+  'for',
+  'in',
+  'on',
+  'at',
+  'to',
+  'by',
+  'pvt',
+  'ltd',
+  'private',
+  'limited',
+  'llp',
+  'inc',
+  'co',
+]);
+
+function getShopInvoicePrefix(shop: ShopClient | null): string {
+  const rawName = (shop?.shopName ?? '').trim();
+  if (!rawName) return 'INV';
+
+  const cleaned = rawName
+    .replace(/^\s*m\s*[/\\.]?\s*s\.?\s+/i, '')
+    .replace(/[&/.,\-_()]+/g, ' ')
+    .trim();
+
+  const allTokens = cleaned
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9]/g, ''))
+    .filter(Boolean);
+
+  if (allTokens.length === 0) return 'INV';
+
+  const meaningful = allTokens.filter(
+    (t) => !PREFIX_STOP_WORDS.has(t.toLowerCase())
+  );
+  const tokens = meaningful.length > 0 ? meaningful : allTokens;
+
+  if (tokens.length >= 2) {
+    const initials = tokens
+      .slice(0, 4)
+      .map((t) => t[0].toUpperCase())
+      .join('');
+    if (initials.length >= 2) return initials;
+  }
+
+  const single = tokens[0].toUpperCase();
+  return single.slice(0, 3) || 'INV';
+}
+
+function normalizeCustomPrefix(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 12);
+}
+
+function getIndianFyShort(dateStr?: string): string {
+  const parsed = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
+  const d = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1;
+  const startYear = month >= 4 ? year : year - 1;
+  const endYear = startYear + 1;
+  return `${String(startYear).slice(-2)}-${String(endYear).slice(-2)}`;
+}
+
+function detectStoredShopPrefix(shopInvoices: GstInvoice[]): string {
+  for (const inv of shopInvoices) {
+    const match = inv.invoiceNo.trim().match(/^([A-Za-z0-9-]{2,12})\//);
+    if (match) {
+      const candidate = match[1].toUpperCase();
+      if (candidate !== 'INV' && candidate !== 'DRAFT') {
+        return candidate;
+      }
+    }
+  }
+  return '';
+}
+
+function buildSuggestedInvoiceNo(
+  prefix: string,
+  fyShort: string,
+  existingInvoices: GstInvoice[],
+  extraUsedNo?: string
+): string {
+  const cleanPrefix = normalizeCustomPrefix(prefix) || 'INV';
+  const existingSet = new Set(
+    existingInvoices.map((i) => i.invoiceNo.trim().toUpperCase())
+  );
+  if (extraUsedNo) existingSet.add(extraUsedNo.trim().toUpperCase());
+
+  const escapedPrefix = cleanPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedFy = fyShort.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fyRegex = new RegExp(`^${escapedPrefix}/${escapedFy}/(\\d+)$`, 'i');
+
+  let maxSeq = 0;
+  let padWidth = 3;
+  for (const inv of existingInvoices) {
+    const m = inv.invoiceNo.trim().match(fyRegex);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxSeq) {
+        maxSeq = n;
+        padWidth = Math.max(3, m[1].length);
+      }
+    }
+  }
+
+  let seq = maxSeq + 1;
+  let candidate = `${cleanPrefix}/${fyShort}/${String(seq).padStart(padWidth, '0')}`;
+  let guard = 0;
+  while (existingSet.has(candidate.toUpperCase()) && guard < 1000) {
+    seq += 1;
+    candidate = `${cleanPrefix}/${fyShort}/${String(seq).padStart(padWidth, '0')}`;
+    guard += 1;
+  }
+  return candidate;
+}
+
 function generateNextInvoiceNo(
   currentNo: string,
   existingInvoices: GstInvoice[],
+  fallbackPrefix: string,
+  fyShort: string,
   extraUsedNo?: string
 ): string {
   const existingSet = new Set(
@@ -111,7 +235,7 @@ function generateNextInvoiceNo(
     let nextNum = Number(numStr) + 1;
     let candidate = `${prefix}${String(nextNum).padStart(numStr.length, '0')}`;
     let guard = 0;
-    while (existingSet.has(candidate.toUpperCase()) && guard < 500) {
+    while (existingSet.has(candidate.toUpperCase()) && guard < 1000) {
       nextNum += 1;
       candidate = `${prefix}${String(nextNum).padStart(numStr.length, '0')}`;
       guard += 1;
@@ -119,16 +243,16 @@ function generateNextInvoiceNo(
     return candidate;
   }
 
-  let seq = existingInvoices.length + 1;
-  let candidate = `INV/26-27/${String(seq).padStart(3, '0')}`;
-  let guard = 0;
-  while (existingSet.has(candidate.toUpperCase()) && guard < 500) {
-    seq += 1;
-    candidate = `INV/26-27/${String(seq).padStart(3, '0')}`;
-    guard += 1;
-  }
-  return candidate;
+  return buildSuggestedInvoiceNo(
+    fallbackPrefix,
+    fyShort,
+    existingInvoices,
+    extraUsedNo
+  );
 }
+
+const SHOP_PREFIX_STORAGE_KEY = (shopId: string) =>
+  `k9_shop_invoice_prefix_v1_${shopId}`;
 
 export function InvoiceGeneratorView({
   shop,
@@ -144,10 +268,74 @@ export function InvoiceGeneratorView({
 }: InvoiceGeneratorViewProps) {
   const isArmsDealer = shop?.businessMode === 'ARMS_DEALER';
   const today = new Date().toISOString().slice(0, 10);
-  const [invoiceNo, setInvoiceNo] = useState(
-    `INV/26-27/${String(Math.floor(100 + Math.random() * 899))}`
+  const shopInvoices = useMemo(
+    () =>
+      shop
+        ? invoices
+            .filter((i) => i.shopId === shop.id && i.category !== 'PURCHASE_B2B')
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [invoices, shop]
   );
+
+  const autoShopPrefix = useMemo(() => getShopInvoicePrefix(shop), [shop]);
+  const [customPrefix, setCustomPrefix] = useState<string>(() => {
+    if (!shop?.id) return '';
+    try {
+      return normalizeCustomPrefix(
+        localStorage.getItem(SHOP_PREFIX_STORAGE_KEY(shop.id)) ?? ''
+      );
+    } catch {
+      return '';
+    }
+  });
+  const [editingPrefix, setEditingPrefix] = useState(false);
+  const [prefixDraft, setPrefixDraft] = useState('');
+
+  const activeShopPrefix = useMemo(() => {
+    if (customPrefix) return customPrefix;
+    const fromSaved = detectStoredShopPrefix(shopInvoices);
+    return fromSaved || autoShopPrefix;
+  }, [customPrefix, shopInvoices, autoShopPrefix]);
+
   const [date, setDate] = useState(today);
+  const currentFyShort = useMemo(() => getIndianFyShort(date), [date]);
+  const manualInvoiceNoRef = useRef(false);
+  const savedSessionNosRef = useRef<Set<string>>(new Set());
+  const [justSavedInvoiceNo, setJustSavedInvoiceNo] = useState<string | null>(null);
+
+  const [invoiceNo, setInvoiceNo] = useState(() =>
+    buildSuggestedInvoiceNo(activeShopPrefix, getIndianFyShort(today), shopInvoices)
+  );
+
+  useEffect(() => {
+    if (!manualInvoiceNoRef.current && !justSavedInvoiceNo) {
+      setInvoiceNo(
+        buildSuggestedInvoiceNo(activeShopPrefix, currentFyShort, shopInvoices)
+      );
+    }
+  }, [shop?.id, activeShopPrefix, currentFyShort, shopInvoices, justSavedInvoiceNo]);
+
+  const normalizedInvoiceNo = invoiceNo.trim().toUpperCase();
+  const existingDuplicateInvoice = useMemo(
+    () =>
+      normalizedInvoiceNo
+        ? shopInvoices.find(
+            (i) => i.invoiceNo.trim().toUpperCase() === normalizedInvoiceNo
+          ) ?? null
+        : null,
+    [shopInvoices, normalizedInvoiceNo]
+  );
+  const isDuplicateInvoiceNo = Boolean(
+    normalizedInvoiceNo &&
+      (existingDuplicateInvoice || savedSessionNosRef.current.has(normalizedInvoiceNo))
+  );
+  const isJustSavedCurrent = Boolean(
+    justSavedInvoiceNo &&
+      normalizedInvoiceNo &&
+      justSavedInvoiceNo.trim().toUpperCase() === normalizedInvoiceNo
+  );
+
   const isComposition = shop?.registrationType === 'COMPOSITION';
   const [supplyMode, setSupplyMode] = useState<'SALES_B2B' | 'SALES_B2C'>(
     isArmsDealer ? 'SALES_B2C' : 'SALES_B2B'
@@ -185,19 +373,31 @@ export function InvoiceGeneratorView({
   >({});
   const priceSourceRef = useRef<Record<string, 'mrp' | 'rate'>>({});
 
-  const shopInvoices = useMemo(
-    () =>
-      shop
-        ? invoices
-            .filter((i) => i.shopId === shop.id && i.category !== 'PURCHASE_B2B')
-            .sort((a, b) => b.date.localeCompare(a.date))
-        : [],
-    [invoices, shop]
-  );
+  const applyCustomPrefix = (nextRaw: string) => {
+    const cleaned = normalizeCustomPrefix(nextRaw);
+    setCustomPrefix(cleaned);
+    if (shop?.id) {
+      try {
+        if (cleaned) {
+          localStorage.setItem(SHOP_PREFIX_STORAGE_KEY(shop.id), cleaned);
+        } else {
+          localStorage.removeItem(SHOP_PREFIX_STORAGE_KEY(shop.id));
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const effective = cleaned || detectStoredShopPrefix(shopInvoices) || autoShopPrefix;
+    manualInvoiceNoRef.current = false;
+    setInvoiceNo(buildSuggestedInvoiceNo(effective, currentFyShort, shopInvoices));
+    setEditingPrefix(false);
+  };
 
   const loadExistingInvoice = (invId: string) => {
     const found = shopInvoices.find((i) => i.id === invId);
     if (!found) return;
+    manualInvoiceNoRef.current = true;
+    setJustSavedInvoiceNo(null);
     setInvoiceNo(found.invoiceNo);
     setDate(found.date);
     setSupplyMode(found.category === 'SALES_B2C' ? 'SALES_B2C' : 'SALES_B2B');
@@ -563,7 +763,15 @@ export function InvoiceGeneratorView({
   };
 
   const resetForNewInvoice = (justSavedNo?: string, customNotice?: string) => {
-    const nextNo = generateNextInvoiceNo(invoiceNo, shopInvoices, justSavedNo);
+    const nextNo = generateNextInvoiceNo(
+      justSavedNo ?? invoiceNo,
+      shopInvoices,
+      activeShopPrefix,
+      currentFyShort,
+      justSavedNo
+    );
+    manualInvoiceNoRef.current = false;
+    setJustSavedInvoiceNo(null);
     setInvoiceNo(nextNo);
     setDate(new Date().toISOString().slice(0, 10));
     setBuyerName('');
@@ -589,6 +797,19 @@ export function InvoiceGeneratorView({
   const handleSaveLedger = async (options?: { startNewAfterSave?: boolean }) => {
     setSavedMessage('');
     setSavedStatus('idle');
+    const cleanInvNo = invoiceNo.trim();
+    if (!cleanInvNo) {
+      setSavedStatus('error');
+      setSavedMessage('Please enter an Invoice Number before saving.');
+      return;
+    }
+    if (isDuplicateInvoiceNo) {
+      setSavedStatus('error');
+      setSavedMessage(
+        `Invoice No "${cleanInvNo}" is already saved for ${shop.shopName}. Click "New Invoice" to create the next bill instead of saving a duplicate.`
+      );
+      return;
+    }
     if (!isComposition && supplyMode === 'SALES_B2B') {
       const check = validateGstin(buyerGstin);
       if (!check.valid) {
@@ -606,7 +827,8 @@ export function InvoiceGeneratorView({
     setSaving(true);
     try {
       const saved = await onSaveToSalesLedger(payload);
-      const savedNo = previewInvoice.invoiceNo;
+      const savedNo = previewInvoice.invoiceNo.trim();
+      savedSessionNosRef.current.add(savedNo.toUpperCase());
       let successMsg: string;
       if (saved?.pendingOfflineSync) {
         successMsg = `Saved ${savedNo} offline on this device. It will sync to the Consultant Portal automatically when back online.`;
@@ -617,11 +839,21 @@ export function InvoiceGeneratorView({
       }
 
       if (options?.startNewAfterSave) {
-        const nextNo = generateNextInvoiceNo(savedNo, shopInvoices, savedNo);
+        const nextNo = generateNextInvoiceNo(
+          savedNo,
+          shopInvoices,
+          activeShopPrefix,
+          currentFyShort,
+          savedNo
+        );
         resetForNewInvoice(savedNo, `${successMsg} Ready for new invoice (${nextNo}).`);
       } else {
+        manualInvoiceNoRef.current = true;
+        setJustSavedInvoiceNo(savedNo);
         setSavedStatus('success');
-        setSavedMessage(successMsg);
+        setSavedMessage(
+          `${successMsg} You can Download PDF / Print or click "New Invoice" for the next bill.`
+        );
       }
     } catch (err) {
       setSavedStatus('error');
@@ -692,18 +924,29 @@ export function InvoiceGeneratorView({
 
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || isDuplicateInvoiceNo}
             onClick={() => void handleSaveLedger()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={
+              isDuplicateInvoiceNo
+                ? 'This Invoice No is already saved. Click New Invoice to create another bill.'
+                : undefined
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-55 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
             {saving
               ? 'Saving...'
-              : clientMode
-                ? isOnline
-                  ? 'Save & Sync to Portal'
-                  : 'Save Offline (Sync Later)'
-                : 'Save to Sales Ledger'}
+              : isJustSavedCurrent
+                ? clientMode
+                  ? 'Saved to Portal ✓'
+                  : 'Saved ✓'
+                : isDuplicateInvoiceNo
+                  ? 'Already Saved'
+                  : clientMode
+                    ? isOnline
+                      ? 'Save & Sync to Portal'
+                      : 'Save Offline (Sync Later)'
+                    : 'Save to Sales Ledger'}
           </button>
 
           <FigureRoundOffControl id="invoice-round-off-select" />
@@ -895,15 +1138,73 @@ export function InvoiceGeneratorView({
           } gap-3`}
         >
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              {isComposition ? 'Bill No' : 'Invoice No'}
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                {isComposition ? 'Bill No' : 'Invoice No'}
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPrefixDraft(activeShopPrefix);
+                  setEditingPrefix((prev) => !prev);
+                }}
+                className="text-[11px] font-mono text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                title="Customize shop initials / invoice prefix"
+              >
+                Prefix: {activeShopPrefix}
+              </button>
+            </div>
             <input
               type="text"
               value={invoiceNo}
-              onChange={(e) => setInvoiceNo(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md"
+              onChange={(e) => {
+                manualInvoiceNoRef.current = true;
+                setJustSavedInvoiceNo(null);
+                setInvoiceNo(e.target.value);
+              }}
+              className={`w-full px-2.5 py-1.5 text-xs font-mono border rounded-md ${
+                isDuplicateInvoiceNo && !isJustSavedCurrent
+                  ? 'border-amber-400 dark:border-amber-600'
+                  : 'border-slate-300 dark:border-slate-700'
+              }`}
             />
+            {isJustSavedCurrent ? (
+              <div className="mt-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                Saved — click New Invoice for next bill
+              </div>
+            ) : isDuplicateInvoiceNo ? (
+              <div className="mt-1 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                Invoice No already saved (change number or click New Invoice)
+              </div>
+            ) : null}
+            {editingPrefix && (
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={prefixDraft}
+                  onChange={(e) => setPrefixDraft(normalizeCustomPrefix(e.target.value))}
+                  placeholder={autoShopPrefix}
+                  className="w-24 px-2 py-1 text-[11px] font-mono uppercase border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
+                />
+                <button
+                  type="button"
+                  onClick={() => applyCustomPrefix(prefixDraft)}
+                  className="px-2 py-1 text-[11px] font-semibold text-white bg-teal-600 rounded hover:bg-teal-700 cursor-pointer"
+                >
+                  Apply
+                </button>
+                {customPrefix && (
+                  <button
+                    type="button"
+                    onClick={() => applyCustomPrefix('')}
+                    className="px-1.5 py-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    Auto
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -1428,25 +1729,36 @@ export function InvoiceGeneratorView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || isDuplicateInvoiceNo}
               onClick={() => void handleSaveLedger()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+              title={
+                isDuplicateInvoiceNo
+                  ? 'This Invoice No is already saved. Click New Blank Invoice to create another bill.'
+                  : undefined
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-55 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               {saving
                 ? 'Saving...'
-                : clientMode
-                  ? isOnline
-                    ? 'Save Invoice'
-                    : 'Save Offline'
-                  : 'Save Invoice'}
+                : isJustSavedCurrent
+                  ? clientMode
+                    ? 'Saved to Portal ✓'
+                    : 'Saved ✓'
+                  : isDuplicateInvoiceNo
+                    ? 'Already Saved'
+                    : clientMode
+                      ? isOnline
+                        ? 'Save & Sync to Portal'
+                        : 'Save Offline (Sync Later)'
+                      : 'Save to Sales Ledger'}
             </button>
 
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || isDuplicateInvoiceNo}
               onClick={() => void handleSaveLedger({ startNewAfterSave: true })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 disabled:opacity-55 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
               Save &amp; New Invoice
