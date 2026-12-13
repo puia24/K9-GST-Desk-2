@@ -52,6 +52,7 @@ function AppShell() {
     pharmacyStock,
     challans,
     firmSettings,
+    gstTaxConfig,
     feeRecords,
     shopGrants,
     accessRequests,
@@ -79,9 +80,12 @@ function AppShell() {
     deleteInvoice,
     upsertPharmacyStockItem,
     deletePharmacyStockItem,
+    bulkImportPharmacyStock,
     addChallansBulk,
     deleteChallan,
     updateFirmSettings,
+    updateGstTaxConfig,
+    applyHsnRateToExistingStock,
     upsertFeeRecord,
     grantClientAccess,
     toggleClientAccess,
@@ -90,7 +94,7 @@ function AppShell() {
     approveAccessRequest,
     dismissAccessRequest,
     deleteAccessRequest,
-    resetDemoData,
+    clearTestBillData,
     restoreBackupPayload,
     migrateLocalStorageToCloud,
   } = useFirestoreGstStore(user, authReady, isAdmin, {
@@ -275,9 +279,11 @@ function AppShell() {
             shop={activeShop}
             invoices={invoices}
             pharmacyStock={pharmacyStock}
+            gstTaxConfig={gstTaxConfig}
             onSaveToSalesLedger={addInvoice}
             onUpsertPharmacyStock={upsertPharmacyStockItem}
             onDeletePharmacyStock={deletePharmacyStockItem}
+            onBulkImportPharmacyStock={bulkImportPharmacyStock}
             onGoToClients={() => {}}
             clientMode
             clientEmail={resolvedEmail}
@@ -411,6 +417,7 @@ function AppShell() {
             shop={activeShop}
             invoices={invoices}
             challans={challans}
+            gstTaxConfig={gstTaxConfig}
             selectedMonth={selectedMonth}
             onChangeMonth={setSelectedMonth}
             onAddInvoice={(inv) => void addInvoice(inv)}
@@ -419,6 +426,13 @@ function AppShell() {
             onDeleteInvoice={(id) => void deleteInvoice(id)}
             onAddChallansBulk={(items) => void addChallansBulk(items)}
             onDeleteChallan={(id) => void deleteChallan(id)}
+            onClearShopBills={(shopId) =>
+              clearTestBillData({
+                shopId,
+                includeInvoices: true,
+                includeChallans: true,
+              })
+            }
             onPreviewInvoice={setPreviewInvoice}
             onGoToClients={() => setActiveTab('clients')}
           />
@@ -430,9 +444,11 @@ function AppShell() {
             shop={activeShop}
             invoices={invoices}
             pharmacyStock={pharmacyStock}
+            gstTaxConfig={gstTaxConfig}
             onSaveToSalesLedger={addInvoice}
             onUpsertPharmacyStock={upsertPharmacyStockItem}
             onDeletePharmacyStock={deletePharmacyStockItem}
+            onBulkImportPharmacyStock={bulkImportPharmacyStock}
             onGoToClients={() => setActiveTab('clients')}
           />
         )}
@@ -441,6 +457,10 @@ function AppShell() {
           <ClientShopsView
             shops={shops}
             invoices={invoices}
+            challans={challans}
+            feeRecords={feeRecords}
+            pharmacyStock={pharmacyStock}
+            gstTaxConfig={gstTaxConfig}
             shopGrants={shopGrants}
             accessRequests={accessRequests}
             activeShopId={activeShopId}
@@ -454,7 +474,9 @@ function AppShell() {
             onApproveAccessRequest={approveAccessRequest}
             onDismissAccessRequest={dismissAccessRequest}
             onDeleteAccessRequest={deleteAccessRequest}
-            onResetDemo={() => void resetDemoData()}
+            onClearTestBillData={clearTestBillData}
+            onUpdateGstTaxConfig={updateGstTaxConfig}
+            onApplyHsnRateToExistingStock={applyHsnRateToExistingStock}
             backup={backup}
             onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
           />

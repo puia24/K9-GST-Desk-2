@@ -3,7 +3,9 @@ export interface IndianState {
   name: string;
 }
 
-export type GstRate = 0 | 5 | 12 | 18 | 28 | 40;
+export type GstRate = number;
+
+export const DEFAULT_GST_RATES: number[] = [0, 5, 12, 18, 28, 40];
 
 export type EntryCategory = 'SALES_B2B' | 'SALES_B2C' | 'PURCHASE_B2B';
 
@@ -73,6 +75,24 @@ export interface FirmSettings {
   upiId: string;
   qrCodeDataUrl: string;
 }
+
+export interface HsnRateOverride {
+  hsnSac: string;
+  gstRate: number;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface GstTaxConfig {
+  activeRates: number[];
+  hsnOverrides: HsnRateOverride[];
+  updatedAt?: string;
+}
+
+export const DEFAULT_GST_TAX_CONFIG: GstTaxConfig = {
+  activeRates: [...DEFAULT_GST_RATES],
+  hsnOverrides: [],
+};
 
 export type FilingStatus = 'Pending' | 'Filed';
 export type FeePaymentStatus = 'Paid' | 'Unpaid';

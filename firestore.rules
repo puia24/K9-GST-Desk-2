@@ -179,7 +179,7 @@ service cloud.firestore {
         && data.hsnCode is string && data.hsnCode.size() <= 100
         && data.description is string && data.description.size() <= 500
         && (data.taxableValue is int || data.taxableValue is float) && data.taxableValue >= 0
-        && data.gstRate in [0, 5, 12, 18, 28, 40]
+        && (data.gstRate is int || data.gstRate is float) && data.gstRate >= 0 && data.gstRate <= 100
         && data.isInterState is bool
         && (data.cgst is int || data.cgst is float) && data.cgst >= 0
         && (data.sgst is int || data.sgst is float) && data.sgst >= 0
@@ -244,6 +244,37 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGstTaxConfig(data) {
+      return data.keys().hasAll(['activeRates', 'hsnOverrides', 'updatedAt'])
+        && data.keys().hasOnly(['activeRates', 'hsnOverrides', 'updatedAt'])
+        && data.activeRates is list
+        && data.activeRates.size() >= 1
+        && data.activeRates.size() <= 20
+        && (data.activeRates[0] is int || data.activeRates[0] is float)
+        && data.activeRates[0] >= 0
+        && data.activeRates[0] <= 100
+        && data.hsnOverrides is list
+        && data.hsnOverrides.size() <= 200
+        && (
+          data.hsnOverrides.size() == 0 ||
+          (
+            data.hsnOverrides[0] is map
+            && data.hsnOverrides[0].keys().hasAll(['hsnSac', 'gstRate', 'updatedAt'])
+            && data.hsnOverrides[0].keys().hasOnly(['hsnSac', 'gstRate', 'note', 'updatedAt'])
+            && data.hsnOverrides[0].hsnSac is string
+            && data.hsnOverrides[0].hsnSac.size() >= 2
+            && data.hsnOverrides[0].hsnSac.size() <= 16
+            && (data.hsnOverrides[0].gstRate is int || data.hsnOverrides[0].gstRate is float)
+            && data.hsnOverrides[0].gstRate >= 0
+            && data.hsnOverrides[0].gstRate <= 100
+            && data.hsnOverrides[0].updatedAt is string
+            && data.hsnOverrides[0].updatedAt.size() <= 40
+            && (!('note' in data.hsnOverrides[0]) || (data.hsnOverrides[0].note is string && data.hsnOverrides[0].note.size() <= 160))
+          )
+        )
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAccessRequest(data, requestId) {
       return data.keys().hasAll([
           'id', 'uid', 'email', 'displayName', 'shopNote', 'status', 'createdAt', 'updatedAt'
@@ -285,7 +316,7 @@ service cloud.firestore {
         && data.batchNo is string && data.batchNo.size() >= 1 && data.batchNo.size() <= 48
         && data.expiryDate is string && data.expiryDate.size() <= 20
         && data.hsnSac is string && data.hsnSac.size() >= 1 && data.hsnSac.size() <= 32
-        && data.gstRate in [0, 5, 12, 18, 28, 40]
+        && (data.gstRate is int || data.gstRate is float) && data.gstRate >= 0 && data.gstRate <= 100
         && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24
         && (data.rateInclGst is int || data.rateInclGst is float) && data.rateInclGst >= 0 && data.rateInclGst <= 100000000
         && (data.stockQty is int || data.stockQty is float) && data.stockQty >= 0 && data.stockQty <= 100000000
@@ -508,19 +539,34 @@ service cloud.firestore {
     }
 
     match /settings/{settingId} {
-      allow get: if isAdmin() && isValidId(settingId);
+      allow get: if isSignedIn() && isVerified() && isValidId(settingId) && (
+        isAdmin() || settingId == 'gstConfig'
+      );
       allow list: if isAdmin();
       allow create: if isAdmin()
-        && settingId == 'firm'
-        && isValidFirmSettings(incoming())
+        && (
+          (settingId == 'firm' && isValidFirmSettings(incoming())) ||
+          (settingId == 'gstConfig' && isValidGstTaxConfig(incoming()))
+        )
         && incoming().updatedAt == request.time;
       allow update: if isAdmin()
-        && settingId == 'firm'
-        && isValidFirmSettings(incoming())
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'firmName', 'address', 'phone', 'upiId', 'qrCodeDataUrl', 'updatedAt'
-        ]);
+        && (
+          (
+            settingId == 'firm'
+            && isValidFirmSettings(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'firmName', 'address', 'phone', 'upiId', 'qrCodeDataUrl', 'updatedAt'
+            ])
+          ) ||
+          (
+            settingId == 'gstConfig'
+            && isValidGstTaxConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeRates', 'hsnOverrides', 'updatedAt'
+            ])
+          )
+        )
+        && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(settingId);
     }
 

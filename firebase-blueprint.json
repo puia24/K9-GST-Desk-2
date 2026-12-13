@@ -71,7 +71,7 @@
         "hsnCode": { "type": "string", "maxLength": 100 },
         "description": { "type": "string", "maxLength": 500 },
         "taxableValue": { "type": "number" },
-        "gstRate": { "type": "number", "enum": [0, 5, 12, 18, 28, 40] },
+        "gstRate": { "type": "number" },
         "isInterState": { "type": "boolean" },
         "cgst": { "type": "number" },
         "sgst": { "type": "number" },
@@ -170,6 +170,17 @@
       },
       "required": ["firmName", "address", "phone", "upiId", "qrCodeDataUrl", "updatedAt"]
     },
+    "GstTaxConfig": {
+      "title": "GstTaxConfig",
+      "description": "Consultant-managed dynamic GST tax rate slabs and HSN rate overrides synced live across admin and authorized client shops.",
+      "type": "object",
+      "properties": {
+        "activeRates": { "type": "array" },
+        "hsnOverrides": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activeRates", "hsnOverrides", "updatedAt"]
+    },
     "AccessRequest": {
       "title": "AccessRequest",
       "description": "Incoming Google login access request submitted by an unapproved client awaiting Consultant Admin authorization.",
@@ -199,7 +210,7 @@
         "batchNo": { "type": "string", "minLength": 1, "maxLength": 48 },
         "expiryDate": { "type": "string", "maxLength": 20 },
         "hsnSac": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "gstRate": { "type": "number", "enum": [0, 5, 12, 18, 28, 40] },
+        "gstRate": { "type": "number" },
         "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
         "rateInclGst": { "type": "number" },
         "stockQty": { "type": "number" },
@@ -256,7 +267,7 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/FirmSettings" },
-      "description": "Consultant firm billing settings, strictly restricted to Consultant Admin."
+      "description": "Application settings: 'firm' (Consultant Admin only) and 'gstConfig' (Consultant Admin writable, readable by verified signed-in users for live GST slab & HSN override sync)."
     },
     "/pharmacyStock/{stockId}": {
       "schema": { "$ref": "#/entities/PharmacyStockItem" },

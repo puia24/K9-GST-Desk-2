@@ -267,6 +267,106 @@ async function generateWithRetryAndFallback(
   throw lastError;
 }
 
+type PreferredPurchaseAiModel = 'auto' | 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
+
+interface ExtractPurchaseStockRequestBody {
+  fileBase64?: string;
+  mimeType?: string;
+  fileName?: string;
+  shopName?: string;
+  shopGstin?: string;
+  preferredModel?: PreferredPurchaseAiModel;
+}
+
+let purchaseHydrogenCooldownUntil = 0;
+let purchaseFlashLiteCooldownUntil = 0;
+
+async function generatePurchaseStockWithFallback(
+  ai: GoogleGenAI,
+  preferredModel: PreferredPurchaseAiModel,
+  params: {
+    contents: {
+      parts: Array<
+        | { inlineData: { mimeType: string; data: string } }
+        | { text: string }
+      >;
+    };
+    config: {
+      systemInstruction: string;
+      responseMimeType: string;
+      responseSchema: Record<string, unknown>;
+    };
+  }
+) {
+  const now = Date.now();
+  const hydrogenReady = now >= purchaseHydrogenCooldownUntil;
+  const flashLiteReady = now >= purchaseFlashLiteCooldownUntil;
+
+  let modelsToTry: Array<{ model: string; maxAttempts: number }>;
+
+  if (preferredModel === 'gemini-3.5-flash-lite') {
+    modelsToTry = [
+      { model: 'gemini-3.5-flash-lite', maxAttempts: 2 },
+      ...(hydrogenReady ? [{ model: 'gemini-4-hydrogen', maxAttempts: 1 }] : []),
+    ];
+  } else if (preferredModel === 'gemini-4-hydrogen') {
+    modelsToTry = [
+      { model: 'gemini-4-hydrogen', maxAttempts: 2 },
+      ...(flashLiteReady ? [{ model: 'gemini-3.5-flash-lite', maxAttempts: 1 }] : []),
+    ];
+  } else {
+    if (!hydrogenReady && flashLiteReady) {
+      modelsToTry = [{ model: 'gemini-3.5-flash-lite', maxAttempts: 2 }];
+    } else if (!flashLiteReady && hydrogenReady) {
+      modelsToTry = [{ model: 'gemini-4-hydrogen', maxAttempts: 2 }];
+    } else {
+      modelsToTry = [
+        { model: 'gemini-4-hydrogen', maxAttempts: 2 },
+        { model: 'gemini-3.5-flash-lite', maxAttempts: 2 },
+      ];
+    }
+  }
+
+  let lastError: unknown;
+
+  for (const target of modelsToTry) {
+    for (let attempt = 0; attempt < target.maxAttempts; attempt++) {
+      if (attempt > 0) {
+        const delayMs = 700 * attempt + Math.floor(Math.random() * 250);
+        await sleep(delayMs);
+      }
+
+      try {
+        return await ai.models.generateContent({
+          model: target.model,
+          contents: params.contents,
+          config: params.config,
+        });
+      } catch (err: unknown) {
+        lastError = err;
+        const details = parseGeminiErrorDetails(err);
+
+        if (isQuotaOrRateLimitError(details)) {
+          if (isDailyQuotaExhausted(details)) {
+            if (target.model === 'gemini-4-hydrogen') {
+              purchaseHydrogenCooldownUntil = Date.now() + 30 * 60 * 1000;
+            } else if (target.model === 'gemini-3.5-flash-lite') {
+              purchaseFlashLiteCooldownUntil = Date.now() + 30 * 60 * 1000;
+            }
+          }
+          break;
+        }
+
+        if (!isTransientServerError(details)) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  throw lastError;
+}
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
@@ -525,6 +625,199 @@ async function startServer() {
         const errorMsg = isDailyQuotaExhausted(details)
           ? 'Free-tier daily AI scan quota is exhausted for today. You can still upload Excel/CSV files (no limit), enter bills manually, or select a billing-enabled Gemini API key in Settings > Secrets.'
           : 'AI document reader rate limit reached temporarily. Please wait 20–30 seconds and tap Retry.';
+        res.status(429).json({ error: errorMsg });
+        return;
+      }
+      const httpStatus =
+        details.statusCode >= 400 && details.statusCode < 600 ? details.statusCode : 500;
+      res.status(httpStatus).json({ error: details.message });
+    }
+  });
+
+  app.post('/api/extract-purchase-stock', async (req, res) => {
+    try {
+      const body = req.body as ExtractPurchaseStockRequestBody;
+      const fileBase64 = typeof body.fileBase64 === 'string' ? body.fileBase64.trim() : '';
+      const rawMime = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
+      const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      const fileName = typeof body.fileName === 'string' ? body.fileName : 'purchase-invoice';
+      const preferredModel: PreferredPurchaseAiModel =
+        body.preferredModel === 'gemini-4-hydrogen' ||
+        body.preferredModel === 'gemini-3.5-flash-lite'
+          ? body.preferredModel
+          : 'auto';
+
+      if (!fileBase64 || !mimeType) {
+        res.status(400).json({ error: 'Missing file data or MIME type.' });
+        return;
+      }
+
+      if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+        res.status(400).json({
+          error: `Unsupported file type "${mimeType}". Please upload a PDF, JPG, PNG, or WEBP file.`,
+        });
+        return;
+      }
+
+      const ai = getAiClient();
+
+      const prompt = [
+        `Extract ALL medicine / product line items from this wholesale pharmacy purchase invoice ("${fileName}") for inventory stock entry.`,
+        body.shopName
+          ? `Receiving Pharmacy / Buyer Shop: ${body.shopName}${body.shopGstin ? ` (GSTIN: ${body.shopGstin})` : ''}.`
+          : '',
+        '',
+        'CRITICAL EXTRACTION RULES:',
+        '1. MULTI-PAGE PDF: Inspect EVERY page from Page 1 through the last page and extract every product line item across all pages. Ignore subtotal / Carried Forward / Brought Forward / HSN Tax Summary / Grand Total rows.',
+        '2. MRP vs PTR (WHOLESALE RATE): Indian pharma wholesaler bills print BOTH "MRP" (printed retail price incl. GST) and "PTR / Rate / P.Rate" (wholesale trade rate before GST).',
+        '   - Put the MRP column value into `mrp`. NEVER put PTR/wholesale rate into `mrp`! If MRP is completely missing on the bill, set `mrp: 0`.',
+        '   - Put the wholesale PTR / Rate column value into `ptrRate`.',
+        '3. QTY + FREE / SCHEME: If quantity is printed as "10+1" or "20 + 2", or if there is a separate "Free" / "Sch" column, set `qty` to the billed qty (e.g. 10) and `freeQty` to the bonus qty (e.g. 1).',
+        '4. BATCH NO & EXPIRY: Extract `batchNo` cleanly in uppercase with no internal spaces. Normalize `expiryDate` strictly to `YYYY-MM` (e.g. "08/27" or "08/2027" or "Aug-27" -> "2027-08").',
+        '5. GST %: Return the TOTAL GST percentage per item (e.g. if bill shows CGST 2.5% + SGST 2.5% -> 5; CGST 6% + SGST 6% -> 12; 18% -> 18).',
+        '6. UNIT: Return a clean retail unit such as "Strip", "Bottle", "Vial", "Tube", "Box", "Sachet", "Jar", or "Nos" (if only pack size like 10s/1x15 is shown, default tablets/capsules to "Strip", syrups/drops to "Bottle", injections to "Vial", ointments to "Tube").',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const response = await generatePurchaseStockWithFallback(ai, preferredModel, {
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: fileBase64,
+              },
+            },
+            { text: prompt },
+          ],
+        },
+        config: {
+          systemInstruction:
+            'You are a precision Indian pharmacy purchase bill and stock extractor. Read all pages of the wholesale pharmaceutical invoice (Marg, Medeil, Tally, or scanned GST bills), separate MRP from PTR/wholesale rate accurately, normalize Batch No and Expiry Date (YYYY-MM), split Qty and Free Qty, and return strictly valid JSON matching the schema.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              supplierName: {
+                type: Type.STRING,
+                description: 'Wholesale supplier / distributor firm name.',
+              },
+              invoiceNo: {
+                type: Type.STRING,
+                description: 'Purchase invoice / bill number.',
+              },
+              invoiceDate: {
+                type: Type.STRING,
+                description: 'Invoice date in YYYY-MM-DD format if visible.',
+              },
+              items: {
+                type: Type.ARRAY,
+                description: 'All medicine/product line items extracted across all pages.',
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    itemName: {
+                      type: Type.STRING,
+                      description: 'Medicine / product name with strength/pack descriptor.',
+                    },
+                    batchNo: {
+                      type: Type.STRING,
+                      description: 'Batch number in uppercase without spaces.',
+                    },
+                    expiryDate: {
+                      type: Type.STRING,
+                      description: 'Expiry month/year normalized to YYYY-MM.',
+                    },
+                    hsnSac: {
+                      type: Type.STRING,
+                      description: '4 to 8 digit HSN code (e.g. 3004, 3002, 3005).',
+                    },
+                    gstRate: {
+                      type: Type.NUMBER,
+                      description: 'Total GST percentage (e.g. 0, 5, 12, 18, 28).',
+                    },
+                    unit: {
+                      type: Type.STRING,
+                      description: 'Unit such as Strip, Bottle, Vial, Tube, Box, Nos.',
+                    },
+                    qty: {
+                      type: Type.NUMBER,
+                      description: 'Billed purchase quantity.',
+                    },
+                    freeQty: {
+                      type: Type.NUMBER,
+                      description: 'Free / scheme / bonus quantity (0 if none).',
+                    },
+                    mrp: {
+                      type: Type.NUMBER,
+                      description: 'Printed Maximum Retail Price per unit incl. GST (0 if not printed).',
+                    },
+                    ptrRate: {
+                      type: Type.NUMBER,
+                      description: 'Wholesale Price to Retailer (PTR / Rate before GST) for reference.',
+                    },
+                    discountPct: {
+                      type: Type.NUMBER,
+                      description: 'Trade discount percentage if shown (0 if none).',
+                    },
+                    taxableValue: {
+                      type: Type.NUMBER,
+                      description: 'Line item taxable amount in INR if shown.',
+                    },
+                  },
+                  required: [
+                    'itemName',
+                    'batchNo',
+                    'expiryDate',
+                    'hsnSac',
+                    'gstRate',
+                    'unit',
+                    'qty',
+                    'freeQty',
+                    'mrp',
+                    'ptrRate',
+                  ],
+                },
+              },
+            },
+            required: ['supplierName', 'invoiceNo', 'invoiceDate', 'items'],
+          },
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'Gemini returned an empty response for this purchase bill.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText) as {
+        supplierName?: string;
+        invoiceNo?: string;
+        invoiceDate?: string;
+        items?: unknown[];
+      };
+      const items = Array.isArray(parsed.items) ? parsed.items : [];
+      res.json({
+        supplierName: parsed.supplierName ?? '',
+        invoiceNo: parsed.invoiceNo ?? '',
+        invoiceDate: parsed.invoiceDate ?? '',
+        items,
+      });
+    } catch (err: unknown) {
+      const details = parseGeminiErrorDetails(err);
+      if (details.statusCode === 503 || details.statusText.toUpperCase() === 'UNAVAILABLE') {
+        res.status(503).json({
+          error:
+            'AI bill reader is temporarily busy due to high server demand. Please tap Retry in a few seconds.',
+        });
+        return;
+      }
+      if (isQuotaOrRateLimitError(details)) {
+        const errorMsg = isDailyQuotaExhausted(details)
+          ? 'Free-tier daily AI scan quota is exhausted for today. You can still upload Excel/CSV purchase bills (unlimited) or add stock manually.'
+          : 'AI bill reader rate limit reached temporarily. Please wait 20–30 seconds and tap Retry.';
         res.status(429).json({ error: errorMsg });
         return;
       }

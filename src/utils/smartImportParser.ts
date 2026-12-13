@@ -39,13 +39,15 @@ const UNREGISTERED_MARKERS = new Set([
 
 export function inferClosestGstRate(
   taxableValue: number,
-  totalTax: number
+  totalTax: number,
+  allowedRates: number[] = STANDARD_GST_RATES
 ): GstRate {
   if (taxableValue <= 0 || totalTax <= 0) return 0;
   const pct = (totalTax / taxableValue) * 100;
-  let closest: GstRate = 18;
+  const pool = allowedRates.length > 0 ? allowedRates : STANDARD_GST_RATES;
+  let closest: GstRate = pool.includes(18) ? 18 : (pool[0] ?? 18);
   let minDiff = Number.POSITIVE_INFINITY;
-  for (const r of STANDARD_GST_RATES) {
+  for (const r of pool) {
     const diff = Math.abs(pct - r);
     if (diff < minDiff) {
       minDiff = diff;
@@ -206,6 +208,7 @@ export function computeIntraInterTaxSplit(params: {
   totalAmountHint?: number;
   shopStateCode: string;
   partyStateCode: string;
+  allowedRates?: number[];
 }): {
   taxableValue: number;
   gstRate: GstRate;
@@ -217,9 +220,11 @@ export function computeIntraInterTaxSplit(params: {
   let taxableValue = Math.max(0, round2(params.taxableValue));
   const totalHint = Math.max(0, round2(params.totalAmountHint ?? 0));
   const rateHint = params.gstRateHint;
-  const knownRate = STANDARD_GST_RATES.includes(rateHint as GstRate)
-    ? (rateHint as GstRate)
-    : null;
+  const ratePool =
+    params.allowedRates && params.allowedRates.length > 0
+      ? params.allowedRates
+      : STANDARD_GST_RATES;
+  const knownRate = ratePool.includes(rateHint) ? rateHint : null;
 
   let taxSum = round2(
     Math.max(0, params.igst) + Math.max(0, params.cgst) + Math.max(0, params.sgst)
@@ -263,7 +268,11 @@ export function computeIntraInterTaxSplit(params: {
   const gstRate: GstRate =
     knownRate !== null
       ? knownRate
-      : inferClosestGstRate(taxableValue, round2(finalIgst + finalCgst + finalSgst));
+      : inferClosestGstRate(
+          taxableValue,
+          round2(finalIgst + finalCgst + finalSgst),
+          ratePool
+        );
 
   const finalTaxSum = round2(finalIgst + finalCgst + finalSgst);
   const totalAmount =
@@ -466,7 +475,8 @@ export async function parseSpreadsheetImportFile(
   file: File,
   shop: ShopClient,
   defaultDate: string,
-  importMode: SmartImportMode = 'AUTO'
+  importMode: SmartImportMode = 'AUTO',
+  allowedRates: number[] = STANDARD_GST_RATES
 ): Promise<SmartImportRow[]> {
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
@@ -765,6 +775,7 @@ export async function parseSpreadsheetImportFile(
         totalAmountHint: rawTotal,
         shopStateCode: shop.stateCode,
         partyStateCode: stateInfo.code,
+        allowedRates,
       });
 
       if (!rowIsSales) {
@@ -1002,7 +1013,8 @@ export async function extractDocumentWithGemini(
   shop: ShopClient,
   defaultDate: string,
   importMode: SmartImportMode = 'AUTO',
-  preferredModel: AiExtractorModelOption = 'auto'
+  preferredModel: AiExtractorModelOption = 'auto',
+  allowedRates: number[] = STANDARD_GST_RATES
 ): Promise<SmartImportRow[]> {
   const initialMime = inferUploadMimeType(file);
 
@@ -1151,6 +1163,7 @@ export async function extractDocumentWithGemini(
       totalAmountHint: Math.max(0, round2(Number(ext.totalAmount) || 0)),
       shopStateCode: shop.stateCode,
       partyStateCode: stateInfo.code,
+      allowedRates,
     });
 
     const baseRowId = `ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1192,6 +1205,7 @@ export async function extractDocumentWithGemini(
           sgst: slabSgst,
           shopStateCode: shop.stateCode,
           partyStateCode: stateInfo.code,
+          allowedRates,
         });
         const rate = slabSplit.gstRate;
         const slabTaxSum = round2(slabSplit.igst + slabSplit.cgst + slabSplit.sgst);

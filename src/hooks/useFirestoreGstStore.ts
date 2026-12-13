@@ -18,12 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  createSeedFeeRecords,
-  createSeedInvoices,
-  DEFAULT_FIRM_SETTINGS,
-  SEED_SHOPS,
-} from '../data/seedData';
+import { DEFAULT_FIRM_SETTINGS } from '../data/seedData';
 import {
   buildGrantId,
   CONSULTANT_ADMIN_EMAIL,
@@ -35,10 +30,14 @@ import {
 import {
   ClientAccessRequest,
   ClientMonthlyFeeRecord,
+  DEFAULT_GST_RATES,
+  DEFAULT_GST_TAX_CONFIG,
   FirmSettings,
   GstChallanCredit,
   GstInvoice,
   GstRate,
+  GstTaxConfig,
+  HsnRateOverride,
   InvoiceLineItem,
   InvoiceTaxSlab,
   PharmacyStockItem,
@@ -71,6 +70,7 @@ const OFFLINE_CLIENT_KEYS = {
   PENDING_QUEUE: 'k9_client_offline_invoices_v1',
   CACHED_INVOICES: 'k9_client_cached_invoices_v1',
   CACHED_STOCK: 'k9_client_cached_pharmacy_stock_v1',
+  GST_TAX_CONFIG: 'k9_gst_tax_config_v1',
 };
 
 interface CachedClientProfile {
@@ -84,6 +84,21 @@ interface QueuedOfflineInvoice {
   uid: string;
   email: string;
   invoice: GstInvoice;
+}
+
+export interface ClearBillDataOptions {
+  shopId?: string;
+  includeInvoices?: boolean;
+  includeChallans?: boolean;
+  includeFeeRecords?: boolean;
+  includePharmacyStock?: boolean;
+}
+
+export interface ClearBillDataResult {
+  invoicesDeleted: number;
+  challansDeleted: number;
+  feeRecordsDeleted: number;
+  stockDeleted: number;
 }
 
 function getCurrentYearMonth(): string {
@@ -111,8 +126,66 @@ function cleanNum(val: unknown): number {
 
 function cleanGstRate(val: unknown): GstRate {
   const n = Number(val);
-  if (n === 0 || n === 5 || n === 12 || n === 18 || n === 28 || n === 40) return n;
+  if (Number.isFinite(n) && n >= 0 && n <= 100) {
+    return round2(n);
+  }
   return 18;
+}
+
+function normalizeHsnCodeKey(raw: unknown): string {
+  return typeof raw === 'string'
+    ? raw.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 16)
+    : '';
+}
+
+function sanitizeGstTaxConfig(raw: unknown): GstTaxConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawRates = Array.isArray(obj.activeRates) ? obj.activeRates : DEFAULT_GST_RATES;
+  const rateSet = new Set<number>([0]);
+  for (const r of rawRates) {
+    const num = Number(r);
+    if (Number.isFinite(num) && num >= 0 && num <= 100) {
+      rateSet.add(round2(num));
+    }
+    if (rateSet.size >= 20) break;
+  }
+  const activeRates = Array.from(rateSet).sort((a, b) => a - b);
+  if (activeRates.length === 0) activeRates.push(...DEFAULT_GST_RATES);
+
+  const rawOverrides = Array.isArray(obj.hsnOverrides) ? obj.hsnOverrides : [];
+  const seenHsn = new Set<string>();
+  const hsnOverrides: HsnRateOverride[] = [];
+  for (const item of rawOverrides) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const hsnSac = normalizeHsnCodeKey(rec.hsnSac);
+    if (hsnSac.length < 2 || seenHsn.has(hsnSac)) continue;
+    seenHsn.add(hsnSac);
+    const gstRate = cleanGstRate(rec.gstRate);
+    const note = cleanStr(rec.note, 160);
+    const updatedAt =
+      typeof rec.updatedAt === 'string' && rec.updatedAt
+        ? rec.updatedAt.slice(0, 40)
+        : new Date().toISOString();
+    hsnOverrides.push({
+      hsnSac,
+      gstRate,
+      ...(note ? { note } : {}),
+      updatedAt,
+    });
+    if (hsnOverrides.length >= 200) break;
+  }
+
+  return {
+    activeRates,
+    hsnOverrides,
+    updatedAt:
+      obj.updatedAt instanceof Timestamp
+        ? obj.updatedAt.toDate().toISOString()
+        : typeof obj.updatedAt === 'string'
+          ? obj.updatedAt
+          : undefined,
+  };
 }
 
 function toIsoString(val: unknown): string {
@@ -383,6 +456,17 @@ export function useFirestoreGstStore(
   const [firmSettings, setFirmSettings] = useState<FirmSettings>(
     DEFAULT_FIRM_SETTINGS
   );
+  const [gstTaxConfig, setGstTaxConfig] = useState<GstTaxConfig>(() => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.GST_TAX_CONFIG);
+      if (raw) {
+        return sanitizeGstTaxConfig(JSON.parse(raw));
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_GST_TAX_CONFIG;
+  });
   const [feeRecords, setFeeRecords] = useState<ClientMonthlyFeeRecord[]>([]);
 
   // Client-only state (granted shops + offline queue + cached invoices)
@@ -529,6 +613,42 @@ export function useFirestoreGstStore(
       // ignore
     }
   }, [cachedClientStock]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        OFFLINE_CLIENT_KEYS.GST_TAX_CONFIG,
+        JSON.stringify(gstTaxConfig)
+      );
+    } catch {
+      // ignore
+    }
+  }, [gstTaxConfig]);
+
+  // Live GST Tax Config subscription (shared read for both Consultant Admin & Verified Clients)
+  useEffect(() => {
+    if (!authReady || !uid || !emailVerified) return;
+    const unsubGstConfig = onSnapshot(
+      doc(db, 'settings', 'gstConfig'),
+      (snap) => {
+        if (snap.exists()) {
+          setGstTaxConfig(sanitizeGstTaxConfig(snap.data()));
+        } else {
+          setGstTaxConfig(DEFAULT_GST_TAX_CONFIG);
+        }
+      },
+      (err) => {
+        if (!isNetworkOrOfflineError(err)) {
+          try {
+            handleFirestoreError(err, OperationType.GET, 'settings/gstConfig');
+          } catch {
+            // logged
+          }
+        }
+      }
+    );
+    return () => unsubGstConfig();
+  }, [authReady, uid, emailVerified]);
 
   // ===========================================================================
   // 1. CONSULTANT ADMIN REAL-TIME SUBSCRIPTIONS
@@ -1717,6 +1837,211 @@ export function useFirestoreGstStore(
     }
   };
 
+  const bulkImportPharmacyStock = async (
+    shopId: string,
+    items: Array<{
+      itemName: string;
+      batchNo: string;
+      expiryDate: string;
+      hsnSac: string;
+      gstRate: GstRate;
+      unit: string;
+      rateInclGst: number;
+      addQty: number;
+      reorderLevel?: number;
+    }>
+  ): Promise<{ createdCount: number; restockedCount: number }> => {
+    if (!uid || !userEmailLower) {
+      throw new Error('Must be signed in to import pharmacy stock.');
+    }
+    const cleanShopId = cleanId(shopId, 64);
+    const shopItems = pharmacyStock.filter((s) => s.shopId === cleanShopId);
+    const usedIds = new Set(pharmacyStock.map((s) => s.id));
+
+    type PendingStockWrite =
+      | {
+          kind: 'update';
+          stockId: string;
+          payload: Record<string, unknown>;
+          stockQty: number;
+          rateInclGst: number;
+          expiryDate: string;
+          hsnSac: string;
+          gstRate: GstRate;
+          unit: string;
+        }
+      | {
+          kind: 'create';
+          stockId: string;
+          payload: Record<string, unknown>;
+          stockQty: number;
+        };
+
+    const pendingByKey = new Map<string, PendingStockWrite>();
+    let createdCount = 0;
+    let restockedCount = 0;
+
+    for (const rawItem of items) {
+      const cleanItemName = cleanStr(rawItem.itemName, 200);
+      const cleanBatch = normalizeBatchNo(rawItem.batchNo);
+      const addQty = Math.min(100000000, Math.max(0, round2(cleanNum(rawItem.addQty))));
+      if (!cleanItemName || !cleanBatch || addQty <= 0) {
+        continue;
+      }
+
+      const cleanExpiry = cleanStr(normalizeExpiryValue(rawItem.expiryDate), 20);
+      const cleanHsn = cleanStr(rawItem.hsnSac, 32) || '3004';
+      const cleanUnit = cleanStr(rawItem.unit, 24) || 'Strip';
+      const cleanRate = Math.min(100000000, Math.max(0, round2(cleanNum(rawItem.rateInclGst))));
+      const cleanGst = cleanGstRate(rawItem.gstRate);
+      const cleanReorder =
+        typeof rawItem.reorderLevel === 'number' &&
+        Number.isFinite(rawItem.reorderLevel) &&
+        rawItem.reorderLevel >= 0
+          ? Math.min(1000000, round2(rawItem.reorderLevel))
+          : undefined;
+
+      const normName = normalizeItemNameKey(cleanItemName);
+      const matchKey = `${normName}::${cleanBatch}`;
+
+      const alreadyQueued = pendingByKey.get(matchKey);
+      if (alreadyQueued) {
+        const nextQty = Math.min(100000000, round2(alreadyQueued.stockQty + addQty));
+        alreadyQueued.stockQty = nextQty;
+        alreadyQueued.payload.stockQty = nextQty;
+        if (cleanRate > 0) {
+          alreadyQueued.payload.rateInclGst = cleanRate;
+        }
+        if (cleanExpiry) {
+          alreadyQueued.payload.expiryDate = cleanExpiry;
+        }
+        if (cleanHsn) {
+          alreadyQueued.payload.hsnSac = cleanHsn;
+        }
+        alreadyQueued.payload.gstRate = cleanGst;
+        if (cleanUnit) {
+          alreadyQueued.payload.unit = cleanUnit;
+        }
+        continue;
+      }
+
+      const existingMatch =
+        shopItems.find(
+          (s) =>
+            normalizeBatchNo(s.batchNo) === cleanBatch &&
+            normalizeItemNameKey(s.itemName) === normName
+        ) ??
+        shopItems.find((s) => {
+          if (normalizeBatchNo(s.batchNo) !== cleanBatch) return false;
+          const k = normalizeItemNameKey(s.itemName);
+          return k && (k.includes(normName) || normName.includes(k));
+        });
+
+      if (existingMatch) {
+        const nextQty = Math.min(100000000, round2(existingMatch.stockQty + addQty));
+        const nextRate = cleanRate > 0 ? cleanRate : existingMatch.rateInclGst;
+        const nextExpiry = cleanExpiry || existingMatch.expiryDate;
+        const nextHsn = cleanHsn || existingMatch.hsnSac;
+        const nextUnit = cleanUnit || existingMatch.unit;
+
+        const updatePayload: Record<string, unknown> = {
+          itemName: existingMatch.itemName,
+          batchNo: cleanBatch,
+          expiryDate: nextExpiry,
+          hsnSac: nextHsn,
+          gstRate: cleanGst,
+          unit: nextUnit,
+          rateInclGst: nextRate,
+          stockQty: nextQty,
+          updatedByUid: cleanStr(uid, 128),
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanReorder !== undefined) {
+          updatePayload.reorderLevel = cleanReorder;
+        }
+
+        pendingByKey.set(matchKey, {
+          kind: 'update',
+          stockId: existingMatch.id,
+          payload: updatePayload,
+          stockQty: nextQty,
+          rateInclGst: nextRate,
+          expiryDate: nextExpiry,
+          hsnSac: nextHsn,
+          gstRate: cleanGst,
+          unit: nextUnit,
+        });
+        restockedCount += 1;
+      } else {
+        const candidate = cleanId(
+          buildPharmacyStockId(cleanShopId, cleanItemName, cleanBatch),
+          120
+        );
+        let stockId = candidate;
+        let suffix = 1;
+        while (usedIds.has(stockId)) {
+          stockId = cleanId(
+            `${candidate.slice(0, 106)}-${Date.now().toString(36)}-${suffix}`,
+            120
+          );
+          suffix += 1;
+        }
+        usedIds.add(stockId);
+
+        const createPayload: Record<string, unknown> = {
+          id: stockId,
+          shopId: cleanShopId,
+          itemName: cleanItemName,
+          batchNo: cleanBatch,
+          expiryDate: cleanExpiry,
+          hsnSac: cleanHsn,
+          gstRate: cleanGst,
+          unit: cleanUnit,
+          rateInclGst: cleanRate,
+          stockQty: addQty,
+          updatedByUid: cleanStr(uid, 128),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanReorder !== undefined) {
+          createPayload.reorderLevel = cleanReorder;
+        }
+
+        pendingByKey.set(matchKey, {
+          kind: 'create',
+          stockId,
+          payload: createPayload,
+          stockQty: addQty,
+        });
+        createdCount += 1;
+      }
+    }
+
+    const operations = Array.from(pendingByKey.values());
+    if (operations.length === 0) {
+      return { createdCount: 0, restockedCount: 0 };
+    }
+
+    try {
+      for (let i = 0; i < operations.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const op of operations.slice(i, i + 400)) {
+          const ref = doc(db, 'pharmacyStock', op.stockId);
+          if (op.kind === 'update') {
+            batch.update(ref, op.payload);
+          } else {
+            batch.set(ref, op.payload);
+          }
+        }
+        await batch.commit();
+      }
+      return { createdCount, restockedCount };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'pharmacyStock/bulkImport');
+      return { createdCount: 0, restockedCount: 0 };
+    }
+  };
+
   const addInvoice = async (
     invoice: Omit<GstInvoice, 'id' | 'createdAt'>
   ): Promise<GstInvoice> => {
@@ -1965,6 +2290,119 @@ export function useFirestoreGstStore(
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'settings/firm');
     }
+  };
+
+  const updateGstTaxConfig = async (
+    patch: Partial<Pick<GstTaxConfig, 'activeRates' | 'hsnOverrides'>>
+  ): Promise<GstTaxConfig> => {
+    if (!uid || !userEmailLower || !isAdmin) {
+      throw new Error('Only Consultant Admin can update GST rate settings.');
+    }
+    const sanitized = sanitizeGstTaxConfig({
+      activeRates: patch.activeRates ?? gstTaxConfig.activeRates,
+      hsnOverrides: patch.hsnOverrides ?? gstTaxConfig.hsnOverrides,
+    });
+    const firestoreOverrides = sanitized.hsnOverrides.map((ov) => ({
+      hsnSac: ov.hsnSac,
+      gstRate: ov.gstRate,
+      updatedAt: ov.updatedAt,
+      ...(ov.note ? { note: ov.note } : {}),
+    }));
+    try {
+      await setDoc(doc(db, 'settings', 'gstConfig'), {
+        activeRates: sanitized.activeRates,
+        hsnOverrides: firestoreOverrides,
+        updatedAt: serverTimestamp(),
+      });
+      setGstTaxConfig(sanitized);
+      return sanitized;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/gstConfig');
+      return sanitized;
+    }
+  };
+
+  const applyHsnRateToExistingStock = async (params: {
+    hsnSac: string;
+    newRate: number;
+    adjustSellingRate: boolean;
+    shopId?: string;
+  }): Promise<{ updatedCount: number; skippedCount: number }> => {
+    if (!uid || !userEmailLower || !isAdmin) {
+      throw new Error('Only Consultant Admin can bulk-update pharmacy stock GST rates.');
+    }
+    const targetHsn = normalizeHsnCodeKey(params.hsnSac);
+    if (targetHsn.length < 2) {
+      throw new Error('Enter a valid HSN code (at least 2 characters).');
+    }
+    const nextRate = cleanGstRate(params.newRate);
+    const targetShopId = params.shopId?.trim() || '';
+
+    let updatedCount = 0;
+    let skippedCount = 0;
+
+    try {
+      const q = targetShopId
+        ? query(
+            collection(db, 'pharmacyStock'),
+            where('shopId', '==', targetShopId),
+            limit(500)
+          )
+        : query(collection(db, 'pharmacyStock'), limit(500));
+      const snap = await getDocs(q);
+
+      const updates: Array<{
+        ref: ReturnType<typeof doc>;
+        gstRate: number;
+        rateInclGst: number;
+      }> = [];
+
+      for (const d of snap.docs) {
+        const data = d.data();
+        const stkHsn = normalizeHsnCodeKey(data.hsnSac);
+        const matches =
+          stkHsn === targetHsn ||
+          (targetHsn.length === 4 && stkHsn.startsWith(targetHsn));
+        if (!matches) continue;
+
+        const oldRate = cleanGstRate(data.gstRate);
+        if (oldRate === nextRate) {
+          skippedCount += 1;
+          continue;
+        }
+
+        const oldSelling = cleanNum(data.rateInclGst);
+        let nextSelling = oldSelling;
+        if (params.adjustSellingRate && oldSelling > 0) {
+          const basePrice = oldSelling / (1 + oldRate / 100);
+          nextSelling = round2(basePrice * (1 + nextRate / 100));
+        }
+
+        updates.push({
+          ref: d.ref,
+          gstRate: nextRate,
+          rateInclGst: nextSelling,
+        });
+      }
+
+      for (let i = 0; i < updates.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const u of updates.slice(i, i + 400)) {
+          batch.update(u.ref, {
+            gstRate: u.gstRate,
+            rateInclGst: u.rateInclGst,
+            updatedByUid: uid,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+        updatedCount += updates.slice(i, i + 400).length;
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'pharmacyStock');
+    }
+
+    return { updatedCount, skippedCount };
   };
 
   const upsertFeeRecord = async (
@@ -2302,20 +2740,129 @@ export function useFirestoreGstStore(
     }
   };
 
-  const resetDemoData = async () => {
-    const currentMonth = getCurrentYearMonth();
-    await restoreBackupPayload({
-      app: 'K9 GST Desk',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      shops: SEED_SHOPS,
-      invoices: createSeedInvoices(currentMonth),
-      challans: [],
-      firmSettings: DEFAULT_FIRM_SETTINGS,
-      feeRecords: createSeedFeeRecords(currentMonth),
-      activeShopId: SEED_SHOPS[0].id,
-      selectedMonth: currentMonth,
-    });
+  const clearTestBillData = async (
+    options: ClearBillDataOptions = {}
+  ): Promise<ClearBillDataResult> => {
+    if (!uid || !userEmailLower || !isAdmin) {
+      throw new Error('Only the Consultant Admin can clear cloud bill data.');
+    }
+
+    const targetShopId = options.shopId?.trim() || '';
+    const includeInvoices = options.includeInvoices !== false;
+    const includeChallans = options.includeChallans !== false;
+    const includeFeeRecords = options.includeFeeRecords === true;
+    const includePharmacyStock = options.includePharmacyStock === true;
+
+    const deleteCollectionDocs = async (colName: string): Promise<number> => {
+      let deleted = 0;
+      try {
+        while (true) {
+          const q = targetShopId
+            ? query(
+                collection(db, colName),
+                where('shopId', '==', targetShopId),
+                limit(400)
+              )
+            : query(collection(db, colName), limit(400));
+          const snap = await getDocs(q);
+          if (snap.empty) break;
+          const batch = writeBatch(db);
+          for (const d of snap.docs) {
+            batch.delete(d.ref);
+          }
+          await batch.commit();
+          deleted += snap.size;
+          if (snap.size < 400) break;
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, colName);
+      }
+      return deleted;
+    };
+
+    const filterLegacyStorageByShop = (storageKey: string) => {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return;
+        if (!targetShopId) {
+          localStorage.removeItem(storageKey);
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const remaining = parsed.filter(
+            (item) => item && typeof item === 'object' && item.shopId !== targetShopId
+          );
+          if (remaining.length === 0) {
+            localStorage.removeItem(storageKey);
+          } else {
+            localStorage.setItem(storageKey, JSON.stringify(remaining));
+          }
+        }
+      } catch {
+        // ignore localStorage cleanup errors
+      }
+    };
+
+    let invoicesDeleted = 0;
+    let challansDeleted = 0;
+    let feeRecordsDeleted = 0;
+    let stockDeleted = 0;
+
+    if (includeInvoices) {
+      invoicesDeleted = await deleteCollectionDocs('invoices');
+      filterLegacyStorageByShop(LOCAL_STORAGE_KEYS.INVOICES);
+      if (!targetShopId) {
+        setCachedClientInvoices([]);
+        setPendingOfflineQueue([]);
+        try {
+          localStorage.removeItem(OFFLINE_CLIENT_KEYS.CACHED_INVOICES);
+          localStorage.removeItem(OFFLINE_CLIENT_KEYS.PENDING_QUEUE);
+        } catch {
+          // ignore
+        }
+      } else {
+        setCachedClientInvoices((prev) =>
+          prev.filter((inv) => inv.shopId !== targetShopId)
+        );
+        setPendingOfflineQueue((prev) =>
+          prev.filter((q) => q.invoice.shopId !== targetShopId)
+        );
+      }
+    }
+
+    if (includeChallans) {
+      challansDeleted = await deleteCollectionDocs('challans');
+      filterLegacyStorageByShop(LOCAL_STORAGE_KEYS.CHALLANS);
+    }
+
+    if (includeFeeRecords) {
+      feeRecordsDeleted = await deleteCollectionDocs('feeRecords');
+      filterLegacyStorageByShop(LOCAL_STORAGE_KEYS.FEE_RECORDS);
+    }
+
+    if (includePharmacyStock) {
+      stockDeleted = await deleteCollectionDocs('pharmacyStock');
+      if (!targetShopId) {
+        setCachedClientStock([]);
+        try {
+          localStorage.removeItem(OFFLINE_CLIENT_KEYS.CACHED_STOCK);
+        } catch {
+          // ignore
+        }
+      } else {
+        setCachedClientStock((prev) =>
+          prev.filter((stk) => stk.shopId !== targetShopId)
+        );
+      }
+    }
+
+    return {
+      invoicesDeleted,
+      challansDeleted,
+      feeRecordsDeleted,
+      stockDeleted,
+    };
   };
 
   const migrateLocalStorageToCloud = async () => {
@@ -2363,6 +2910,7 @@ export function useFirestoreGstStore(
     pharmacyStock,
     challans,
     firmSettings,
+    gstTaxConfig,
     feeRecords,
     shopGrants,
     accessRequests,
@@ -2390,9 +2938,12 @@ export function useFirestoreGstStore(
     deleteInvoice,
     upsertPharmacyStockItem,
     deletePharmacyStockItem,
+    bulkImportPharmacyStock,
     addChallansBulk,
     deleteChallan,
     updateFirmSettings,
+    updateGstTaxConfig,
+    applyHsnRateToExistingStock,
     upsertFeeRecord,
     grantClientAccess,
     toggleClientAccess,
@@ -2401,7 +2952,7 @@ export function useFirestoreGstStore(
     approveAccessRequest,
     dismissAccessRequest,
     deleteAccessRequest,
-    resetDemoData,
+    clearTestBillData,
     restoreBackupPayload,
     migrateLocalStorageToCloud,
   };

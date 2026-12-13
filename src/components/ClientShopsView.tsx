@@ -1,14 +1,17 @@
 import {
+  AlertTriangle,
   Bell,
   Check,
   Copy,
   Edit3,
   Eye,
   EyeOff,
+  Loader2,
   PauseCircle,
+  Percent,
   PlayCircle,
   Plus,
-  RotateCcw,
+  ShieldCheck,
   Trash2,
   UserCheck,
   X,
@@ -22,20 +25,33 @@ import {
   validateGstin,
 } from '../data/indianStates';
 import {
+  ClearBillDataOptions,
+  ClearBillDataResult,
+} from '../hooks/useFirestoreGstStore';
+import {
   BusinessMode,
   ClientAccessRequest,
+  ClientMonthlyFeeRecord,
+  GstChallanCredit,
   GstInvoice,
   GstRegistrationType,
+  GstTaxConfig,
+  PharmacyStockItem,
   ShopClient,
   ShopClientGrant,
   TaxDeskBackupPayload,
 } from '../types/gst';
 import { FigureRoundOffControl } from './FigureRoundOffControl';
+import { GstTaxConfigPanel } from './GstTaxConfigPanel';
 import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
 
 interface ClientShopsViewProps {
   shops: ShopClient[];
   invoices: GstInvoice[];
+  challans: GstChallanCredit[];
+  feeRecords: ClientMonthlyFeeRecord[];
+  pharmacyStock: PharmacyStockItem[];
+  gstTaxConfig: GstTaxConfig;
   shopGrants: ShopClientGrant[];
   accessRequests: ClientAccessRequest[];
   activeShopId: string;
@@ -52,7 +68,18 @@ interface ClientShopsViewProps {
   onApproveAccessRequest: (requestId: string, shopId: string) => Promise<void>;
   onDismissAccessRequest: (requestId: string) => Promise<void>;
   onDeleteAccessRequest: (requestId: string) => Promise<void>;
-  onResetDemo: () => void;
+  onClearTestBillData: (
+    options: ClearBillDataOptions
+  ) => Promise<ClearBillDataResult>;
+  onUpdateGstTaxConfig: (
+    patch: Partial<Pick<GstTaxConfig, 'activeRates' | 'hsnOverrides'>>
+  ) => Promise<GstTaxConfig>;
+  onApplyHsnRateToExistingStock: (params: {
+    hsnSac: string;
+    newRate: number;
+    adjustSellingRate: boolean;
+    shopId?: string;
+  }) => Promise<{ updatedCount: number; skippedCount: number }>;
   backup: LocalBackupController;
   onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
 }
@@ -60,6 +87,10 @@ interface ClientShopsViewProps {
 export function ClientShopsView({
   shops,
   invoices,
+  challans,
+  feeRecords,
+  pharmacyStock,
+  gstTaxConfig,
   shopGrants,
   accessRequests,
   activeShopId,
@@ -73,7 +104,9 @@ export function ClientShopsView({
   onApproveAccessRequest,
   onDismissAccessRequest,
   onDeleteAccessRequest,
-  onResetDemo,
+  onClearTestBillData,
+  onUpdateGstTaxConfig,
+  onApplyHsnRateToExistingStock,
   backup,
   onRestoreBackup,
 }: ClientShopsViewProps) {
@@ -97,6 +130,16 @@ export function ClientShopsView({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [showBillCleanupPanel, setShowBillCleanupPanel] = useState(false);
+  const [cleanupShopId, setCleanupShopId] = useState('');
+  const [cleanupInvoices, setCleanupInvoices] = useState(true);
+  const [cleanupChallans, setCleanupChallans] = useState(true);
+  const [cleanupFeeRecords, setCleanupFeeRecords] = useState(false);
+  const [cleanupStock, setCleanupStock] = useState(false);
+  const [cleanupArmed, setCleanupArmed] = useState(false);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [cleanupStatusMsg, setCleanupStatusMsg] = useState('');
+  const [cleanupErrorMsg, setCleanupErrorMsg] = useState('');
   const [grantShopId, setGrantShopId] = useState(activeShopId || shops[0]?.id || '');
   const [grantEmail, setGrantEmail] = useState('');
   const [grantStatusMsg, setGrantStatusMsg] = useState('');
@@ -126,6 +169,16 @@ export function ClientShopsView({
     }
     return map;
   }, [invoices]);
+
+  const cleanupCounts = useMemo(() => {
+    const matchShop = (shopId: string) => !cleanupShopId || shopId === cleanupShopId;
+    return {
+      invoices: invoices.filter((i) => matchShop(i.shopId)).length,
+      challans: challans.filter((c) => matchShop(c.shopId)).length,
+      feeRecords: feeRecords.filter((f) => matchShop(f.shopId)).length,
+      stock: pharmacyStock.filter((s) => matchShop(s.shopId)).length,
+    };
+  }, [cleanupShopId, invoices, challans, feeRecords, pharmacyStock]);
 
   const resetForm = () => {
     setEditingShopId(null);
@@ -261,16 +314,254 @@ export function ClientShopsView({
           <button
             type="button"
             onClick={() => {
-              onResetDemo();
-              setNotice('Restored sample Mizoram client shops and invoices.');
+              document
+                .getElementById('gst-tax-config-panel')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border text-teal-800 dark:text-teal-200 bg-teal-50/70 dark:bg-teal-950/40 border-teal-200 dark:border-teal-800 hover:bg-teal-100/80 dark:hover:bg-teal-950/60 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Sample Data
+            <Percent className="w-3.5 h-3.5" />
+            GST Rates &amp; HSN
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowBillCleanupPanel((prev) => !prev);
+              setCleanupArmed(false);
+              setCleanupErrorMsg('');
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border cursor-pointer ${
+              showBillCleanupPanel
+                ? 'bg-rose-600 text-white border-rose-600'
+                : 'text-rose-700 dark:text-rose-300 bg-rose-50/70 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 hover:bg-rose-100/80 dark:hover:bg-rose-950/60'
+            }`}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Clear Test Bill Data
           </button>
         </div>
       </div>
+
+      {cleanupStatusMsg && (
+        <div className="text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md px-4 py-2.5 flex items-center justify-between gap-3">
+          <span>{cleanupStatusMsg}</span>
+          <button
+            type="button"
+            onClick={() => setCleanupStatusMsg('')}
+            className="p-0.5 text-emerald-700 dark:text-emerald-300 hover:opacity-75 cursor-pointer"
+            aria-label="Dismiss cleanup notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {showBillCleanupPanel && (
+        <section className="k9-surface p-5 sm:p-6 space-y-4 border-rose-200 dark:border-rose-800/70 bg-rose-50/35 dark:bg-rose-950/20">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                Clear Cloud Test Bill Data (Keep Saved Client Shops)
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Delete test invoices and challan entries from Cloud Firestore and browser cache so your shops start clean.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 rounded-md self-start">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              All saved Client Shops &amp; permissions stay safe
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <div>
+              <label
+                htmlFor="cleanup-shop-scope"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Target Client Shop Scope
+              </label>
+              <select
+                id="cleanup-shop-scope"
+                value={cleanupShopId}
+                onChange={(e) => {
+                  setCleanupShopId(e.target.value);
+                  setCleanupArmed(false);
+                }}
+                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
+              >
+                <option value="">All Saved Client Shops ({shops.length})</option>
+                {shops.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.shopName} ({s.gstin})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cleanupInvoices}
+                  onChange={(e) => {
+                    setCleanupInvoices(e.target.checked);
+                    setCleanupArmed(false);
+                  }}
+                  className="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                />
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  Bills / Invoices ({cleanupCounts.invoices})
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cleanupChallans}
+                  onChange={(e) => {
+                    setCleanupChallans(e.target.checked);
+                    setCleanupArmed(false);
+                  }}
+                  className="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                />
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  ITC Challans ({cleanupCounts.challans})
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cleanupFeeRecords}
+                  onChange={(e) => {
+                    setCleanupFeeRecords(e.target.checked);
+                    setCleanupArmed(false);
+                  }}
+                  className="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                />
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  Fee Records ({cleanupCounts.feeRecords})
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cleanupStock}
+                  onChange={(e) => {
+                    setCleanupStock(e.target.checked);
+                    setCleanupArmed(false);
+                  }}
+                  className="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+                />
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  Pharmacy Stock ({cleanupCounts.stock})
+                </span>
+              </label>
+            </div>
+          </div>
+
+          {cleanupErrorMsg && (
+            <div className="text-xs font-medium text-red-700 dark:text-rose-300 bg-red-50 dark:bg-rose-950/50 border border-red-200 dark:border-rose-800 rounded-md px-3.5 py-2">
+              {cleanupErrorMsg}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={cleanupBusy}
+              onClick={() => {
+                setShowBillCleanupPanel(false);
+                setCleanupArmed(false);
+                setCleanupErrorMsg('');
+              }}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+            >
+              Close
+            </button>
+
+            {!cleanupArmed ? (
+              <button
+                type="button"
+                disabled={
+                  cleanupBusy ||
+                  (!cleanupInvoices &&
+                    !cleanupChallans &&
+                    !cleanupFeeRecords &&
+                    !cleanupStock)
+                }
+                onClick={() => {
+                  setCleanupErrorMsg('');
+                  setCleanupArmed(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 rounded-md hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Selected Bill Data Only
+              </button>
+            ) : (
+              <div className="inline-flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={cleanupBusy}
+                  onClick={async () => {
+                    setCleanupBusy(true);
+                    setCleanupErrorMsg('');
+                    try {
+                      const res = await onClearTestBillData({
+                        shopId: cleanupShopId || undefined,
+                        includeInvoices: cleanupInvoices,
+                        includeChallans: cleanupChallans,
+                        includeFeeRecords: cleanupFeeRecords,
+                        includePharmacyStock: cleanupStock,
+                      });
+                      const parts: string[] = [];
+                      if (cleanupInvoices) parts.push(`${res.invoicesDeleted} bill(s)`);
+                      if (cleanupChallans) parts.push(`${res.challansDeleted} challan(s)`);
+                      if (cleanupFeeRecords) parts.push(`${res.feeRecordsDeleted} fee record(s)`);
+                      if (cleanupStock) parts.push(`${res.stockDeleted} stock item(s)`);
+                      setCleanupStatusMsg(
+                        `Cleared ${parts.join(', ')} from Cloud Firestore. All saved Client Shops were kept intact.`
+                      );
+                      setShowBillCleanupPanel(false);
+                      setCleanupArmed(false);
+                    } catch (err) {
+                      setCleanupErrorMsg(
+                        err instanceof Error
+                          ? err.message
+                          : 'Failed to clear cloud bill data.'
+                      );
+                    } finally {
+                      setCleanupBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-md hover:bg-red-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {cleanupBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  {cleanupBusy
+                    ? 'Deleting from Cloud...'
+                    : 'Confirm Delete from Cloud'}
+                </button>
+                <button
+                  type="button"
+                  disabled={cleanupBusy}
+                  onClick={() => setCleanupArmed(false)}
+                  className="px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Add / Edit Client Form */}
       <form
@@ -1075,6 +1366,13 @@ export function ClientShopsView({
           </table>
         </div>
       </section>
+
+      <GstTaxConfigPanel
+        gstTaxConfig={gstTaxConfig}
+        pharmacyStock={pharmacyStock}
+        onUpdateGstTaxConfig={onUpdateGstTaxConfig}
+        onApplyHsnRateToExistingStock={onApplyHsnRateToExistingStock}
+      />
 
       <LocalBackupCard
         backup={backup}

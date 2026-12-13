@@ -1,7 +1,6 @@
 import {
   AlertCircle,
   CheckCircle2,
-  Download,
   FileSpreadsheet,
   FileText,
   Loader2,
@@ -18,6 +17,7 @@ import {
 } from '../data/indianStates';
 import {
   AiExtractorModelOption,
+  DEFAULT_GST_RATES,
   EntryCategory,
   GstChallanCredit,
   GstInvoice,
@@ -33,11 +33,11 @@ import {
   inferClosestGstRate,
   parseSpreadsheetImportFile,
 } from '../utils/smartImportParser';
-import { exportSamplePmt06Pdf } from '../utils/samplePmt06Pdf';
 
 interface SmartUploadImportPanelProps {
   shop: ShopClient;
   selectedMonth: string;
+  activeRates?: number[];
   onSaveImported: (
     invoices: Omit<GstInvoice, 'id' | 'createdAt'>[],
     challans: Omit<GstChallanCredit, 'id' | 'createdAt'>[]
@@ -102,6 +102,7 @@ function loadSavedAiModel(): AiExtractorModelOption {
 export function SmartUploadImportPanel({
   shop,
   selectedMonth,
+  activeRates = DEFAULT_GST_RATES,
   onSaveImported,
 }: SmartUploadImportPanelProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -153,7 +154,8 @@ export function SmartUploadImportPanel({
             file,
             shop,
             defaultDate,
-            importMode
+            importMode,
+            activeRates
           );
           newRows.push(...parsed);
         } else if (
@@ -166,7 +168,8 @@ export function SmartUploadImportPanel({
             shop,
             defaultDate,
             importMode,
-            selectedAiModel
+            selectedAiModel,
+            activeRates
           );
           newRows.push(...aiRows);
         } else {
@@ -309,7 +312,11 @@ export function SmartUploadImportPanel({
         } else {
           next.totalAmount = round2(next.taxableValue + taxSum);
           if (!next.taxSlabs || next.taxSlabs.length <= 1) {
-            next.gstRate = inferClosestGstRate(next.taxableValue, taxSum);
+            next.gstRate = inferClosestGstRate(
+              next.taxableValue,
+              taxSum,
+              activeRates
+            );
           }
         }
         return next;
@@ -567,17 +574,6 @@ export function SmartUploadImportPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 max-w-full">
-            {importMode !== 'SALES' && (
-              <button
-                type="button"
-                onClick={() => exportSamplePmt06Pdf(shop, selectedMonth)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors whitespace-nowrap cursor-pointer"
-                title="Download a dummy Form GST PMT-06 Challan PDF to test Smart File Upload & QRMP Cash Ledger"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Sample PMT-06 (Test PDF)
-              </button>
-            )}
             <label
               htmlFor="ai-scan-model-select"
               className="text-xs font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap"

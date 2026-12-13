@@ -1,4 +1,4 @@
-import { Edit3, Plus, Printer, Search, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Edit3, Loader2, Plus, Printer, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
 import {
   getArmsDefaultGstRateForHsn,
@@ -13,11 +13,14 @@ import {
   INDIAN_STATES,
   validateGstin,
 } from '../data/indianStates';
+import { ClearBillDataResult } from '../hooks/useFirestoreGstStore';
 import {
+  DEFAULT_GST_TAX_CONFIG,
   EntryCategory,
   GstChallanCredit,
   GstInvoice,
   GstRate,
+  GstTaxConfig,
   InvoiceTaxSlab,
   ShopClient,
 } from '../types/gst';
@@ -35,6 +38,7 @@ interface LedgerEntryViewProps {
   shop: ShopClient | null;
   invoices: GstInvoice[];
   challans: GstChallanCredit[];
+  gstTaxConfig?: GstTaxConfig;
   selectedMonth: string;
   onChangeMonth: (month: string) => void;
   onAddInvoice: (invoice: Omit<GstInvoice, 'id' | 'createdAt'>) => void;
@@ -48,6 +52,7 @@ interface LedgerEntryViewProps {
     challans: Omit<GstChallanCredit, 'id' | 'createdAt'>[]
   ) => void;
   onDeleteChallan: (id: string) => void;
+  onClearShopBills?: (shopId: string) => Promise<ClearBillDataResult>;
   onPreviewInvoice: (invoice: GstInvoice) => void;
   onGoToClients: () => void;
 }
@@ -59,8 +64,6 @@ interface SlabDraftRow {
   description: string;
   taxableValueStr: string;
 }
-
-const GST_RATES: GstRate[] = [0, 5, 12, 18, 28, 40];
 
 function createEmptySlabRow(gstRate: GstRate = 18): SlabDraftRow {
   return {
@@ -76,6 +79,7 @@ export function LedgerEntryView({
   shop,
   invoices,
   challans,
+  gstTaxConfig = DEFAULT_GST_TAX_CONFIG,
   selectedMonth,
   onChangeMonth,
   onAddInvoice,
@@ -84,9 +88,18 @@ export function LedgerEntryView({
   onDeleteInvoice,
   onAddChallansBulk,
   onDeleteChallan,
+  onClearShopBills,
   onPreviewInvoice,
   onGoToClients,
 }: LedgerEntryViewProps) {
+  const activeRates = useMemo(
+    () =>
+      gstTaxConfig.activeRates.length > 0
+        ? gstTaxConfig.activeRates
+        : DEFAULT_GST_TAX_CONFIG.activeRates,
+    [gstTaxConfig.activeRates]
+  );
+  const hsnOverrides = gstTaxConfig.hsnOverrides;
   const isComposition = shop?.registrationType === 'COMPOSITION';
   const [editingId, setEditingId] = useState<string | null>(null);
   const [category, setCategory] = useState<EntryCategory>(
@@ -110,6 +123,10 @@ export function LedgerEntryView({
   const [searchQuery, setSearchQuery] = useState('');
   const clientJsonInputRef = useRef<HTMLInputElement | null>(null);
   const [clientImportMsg, setClientImportMsg] = useState('');
+  const [confirmClearShopBills, setConfirmClearShopBills] = useState(false);
+  const [clearingShopBills, setClearingShopBills] = useState(false);
+  const [clearShopBillsMsg, setClearShopBillsMsg] = useState('');
+  const [clearShopBillsError, setClearShopBillsError] = useState('');
   const [focusedSlabId, setFocusedSlabId] = useState<string | null>(null);
   const [autoMatchedSlabId, setAutoMatchedSlabId] = useState<string | null>(null);
   const manualOverridesRef = useRef<
@@ -207,12 +224,18 @@ export function LedgerEntryView({
       if (effectivePatch.hsnCode !== undefined) {
         current.hsn = Boolean(effectivePatch.hsnCode.trim());
         if (!isCompositionSale && effectivePatch.gstRate === undefined) {
-          const armsRate = getArmsDefaultGstRateForHsn(effectivePatch.hsnCode);
+          const armsRate = getArmsDefaultGstRateForHsn(
+            effectivePatch.hsnCode,
+            hsnOverrides
+          );
           if (armsRate !== null) {
             effectivePatch.gstRate = armsRate;
             current.rate = false;
           } else if (!current.rate) {
-            const catalogRate = getDefaultGstRateForHsn(effectivePatch.hsnCode);
+            const catalogRate = getDefaultGstRateForHsn(
+              effectivePatch.hsnCode,
+              hsnOverrides
+            );
             if (catalogRate !== null) {
               effectivePatch.gstRate = catalogRate;
             }
@@ -231,7 +254,12 @@ export function LedgerEntryView({
 
   const handleSlabDescriptionChange = (id: string, value: string) => {
     const overrides = manualOverridesRef.current[id] ?? {};
-    const match = matchHsnAndRateForItem(value, allShopInvoices, isArmsDealer);
+    const match = matchHsnAndRateForItem(
+      value,
+      allShopInvoices,
+      isArmsDealer,
+      hsnOverrides
+    );
     const patch: Partial<SlabDraftRow> = { description: value };
 
     if (match) {
@@ -274,14 +302,17 @@ export function LedgerEntryView({
       activeFocusedSlab.description,
       allShopInvoices,
       8,
-      isArmsDealer
+      isArmsDealer,
+      hsnOverrides
     );
-  }, [activeFocusedSlab, allShopInvoices, isArmsDealer]);
+  }, [activeFocusedSlab, allShopInvoices, isArmsDealer, hsnOverrides]);
 
   const addSlabRow = () => {
     const usedRates = new Set(slabRows.map((r) => r.gstRate));
     const nextSuggestedRate =
-      GST_RATES.find((r) => r !== 0 && !usedRates.has(r)) ?? 18;
+      activeRates.find((r) => r !== 0 && !usedRates.has(r)) ??
+      activeRates.find((r) => r > 0) ??
+      18;
     setSlabRows((prev) => [
       ...prev,
       createEmptySlabRow(isCompositionSale ? 0 : nextSuggestedRate),
@@ -597,8 +628,80 @@ export function LedgerEntryView({
             />
           </div>
           <FigureRoundOffControl id="ledger-round-off-select" />
+          {onClearShopBills &&
+            (invoices.some((i) => i.shopId === shop.id) ||
+              challans.some((c) => c.shopId === shop.id)) &&
+            (confirmClearShopBills ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={clearingShopBills}
+                  onClick={async () => {
+                    setClearingShopBills(true);
+                    setClearShopBillsMsg('');
+                    setClearShopBillsError('');
+                    try {
+                      const res = await onClearShopBills(shop.id);
+                      setClearShopBillsMsg(
+                        `Cleared ${res.invoicesDeleted} bill(s) and ${res.challansDeleted} challan(s) for ${shop.shopName}.`
+                      );
+                      setConfirmClearShopBills(false);
+                    } catch (err) {
+                      setClearShopBillsError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Could not clear shop bills.'
+                      );
+                    } finally {
+                      setClearingShopBills(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-red-700 rounded-md hover:bg-red-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {clearingShopBills ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  {clearingShopBills ? 'Clearing...' : 'Confirm Clear Shop Bills'}
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingShopBills}
+                  onClick={() => setConfirmClearShopBills(false)}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setClearShopBillsMsg('');
+                  setClearShopBillsError('');
+                  setConfirmClearShopBills(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md hover:bg-rose-100/80 dark:hover:bg-rose-950/60 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Clear Shop Bills
+              </button>
+            ))}
         </div>
       </div>
+
+      {clearShopBillsError && (
+        <div className="text-xs font-medium text-red-700 dark:text-rose-300 bg-red-50 dark:bg-rose-950/40 border border-red-200 dark:border-red-800 rounded-md px-4 py-2.5">
+          {clearShopBillsError}
+        </div>
+      )}
+
+      {clearShopBillsMsg && (
+        <div className="text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-md px-4 py-2.5">
+          {clearShopBillsMsg}
+        </div>
+      )}
 
       {/* Period ITC & Cash Ledger Live Balance Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -632,6 +735,7 @@ export function LedgerEntryView({
       <SmartUploadImportPanel
         shop={shop}
         selectedMonth={selectedMonth}
+        activeRates={activeRates}
         onSaveImported={(purchaseInvoices, importedChallans) => {
           if (purchaseInvoices.length > 0) {
             onAddInvoicesBulk(purchaseInvoices);
@@ -892,12 +996,15 @@ export function LedgerEntryView({
                             value={row.gstRate}
                             onChange={(e) =>
                               updateSlabRow(row.id, {
-                                gstRate: Number(e.target.value) as GstRate,
+                                gstRate: Number(e.target.value),
                               })
                             }
                             className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
                           >
-                            {GST_RATES.map((rate) => (
+                            {(activeRates.includes(row.gstRate)
+                              ? activeRates
+                              : [...activeRates, row.gstRate].sort((a, b) => a - b)
+                            ).map((rate) => (
                               <option key={rate} value={rate}>
                                 {rate}% GST
                               </option>

@@ -14,6 +14,7 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -29,16 +30,20 @@ import {
   INDIAN_STATES,
   validateGstin,
 } from '../data/indianStates';
-import { buildSamplePharmacyStockForShop } from '../data/seedData';
 import {
   ArmsBuyerDetails,
+  DEFAULT_GST_TAX_CONFIG,
   GstInvoice,
   GstRate,
+  GstTaxConfig,
   InvoiceLineItem,
   PharmacyStockItem,
   ShopClient,
 } from '../types/gst';
-import { exportTaxInvoicePdf } from '../utils/exports';
+import {
+  exportSampleWholesalerInvoicePdf,
+  exportTaxInvoicePdf,
+} from '../utils/exports';
 import { calculateTaxSplit, round2 } from '../utils/gstCalculations';
 import {
   downloadClientOfflineExcel,
@@ -54,12 +59,14 @@ import {
   normalizeItemNameKey,
 } from '../utils/pharmacyUtils';
 import { FigureRoundOffControl } from './FigureRoundOffControl';
+import { PurchaseStockImportPanel } from './PurchaseStockImportPanel';
 import { TaxInvoiceSheet } from './TaxInvoiceSheet';
 
 interface InvoiceGeneratorViewProps {
   shop: ShopClient | null;
   invoices: GstInvoice[];
   pharmacyStock?: PharmacyStockItem[];
+  gstTaxConfig?: GstTaxConfig;
   onSaveToSalesLedger: (
     invoice: Omit<GstInvoice, 'id' | 'createdAt'>
   ) => Promise<GstInvoice> | GstInvoice;
@@ -77,6 +84,20 @@ interface InvoiceGeneratorViewProps {
     reorderLevel?: number;
   }) => Promise<PharmacyStockItem>;
   onDeletePharmacyStock?: (stockId: string) => Promise<void>;
+  onBulkImportPharmacyStock?: (
+    shopId: string,
+    items: Array<{
+      itemName: string;
+      batchNo: string;
+      expiryDate: string;
+      hsnSac: string;
+      gstRate: GstRate;
+      unit: string;
+      rateInclGst: number;
+      addQty: number;
+      reorderLevel?: number;
+    }>
+  ) => Promise<{ createdCount: number; restockedCount: number }>;
   onGoToClients: () => void;
   clientMode?: boolean;
   clientEmail?: string;
@@ -85,8 +106,6 @@ interface InvoiceGeneratorViewProps {
   syncingOffline?: boolean;
   onSyncOfflineNow?: () => Promise<{ synced: number; remaining: number }>;
 }
-
-const RATES: GstRate[] = [0, 5, 12, 18, 28, 40];
 
 const EXPIRY_MONTHS = [
   { value: '01', short: '01 (Jan)', compact: '01 Jan' },
@@ -411,9 +430,11 @@ export function InvoiceGeneratorView({
   shop,
   invoices,
   pharmacyStock = [],
+  gstTaxConfig = DEFAULT_GST_TAX_CONFIG,
   onSaveToSalesLedger,
   onUpsertPharmacyStock,
   onDeletePharmacyStock,
+  onBulkImportPharmacyStock,
   onGoToClients,
   clientMode = false,
   clientEmail = '',
@@ -422,6 +443,14 @@ export function InvoiceGeneratorView({
   syncingOffline = false,
   onSyncOfflineNow,
 }: InvoiceGeneratorViewProps) {
+  const activeRates = useMemo(
+    () =>
+      gstTaxConfig.activeRates.length > 0
+        ? gstTaxConfig.activeRates
+        : DEFAULT_GST_TAX_CONFIG.activeRates,
+    [gstTaxConfig.activeRates]
+  );
+  const hsnOverrides = gstTaxConfig.hsnOverrides;
   const isArmsDealer = shop?.businessMode === 'ARMS_DEALER';
   const isPharmacy = shop?.businessMode === 'PHARMACY';
   const defaultUnit = isPharmacy ? 'Strip' : 'Nos';
@@ -548,13 +577,16 @@ export function InvoiceGeneratorView({
   const [showStockManager, setShowStockManager] = useState<boolean>(
     () => isPharmacy && shopStockItems.length === 0
   );
+  const [showPurchaseStockUpload, setShowPurchaseStockUpload] = useState(false);
   const [stockSearch, setStockSearch] = useState('');
   const [editingStockId, setEditingStockId] = useState<string | null>(null);
   const [stockItemName, setStockItemName] = useState('');
   const [stockBatchNo, setStockBatchNo] = useState('');
   const [stockExpiryDate, setStockExpiryDate] = useState('');
   const [stockHsnSac, setStockHsnSac] = useState('3004');
-  const [stockGstRate, setStockGstRate] = useState<GstRate>(5);
+  const [stockGstRate, setStockGstRate] = useState<GstRate>(
+    () => getDefaultGstRateForHsn('3004', hsnOverrides) ?? 5
+  );
   const [stockUnit, setStockUnit] = useState('Strip');
   const [stockRateStr, setStockRateStr] = useState('');
   const [stockQtyStr, setStockQtyStr] = useState('');
@@ -656,12 +688,18 @@ export function InvoiceGeneratorView({
         // Auto-default Arms HSN codes (9302 -> 40%, 9303/9304/9306 -> 18%),
         // or general catalog HSN codes if GST % hasn't been manually locked.
         if (!isComposition && effectivePatch.gstRate === undefined) {
-          const armsDefaultRate = getArmsDefaultGstRateForHsn(effectivePatch.hsnSac);
+          const armsDefaultRate = getArmsDefaultGstRateForHsn(
+            effectivePatch.hsnSac,
+            hsnOverrides
+          );
           if (armsDefaultRate !== null) {
             effectivePatch.gstRate = armsDefaultRate;
             current.rate = false;
           } else if (!current.rate) {
-            const catalogRate = getDefaultGstRateForHsn(effectivePatch.hsnSac);
+            const catalogRate = getDefaultGstRateForHsn(
+              effectivePatch.hsnSac,
+              hsnOverrides
+            );
             if (catalogRate !== null) {
               effectivePatch.gstRate = catalogRate;
             }
@@ -770,7 +808,8 @@ export function InvoiceGeneratorView({
     const match = matchHsnAndRateForItem(
       value,
       shopInvoices,
-      shop?.businessMode ?? false
+      shop?.businessMode ?? false,
+      hsnOverrides
     );
     const patch: Partial<InvoiceLineItem> = { description: value };
 
@@ -843,9 +882,11 @@ export function InvoiceGeneratorView({
           matched.gstRate !== undefined &&
           !overrides.rate &&
           !isComposition &&
-          RATES.includes(matched.gstRate as GstRate)
+          Number.isFinite(matched.gstRate) &&
+          matched.gstRate >= 0 &&
+          matched.gstRate <= 100
         ) {
-          patch.gstRate = matched.gstRate as GstRate;
+          patch.gstRate = matched.gstRate;
         }
         if (matched.unit && !overrides.unit) {
           patch.unit = matched.unit;
@@ -976,7 +1017,7 @@ export function InvoiceGeneratorView({
     setStockBatchNo('');
     setStockExpiryDate('');
     setStockHsnSac('3004');
-    setStockGstRate(5);
+    setStockGstRate(getDefaultGstRateForHsn('3004', hsnOverrides) ?? 5);
     setStockUnit('Strip');
     setStockRateStr('');
     setStockQtyStr('');
@@ -987,7 +1028,12 @@ export function InvoiceGeneratorView({
 
   const handleStockItemNameChange = (value: string) => {
     setStockItemName(value);
-    const match = matchHsnAndRateForItem(value, shopInvoices, 'PHARMACY');
+    const match = matchHsnAndRateForItem(
+      value,
+      shopInvoices,
+      'PHARMACY',
+      hsnOverrides
+    );
     if (match) {
       if (!stockManualRateHsnRef.current.hsn) setStockHsnSac(match.hsnSac);
       if (!stockManualRateHsnRef.current.rate) setStockGstRate(match.gstRate);
@@ -1076,35 +1122,6 @@ export function InvoiceGeneratorView({
     }
   };
 
-  const [loadingSampleStock, setLoadingSampleStock] = useState(false);
-
-  const handleLoadSampleStock = async () => {
-    if (!shop || !onUpsertPharmacyStock) return;
-    setStockError('');
-    setStockNotice('');
-    setLoadingSampleStock(true);
-    setShowStockManager(true);
-    try {
-      const sampleList = buildSamplePharmacyStockForShop(shop.id);
-      let addedCount = 0;
-      for (const item of sampleList) {
-        await onUpsertPharmacyStock(item);
-        addedCount += 1;
-      }
-      setStockNotice(
-        `Loaded ${addedCount} sample Pharmacy stock batches for ${shop.shopName}. Click "+ Bill" on any row or type a Batch No. in the invoice below to test auto-fill & stock deduction.`
-      );
-    } catch (err) {
-      setStockError(
-        err instanceof Error
-          ? err.message
-          : 'Could not load sample pharmacy stock.'
-      );
-    } finally {
-      setLoadingSampleStock(false);
-    }
-  };
-
   const applySuggestionToRow = (id: string, suggestion: HsnMatchResult) => {
     manualOverridesRef.current[id] = {};
     updateItem(
@@ -1132,9 +1149,10 @@ export function InvoiceGeneratorView({
       activeFocusedItem.description,
       shopInvoices,
       8,
-      shop?.businessMode ?? false
+      shop?.businessMode ?? false,
+      hsnOverrides
     );
-  }, [activeFocusedItem, shopInvoices, shop?.businessMode]);
+  }, [activeFocusedItem, shopInvoices, shop?.businessMode, hsnOverrides]);
 
   const activeStockSuggestions = useMemo(() => {
     if (!isPharmacy || !activeFocusedItem || shopStockItems.length === 0) {
@@ -1686,21 +1704,27 @@ export function InvoiceGeneratorView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {onUpsertPharmacyStock && (
+              {onBulkImportPharmacyStock && (
                 <button
                   type="button"
-                  disabled={loadingSampleStock}
-                  onClick={() => void handleLoadSampleStock()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                  onClick={() => {
+                    setShowStockManager(true);
+                    setShowPurchaseStockUpload((prev) =>
+                      showStockManager ? !prev : true
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 whitespace-nowrap cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {loadingSampleStock ? 'Loading Sample...' : 'Load Sample Stock (9 Items)'}
+                  <Upload className="w-3.5 h-3.5" />
+                  {showStockManager && showPurchaseStockUpload
+                    ? 'Hide Bill Upload'
+                    : 'Upload Purchase Bill'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setShowStockManager((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/50 whitespace-nowrap cursor-pointer"
               >
                 {showStockManager ? (
                   <>
@@ -1719,9 +1743,36 @@ export function InvoiceGeneratorView({
 
           {showStockManager && (
             <div className="p-5 space-y-4">
-              <div className="text-xs text-slate-600 dark:text-slate-400">
-                Add medicine batches with their <strong className="text-slate-800 dark:text-slate-200">Batch No.</strong>, <strong className="text-slate-800 dark:text-slate-200">Expiry Date</strong>, and <strong className="text-slate-800 dark:text-slate-200">Stock Qty</strong>. Saving a sales invoice automatically deducts sold quantities from the matching batch, and typing a Batch No. in an invoice auto-fills its Expiry Date.
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-slate-600 dark:text-slate-400">
+                  Add medicine batches manually or upload a wholesaler purchase invoice (<strong className="text-slate-800 dark:text-slate-200">PDF, Photo, or Excel</strong>) to update stock automatically. Saving a sales invoice deducts sold quantities from the matching batch.
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => exportSampleWholesalerInvoicePdf()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                    Sample Wholesaler Bill (PDF)
+                  </button>
+                </div>
               </div>
+
+              {showPurchaseStockUpload && onBulkImportPharmacyStock && shop && (
+                <PurchaseStockImportPanel
+                  shop={shop}
+                  shopStockItems={shopStockItems}
+                  gstTaxConfig={gstTaxConfig}
+                  onBulkImportStock={onBulkImportPharmacyStock}
+                  onImportedSuccess={(summary) => {
+                    setStockError('');
+                    setStockNotice(
+                      `Purchase bill imported: ${summary.createdCount} new batch(es) added and ${summary.restockedCount} existing batch(es) restocked.`
+                    );
+                  }}
+                />
+              )}
 
               {onUpsertPharmacyStock && (
                 <form
@@ -1808,11 +1859,14 @@ export function InvoiceGeneratorView({
                         value={stockGstRate}
                         onChange={(e) => {
                           stockManualRateHsnRef.current.rate = true;
-                          setStockGstRate(Number(e.target.value) as GstRate);
+                          setStockGstRate(Number(e.target.value));
                         }}
                         className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
                       >
-                        {RATES.map((r) => (
+                        {(activeRates.includes(stockGstRate)
+                          ? activeRates
+                          : [...activeRates, stockGstRate].sort((a, b) => a - b)
+                        ).map((r) => (
                           <option key={r} value={r}>
                             {r}%
                           </option>
@@ -1940,28 +1994,11 @@ export function InvoiceGeneratorView({
                       <tr>
                         <td
                           colSpan={7}
-                          className="px-4 py-6 text-center text-slate-500 dark:text-slate-400 space-y-2.5"
+                          className="px-4 py-6 text-center text-slate-500 dark:text-slate-400"
                         >
-                          <div>
-                            {shopStockItems.length === 0
-                              ? 'No medicine stock added yet. Add your first medicine batch above or load sample test stock.'
-                              : 'No matching medicine or batch found.'}
-                          </div>
-                          {shopStockItems.length === 0 && onUpsertPharmacyStock && (
-                            <div>
-                              <button
-                                type="button"
-                                disabled={loadingSampleStock}
-                                onClick={() => void handleLoadSampleStock()}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
-                              >
-                                <Sparkles className="w-3.5 h-3.5" />
-                                {loadingSampleStock
-                                  ? 'Loading Sample Stock...'
-                                  : 'Load Sample Pharmacy Stock (9 Items)'}
-                              </button>
-                            </div>
-                          )}
+                          {shopStockItems.length === 0
+                            ? 'No medicine stock added yet. Add your first medicine batch above.'
+                            : 'No matching medicine or batch found.'}
                         </td>
                       </tr>
                     ) : (
@@ -2679,12 +2716,15 @@ export function InvoiceGeneratorView({
                           value={item.gstRate}
                           onChange={(e) =>
                             updateItem(item.id, {
-                              gstRate: Number(e.target.value) as GstRate,
+                              gstRate: Number(e.target.value),
                             })
                           }
                           className="w-full px-1.5 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono cursor-pointer"
                         >
-                          {RATES.map((r) => (
+                          {(activeRates.includes(item.gstRate)
+                            ? activeRates
+                            : [...activeRates, item.gstRate].sort((a, b) => a - b)
+                          ).map((r) => (
                             <option key={r} value={r}>
                               {r}%
                             </option>

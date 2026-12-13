@@ -1,4 +1,4 @@
-import { BusinessMode, GstInvoice, GstRate } from '../types/gst';
+import { BusinessMode, GstInvoice, GstRate, HsnRateOverride } from '../types/gst';
 
 export interface HsnCatalogEntry {
   id: string;
@@ -3427,14 +3427,44 @@ function scoreCatalogEntry(
   return Math.max(0, totalScore);
 }
 
+export function findOverrideRateForHsn(
+  hsnSac: string,
+  hsnOverrides: HsnRateOverride[] = []
+): GstRate | null {
+  if (!hsnOverrides || hsnOverrides.length === 0) return null;
+  const clean = hsnSac.toUpperCase().replace(/[^0-9A-Z]/g, '');
+  if (clean.length < 2) return null;
+
+  const exact = hsnOverrides.find(
+    (ov) => ov.hsnSac.toUpperCase().replace(/[^0-9A-Z]/g, '') === clean
+  );
+  if (exact) return exact.gstRate;
+
+  // Match longest prefix first (e.g. 6-digit before 4-digit)
+  const sortedPrefixes = [...hsnOverrides]
+    .map((ov) => ({
+      code: ov.hsnSac.toUpperCase().replace(/[^0-9A-Z]/g, ''),
+      gstRate: ov.gstRate,
+    }))
+    .filter((ov) => ov.code.length >= 2 && clean.startsWith(ov.code))
+    .sort((a, b) => b.code.length - a.code.length);
+
+  if (sortedPrefixes.length > 0) {
+    return sortedPrefixes[0].gstRate;
+  }
+
+  return null;
+}
+
 /**
  * Matches an item description against previous shop invoices first, then the Indian GST HSN/SAC catalog.
- * Returns exact/best keyword match for automatic HSN/SAC + GST % filling.
+ * Applies Consultant Admin HSN Rate Overrides on top so government rate changes take effect immediately.
  */
 export function matchHsnAndRateForItem(
   description: string,
   pastInvoices: GstInvoice[] = [],
-  preferArmsDealerOrMode: boolean | BusinessMode = false
+  preferArmsDealerOrMode: boolean | BusinessMode = false,
+  hsnOverrides: HsnRateOverride[] = []
 ): HsnMatchResult | null {
   const norm = normalizeQuery(description);
   if (norm.length < 2) return null;
@@ -3450,9 +3480,10 @@ export function matchHsnAndRateForItem(
           li.hsnSac &&
           (liNorm === norm || (norm.length >= 4 && (liNorm.includes(norm) || norm.includes(liNorm))))
         ) {
+          const overrideRate = findOverrideRateForHsn(li.hsnSac, hsnOverrides);
           return {
             hsnSac: li.hsnSac,
-            gstRate: li.gstRate,
+            gstRate: overrideRate ?? li.gstRate,
             unit: li.unit,
             matchedLabel: li.description,
             source: 'history',
@@ -3489,16 +3520,24 @@ export function matchHsnAndRateForItem(
   // Require reasonable confidence (>= 32) to prevent false auto-fills on unrelated text
   if (!bestEntry || bestScore < 32) return null;
 
+  const overrideRate = findOverrideRateForHsn(bestEntry.hsnSac, hsnOverrides);
+
   return {
     hsnSac: bestEntry.hsnSac,
-    gstRate: bestEntry.gstRate,
+    gstRate: overrideRate ?? bestEntry.gstRate,
     unit: bestEntry.defaultUnit,
     matchedLabel: bestEntry.label,
     source: 'catalog',
   };
 }
 
-export function getArmsDefaultGstRateForHsn(hsnSac: string): GstRate | null {
+export function getArmsDefaultGstRateForHsn(
+  hsnSac: string,
+  hsnOverrides: HsnRateOverride[] = []
+): GstRate | null {
+  const overrideRate = findOverrideRateForHsn(hsnSac, hsnOverrides);
+  if (overrideRate !== null) return overrideRate;
+
   const digits = hsnSac.replace(/\D/g, '');
   if (digits.startsWith('9302')) return 40;
   if (
@@ -3511,7 +3550,13 @@ export function getArmsDefaultGstRateForHsn(hsnSac: string): GstRate | null {
   return null;
 }
 
-export function getDefaultGstRateForHsn(hsnSac: string): GstRate | null {
+export function getDefaultGstRateForHsn(
+  hsnSac: string,
+  hsnOverrides: HsnRateOverride[] = []
+): GstRate | null {
+  const overrideRate = findOverrideRateForHsn(hsnSac, hsnOverrides);
+  if (overrideRate !== null) return overrideRate;
+
   const armsRate = getArmsDefaultGstRateForHsn(hsnSac);
   if (armsRate !== null) return armsRate;
 
@@ -3533,7 +3578,8 @@ export function getItemSuggestions(
   query: string,
   pastInvoices: GstInvoice[] = [],
   limit = 8,
-  preferArmsDealerOrMode: boolean | BusinessMode = false
+  preferArmsDealerOrMode: boolean | BusinessMode = false,
+  hsnOverrides: HsnRateOverride[] = []
 ): HsnMatchResult[] {
   const norm = normalizeQuery(query);
   const results: HsnMatchResult[] = [];
@@ -3548,12 +3594,14 @@ export function getItemSuggestions(
         const liNorm = normalizeQuery(li.description);
         if (!liNorm || !li.hsnSac) continue;
         if (liNorm.includes(norm) || (norm.length >= 4 && norm.includes(liNorm))) {
-          const key = `${liNorm}_${li.hsnSac}_${li.gstRate}`;
+          const effectiveRate =
+            findOverrideRateForHsn(li.hsnSac, hsnOverrides) ?? li.gstRate;
+          const key = `${liNorm}_${li.hsnSac}_${effectiveRate}`;
           if (!seenKeys.has(key)) {
             seenKeys.add(key);
             results.push({
               hsnSac: li.hsnSac,
-              gstRate: li.gstRate,
+              gstRate: effectiveRate,
               unit: li.unit,
               matchedLabel: li.description,
               source: 'history',
@@ -3577,12 +3625,14 @@ export function getItemSuggestions(
 
   if (!norm) {
     for (const entry of orderedCatalog) {
-      const key = `${normalizeQuery(entry.label)}_${entry.hsnSac}_${entry.gstRate}`;
+      const effectiveRate =
+        findOverrideRateForHsn(entry.hsnSac, hsnOverrides) ?? entry.gstRate;
+      const key = `${normalizeQuery(entry.label)}_${entry.hsnSac}_${effectiveRate}`;
       if (!seenKeys.has(key)) {
         seenKeys.add(key);
         results.push({
           hsnSac: entry.hsnSac,
-          gstRate: entry.gstRate,
+          gstRate: effectiveRate,
           unit: entry.defaultUnit,
           matchedLabel: entry.label,
           source: 'catalog',
@@ -3629,12 +3679,14 @@ export function getItemSuggestions(
   scoredEntries.sort((a, b) => b.score - a.score);
 
   for (const { entry } of scoredEntries) {
-    const key = `${normalizeQuery(entry.label)}_${entry.hsnSac}_${entry.gstRate}`;
+    const effectiveRate =
+      findOverrideRateForHsn(entry.hsnSac, hsnOverrides) ?? entry.gstRate;
+    const key = `${normalizeQuery(entry.label)}_${entry.hsnSac}_${effectiveRate}`;
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
       results.push({
         hsnSac: entry.hsnSac,
-        gstRate: entry.gstRate,
+        gstRate: effectiveRate,
         unit: entry.defaultUnit,
         matchedLabel: entry.label,
         source: 'catalog',
