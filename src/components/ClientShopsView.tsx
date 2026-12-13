@@ -90,6 +90,7 @@ export function ClientShopsView({
   const [businessMode, setBusinessMode] = useState<BusinessMode>('GENERAL');
   const [armsLicenseNumber, setArmsLicenseNumber] = useState('');
   const [ndalAlisDealerId, setNdalAlisDealerId] = useState('');
+  const [drugLicenseNumber, setDrugLicenseNumber] = useState('');
   const [gstPortalUsername, setGstPortalUsername] = useState('');
   const [gstPortalPassword, setGstPortalPassword] = useState('');
   const [showPortalPassword, setShowPortalPassword] = useState(false);
@@ -139,6 +140,7 @@ export function ClientShopsView({
     setBusinessMode('GENERAL');
     setArmsLicenseNumber('');
     setNdalAlisDealerId('');
+    setDrugLicenseNumber('');
     setGstPortalUsername('');
     setGstPortalPassword('');
     setShowPortalPassword(false);
@@ -166,9 +168,16 @@ export function ClientShopsView({
     setPhone(shop.phone);
     setMonthlyFeeStr(String(shop.monthlyFee ?? 1500));
     setRegistrationType(shop.registrationType ?? 'REGULAR');
-    setBusinessMode(shop.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL');
+    setBusinessMode(
+      shop.businessMode === 'ARMS_DEALER'
+        ? 'ARMS_DEALER'
+        : shop.businessMode === 'PHARMACY'
+          ? 'PHARMACY'
+          : 'GENERAL'
+    );
     setArmsLicenseNumber(shop.armsLicenseNumber ?? '');
     setNdalAlisDealerId(shop.ndalAlisDealerId ?? '');
+    setDrugLicenseNumber(shop.drugLicenseNumber ?? '');
     setGstPortalUsername(shop.gstPortalUsername ?? '');
     setGstPortalPassword(shop.gstPortalPassword ?? '');
     setShowPortalPassword(false);
@@ -219,6 +228,8 @@ export function ClientShopsView({
         businessMode === 'ARMS_DEALER' ? armsLicenseNumber.trim() : '',
       ndalAlisDealerId:
         businessMode === 'ARMS_DEALER' ? ndalAlisDealerId.trim() : '',
+      drugLicenseNumber:
+        businessMode === 'PHARMACY' ? drugLicenseNumber.trim() : '',
       gstPortalUsername: gstPortalUsername.trim(),
       gstPortalPassword,
     };
@@ -393,7 +404,8 @@ export function ClientShopsView({
               onChange={(e) => setBusinessMode(e.target.value as BusinessMode)}
               className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 cursor-pointer"
             >
-              <option value="GENERAL">General / Pharmacy</option>
+              <option value="GENERAL">General Store / Retail / Hardware</option>
+              <option value="PHARMACY">Pharmacy / Medical Store</option>
               <option value="ARMS_DEALER">Arms &amp; Ammunition Dealer</option>
             </select>
           </div>
@@ -410,6 +422,27 @@ export function ClientShopsView({
               className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
+
+          {businessMode === 'PHARMACY' && (
+            <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/40 dark:bg-emerald-950/35 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200 mb-1">
+                  Drug License Number (Form 20 / 21 · Optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={drugLicenseNumber}
+                  onChange={(e) => setDrugLicenseNumber(e.target.value)}
+                  placeholder="e.g. MZ-AZL-20B-2024/118"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                />
+              </div>
+              <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                Pharmacy Mode enables <strong className="text-slate-800 dark:text-slate-200">Medicine Stock Tracker</strong>, auto-deduction on sales, and customer-visible <strong className="text-slate-800 dark:text-slate-200">Batch No. &amp; Expiry Date</strong> columns on printed invoices.
+              </div>
+            </div>
+          )}
 
           {businessMode === 'ARMS_DEALER' && (
             <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-teal-200 dark:border-teal-800/80 bg-teal-50/40 dark:bg-teal-950/35 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -569,9 +602,19 @@ export function ClientShopsView({
                               Arms &amp; Ammo
                             </span>
                           )}
+                          {shop.businessMode === 'PHARMACY' && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-700 text-white rounded">
+                              Pharmacy
+                            </span>
+                          )}
                         </div>
                         {shop.address && (
                           <div className="text-slate-500 dark:text-slate-400 mt-0.5">{shop.address}</div>
+                        )}
+                        {shop.businessMode === 'PHARMACY' && shop.drugLicenseNumber && (
+                          <div className="text-[11px] font-mono text-emerald-800 dark:text-emerald-300 mt-0.5">
+                            DL No.: {shop.drugLicenseNumber}
+                          </div>
                         )}
                         {shop.businessMode === 'ARMS_DEALER' && shop.armsLicenseNumber && (
                           <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 mt-0.5">

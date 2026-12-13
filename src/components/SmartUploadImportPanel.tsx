@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   FileText,
   Loader2,
@@ -32,6 +33,7 @@ import {
   inferClosestGstRate,
   parseSpreadsheetImportFile,
 } from '../utils/smartImportParser';
+import { exportSamplePmt06Pdf } from '../utils/samplePmt06Pdf';
 
 interface SmartUploadImportPanelProps {
   shop: ShopClient;
@@ -565,6 +567,17 @@ export function SmartUploadImportPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 max-w-full">
+            {importMode !== 'SALES' && (
+              <button
+                type="button"
+                onClick={() => exportSamplePmt06Pdf(shop, selectedMonth)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/80 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors whitespace-nowrap cursor-pointer"
+                title="Download a dummy Form GST PMT-06 Challan PDF to test Smart File Upload & QRMP Cash Ledger"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Sample PMT-06 (Test PDF)
+              </button>
+            )}
             <label
               htmlFor="ai-scan-model-select"
               className="text-xs font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap"

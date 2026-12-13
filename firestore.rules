@@ -71,7 +71,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'shopName', 'gstin', 'ownerName', 'stateCode',
           'stateName', 'address', 'phone', 'registrationType',
-          'businessMode', 'armsLicenseNumber', 'ndalAlisDealerId',
+          'businessMode', 'armsLicenseNumber', 'ndalAlisDealerId', 'drugLicenseNumber',
           'createdAt', 'updatedAt'
         ])
         && data.id == shopId
@@ -84,9 +84,10 @@ service cloud.firestore {
         && data.address is string && data.address.size() <= 300
         && data.phone is string && data.phone.size() <= 32
         && data.registrationType in ['REGULAR', 'COMPOSITION']
-        && (!('businessMode' in data) || data.businessMode in ['GENERAL', 'ARMS_DEALER'])
+        && (!('businessMode' in data) || data.businessMode in ['GENERAL', 'ARMS_DEALER', 'PHARMACY'])
         && (!('armsLicenseNumber' in data) || (data.armsLicenseNumber is string && data.armsLicenseNumber.size() <= 120))
         && (!('ndalAlisDealerId' in data) || (data.ndalAlisDealerId is string && data.ndalAlisDealerId.size() <= 80))
+        && (!('drugLicenseNumber' in data) || (data.drugLicenseNumber is string && data.drugLicenseNumber.size() <= 120))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -266,6 +267,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPharmacyStock(data, stockId) {
+      return data.keys().hasAll([
+          'id', 'shopId', 'itemName', 'batchNo', 'expiryDate', 'hsnSac',
+          'gstRate', 'unit', 'rateInclGst', 'stockQty', 'updatedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'shopId', 'itemName', 'batchNo', 'expiryDate', 'hsnSac',
+          'gstRate', 'unit', 'rateInclGst', 'stockQty', 'reorderLevel',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id == stockId
+        && isValidId(data.id)
+        && isValidId(data.shopId)
+        && data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 200
+        && data.batchNo is string && data.batchNo.size() >= 1 && data.batchNo.size() <= 48
+        && data.expiryDate is string && data.expiryDate.size() <= 20
+        && data.hsnSac is string && data.hsnSac.size() >= 1 && data.hsnSac.size() <= 32
+        && data.gstRate in [0, 5, 12, 18, 28, 40]
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24
+        && (data.rateInclGst is int || data.rateInclGst is float) && data.rateInclGst >= 0 && data.rateInclGst <= 100000000
+        && (data.stockQty is int || data.stockQty is float) && data.stockQty >= 0 && data.stockQty <= 100000000
+        && (!('reorderLevel' in data) || ((data.reorderLevel is int || data.reorderLevel is float) && data.reorderLevel >= 0 && data.reorderLevel <= 1000000))
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // COLLECTIONS
     // =========================================================================
@@ -292,7 +321,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'shopName', 'gstin', 'ownerName', 'stateCode', 'stateName',
           'address', 'phone', 'registrationType',
-          'businessMode', 'armsLicenseNumber', 'ndalAlisDealerId', 'updatedAt'
+          'businessMode', 'armsLicenseNumber', 'ndalAlisDealerId', 'drugLicenseNumber', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(shopId);
     }
@@ -493,6 +522,40 @@ service cloud.firestore {
           'firmName', 'address', 'phone', 'upiId', 'qrCodeDataUrl', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /pharmacyStock/{stockId} {
+      allow get: if isSignedIn() && isVerified() && isValidId(stockId) && (
+        isAdmin() ||
+        hasShopGrant(existing().shopId)
+      );
+      allow list: if isSignedIn() && isVerified() && (
+        isAdmin() ||
+        hasShopGrant(resource.data.shopId)
+      );
+      allow create: if isSignedIn() && isVerified() && isValidId(stockId)
+        && isValidPharmacyStock(incoming(), stockId)
+        && existsAfter(/databases/$(database)/documents/shops/$(incoming().shopId))
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || hasShopGrant(incoming().shopId));
+      allow update: if isSignedIn() && isVerified() && isValidId(stockId)
+        && isValidPharmacyStock(incoming(), stockId)
+        && incoming().id == existing().id
+        && incoming().shopId == existing().shopId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'itemName', 'batchNo', 'expiryDate', 'hsnSac', 'gstRate', 'unit',
+          'rateInclGst', 'stockQty', 'reorderLevel', 'updatedByUid', 'updatedAt'
+        ])
+        && (isAdmin() || hasShopGrant(existing().shopId));
+      allow delete: if isSignedIn() && isVerified() && isValidId(stockId) && (
+        isAdmin() ||
+        hasShopGrant(existing().shopId)
+      );
     }
   }
 }

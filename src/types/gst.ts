@@ -9,7 +9,7 @@ export type EntryCategory = 'SALES_B2B' | 'SALES_B2C' | 'PURCHASE_B2B';
 
 export type GstRegistrationType = 'REGULAR' | 'COMPOSITION';
 
-export type BusinessMode = 'GENERAL' | 'ARMS_DEALER';
+export type BusinessMode = 'GENERAL' | 'ARMS_DEALER' | 'PHARMACY';
 
 export interface ShopClient {
   id: string;
@@ -25,9 +25,27 @@ export interface ShopClient {
   businessMode?: BusinessMode;
   armsLicenseNumber?: string;
   ndalAlisDealerId?: string;
+  drugLicenseNumber?: string;
   gstPortalUsername?: string;
   gstPortalPassword?: string;
   createdAt: string;
+}
+
+export interface PharmacyStockItem {
+  id: string;
+  shopId: string;
+  itemName: string;
+  batchNo: string;
+  expiryDate: string; // YYYY-MM (normalized) or MM/YYYY / date text
+  hsnSac: string;
+  gstRate: GstRate;
+  unit: string;
+  rateInclGst: number;
+  stockQty: number;
+  reorderLevel?: number;
+  updatedByUid: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type Cmp08Quarter = 'Q1' | 'Q2' | 'Q3' | 'Q4';
@@ -87,6 +105,9 @@ export interface InvoiceLineItem {
   gstRate: GstRate;
   boreCaliber?: string;
   weaponSerialNo?: string;
+  batchNo?: string;
+  expiryDate?: string;
+  stockId?: string;
 }
 
 export interface ArmsBuyerDetails {

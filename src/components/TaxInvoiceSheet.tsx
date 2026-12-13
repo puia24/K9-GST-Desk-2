@@ -5,6 +5,7 @@ import {
   getInvoiceRateBuckets,
   getInvoiceTaxSlabs,
 } from '../utils/gstCalculations';
+import { formatExpiryDisplay } from '../utils/pharmacyUtils';
 
 interface TaxInvoiceSheetProps {
   shop: ShopClient;
@@ -43,6 +44,11 @@ export function TaxInvoiceSheet({
     Boolean(shop.armsLicenseNumber) ||
     Boolean(invoice.armsBuyerDetails) ||
     items.some((i) => Boolean(i.boreCaliber || i.weaponSerialNo));
+  const isPharmacyInvoice =
+    !isArmsInvoice &&
+    (shop.businessMode === 'PHARMACY' ||
+      Boolean(shop.drugLicenseNumber) ||
+      items.some((i) => Boolean(i.batchNo || i.expiryDate)));
 
   const armsBuyer = invoice.armsBuyerDetails;
   const hasArmsBuyerCompliance = Boolean(
@@ -86,7 +92,9 @@ export function TaxInvoiceSheet({
                 ? 'Original for Recipient · Section 10 Composition'
                 : isArmsInvoice
                   ? 'Original for Recipient · Arms Rules, 2016 Compliant'
-                  : 'Original for Recipient'}
+                  : isPharmacyInvoice
+                    ? 'Original for Recipient · Pharmacy Tax Invoice'
+                    : 'Original for Recipient'}
           </p>
           <h2
             className={`font-bold tracking-tight text-slate-900 ${
@@ -141,8 +149,18 @@ export function TaxInvoiceSheet({
               <span className="font-mono font-medium">{shop.stateCode}</span>)
               {shop.phone ? ` · Ph: ${shop.phone}` : ''}
             </div>
-            {(shop.armsLicenseNumber || shop.ndalAlisDealerId) && (
+            {(shop.armsLicenseNumber ||
+              shop.ndalAlisDealerId ||
+              shop.drugLicenseNumber) && (
               <div className="mt-1.5 pt-1.5 border-t border-slate-200 space-y-0.5">
+                {shop.drugLicenseNumber && (
+                  <div className="text-slate-900 font-semibold">
+                    Drug License No.:{' '}
+                    <span className="font-mono font-bold">
+                      {shop.drugLicenseNumber}
+                    </span>
+                  </div>
+                )}
                 {shop.armsLicenseNumber && (
                   <div className="text-slate-900 font-semibold">
                     Arms Dealership Lic. No.:{' '}
@@ -377,29 +395,41 @@ export function TaxInvoiceSheet({
         ) : (
           <table
             className={`w-full border-collapse border border-slate-300 ${
-              isA5 ? 'text-[11px]' : 'text-xs'
+              isA5 ? 'text-[10.5px]' : 'text-xs'
             }`}
           >
             <thead>
               <tr className="bg-slate-100 text-slate-800">
-                <th className="border border-slate-300 px-2.5 py-2 text-center w-10">#</th>
+                <th className="border border-slate-300 px-2 py-2 text-center w-9">#</th>
                 <th className="border border-slate-300 px-2.5 py-2 text-left">
-                  Description of Goods / Services
+                  {isPharmacyInvoice
+                    ? 'Medicine / Item Description'
+                    : 'Description of Goods / Services'}
                 </th>
-                <th className="border border-slate-300 px-2.5 py-2 text-center w-20">
+                {isPharmacyInvoice && (
+                  <>
+                    <th className="border border-slate-300 px-2 py-2 text-left w-24">
+                      Batch No.
+                    </th>
+                    <th className="border border-slate-300 px-2 py-2 text-center w-20">
+                      Expiry
+                    </th>
+                  </>
+                )}
+                <th className="border border-slate-300 px-2 py-2 text-center w-20">
                   HSN / SAC
                 </th>
-                <th className="border border-slate-300 px-2.5 py-2 text-right w-20">
+                <th className="border border-slate-300 px-2 py-2 text-right w-20">
                   Qty
                 </th>
-                <th className="border border-slate-300 px-2.5 py-2 text-right w-24">
-                  MRP (₹)
+                <th className="border border-slate-300 px-2 py-2 text-right w-24">
+                  Rate (₹)
                 </th>
-                <th className="border border-slate-300 px-2.5 py-2 text-right w-28">
+                <th className="border border-slate-300 px-2 py-2 text-right w-24">
                   Amount (₹)
                 </th>
                 {!isCompositionSupply && (
-                  <th className="border border-slate-300 px-2.5 py-2 text-center w-16">
+                  <th className="border border-slate-300 px-2 py-2 text-center w-16">
                     GST %
                   </th>
                 )}
@@ -420,26 +450,36 @@ export function TaxInvoiceSheet({
 
                 return (
                   <tr key={item.id}>
-                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                    <td className="border border-slate-300 px-2 py-2 text-center font-mono tabular-nums">
                       {idx + 1}
                     </td>
                     <td className="border border-slate-300 px-2.5 py-2 text-slate-900 font-medium">
                       {item.description}
                     </td>
-                    <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                    {isPharmacyInvoice && (
+                      <>
+                        <td className="border border-slate-300 px-2 py-2 font-mono text-slate-800 whitespace-nowrap">
+                          {item.batchNo || '—'}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-2 text-center font-mono text-slate-800 whitespace-nowrap">
+                          {formatExpiryDisplay(item.expiryDate)}
+                        </td>
+                      </>
+                    )}
+                    <td className="border border-slate-300 px-2 py-2 text-center font-mono tabular-nums">
                       {item.hsnSac || '—'}
                     </td>
-                    <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                    <td className="border border-slate-300 px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                       {item.quantity} {item.unit}
                     </td>
-                    <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                    <td className="border border-slate-300 px-2 py-2 text-right font-mono tabular-nums">
                       {formatNumberIN(displayMrp)}
                     </td>
-                    <td className="border border-slate-300 px-2.5 py-2 text-right font-mono tabular-nums">
+                    <td className="border border-slate-300 px-2 py-2 text-right font-mono tabular-nums">
                       {formatNumberIN(lineAmount)}
                     </td>
                     {!isCompositionSupply && (
-                      <td className="border border-slate-300 px-2.5 py-2 text-center font-mono tabular-nums">
+                      <td className="border border-slate-300 px-2 py-2 text-center font-mono tabular-nums">
                         {item.gstRate}%
                       </td>
                     )}

@@ -353,3 +353,144 @@ export function createSeedInvoices(monthPrefix: string): GstInvoice[] {
     },
   ];
 }
+
+export interface SamplePharmacyStockSeed {
+  itemName: string;
+  batchNo: string;
+  expiryOffsetMonths: number;
+  hsnSac: string;
+  gstRate: 0 | 5 | 12 | 18 | 28 | 40;
+  unit: string;
+  rateInclGst: number;
+  stockQty: number;
+  reorderLevel: number;
+}
+
+export const SAMPLE_PHARMACY_STOCK_TEMPLATE: SamplePharmacyStockSeed[] = [
+  {
+    itemName: 'IVF Normal Saline 500 ml',
+    batchNo: 'NS2604A',
+    expiryOffsetMonths: 17,
+    hsnSac: '3004',
+    gstRate: 5,
+    unit: 'Bottle',
+    rateInclGst: 26.57,
+    stockQty: 120,
+    reorderLevel: 20,
+  },
+  {
+    itemName: 'Paracetamol 650mg Tablets (Dolo-650)',
+    batchNo: 'DL2611B',
+    expiryOffsetMonths: 20,
+    hsnSac: '3004',
+    gstRate: 5,
+    unit: 'Strip',
+    rateInclGst: 32,
+    stockQty: 85,
+    reorderLevel: 15,
+  },
+  {
+    itemName: 'Amoxicillin & Clavulanic Acid 625mg',
+    batchNo: 'AMX2609',
+    expiryOffsetMonths: 11,
+    hsnSac: '3004',
+    gstRate: 5,
+    unit: 'Strip',
+    rateInclGst: 198,
+    stockQty: 42,
+    reorderLevel: 10,
+  },
+  {
+    itemName: 'Pantoprazole 40mg Tablets (Pan-40)',
+    batchNo: 'PN2607C',
+    expiryOffsetMonths: 15,
+    hsnSac: '3004',
+    gstRate: 5,
+    unit: 'Strip',
+    rateInclGst: 142,
+    stockQty: 60,
+    reorderLevel: 10,
+  },
+  {
+    itemName: 'Azithromycin 500mg Tablets',
+    batchNo: 'AZ2603K',
+    expiryOffsetMonths: 2, // triggers Expiring Soon badge + Low Stock badge for testing
+    hsnSac: '3004',
+    gstRate: 5,
+    unit: 'Strip',
+    rateInclGst: 118,
+    stockQty: 8,
+    reorderLevel: 10,
+  },
+  {
+    itemName: 'ORS Powder Sachet 21.8g (Electral)',
+    batchNo: 'OR2612M',
+    expiryOffsetMonths: 21,
+    hsnSac: '3004',
+    gstRate: 5,
+    unit: 'Sachet',
+    rateInclGst: 21,
+    stockQty: 150,
+    reorderLevel: 25,
+  },
+  {
+    itemName: 'Cough Syrup 100ml (Mucolytic)',
+    batchNo: 'AS2608P',
+    expiryOffsetMonths: 10,
+    hsnSac: '3004',
+    gstRate: 5,
+    unit: 'Bottle',
+    rateInclGst: 112,
+    stockQty: 28,
+    reorderLevel: 10,
+  },
+  {
+    itemName: 'Surgical Examination Gloves (Box/100)',
+    batchNo: 'GL2605X',
+    expiryOffsetMonths: 25,
+    hsnSac: '4015',
+    gstRate: 5,
+    unit: 'Box',
+    rateInclGst: 340,
+    stockQty: 14,
+    reorderLevel: 5,
+  },
+  {
+    itemName: 'Disposable Insulin Syringe 40 IU',
+    batchNo: 'SY2606T',
+    expiryOffsetMonths: 28,
+    hsnSac: '9018',
+    gstRate: 5,
+    unit: 'Nos',
+    rateInclGst: 12,
+    stockQty: 200,
+    reorderLevel: 30,
+  },
+];
+
+export function buildSamplePharmacyStockForShop(shopId: string) {
+  const now = new Date();
+  return SAMPLE_PHARMACY_STOCK_TEMPLATE.map((item) => {
+    const expDate = new Date(
+      now.getFullYear(),
+      now.getMonth() + item.expiryOffsetMonths,
+      1
+    );
+    const expiryDate = `${expDate.getFullYear()}-${String(
+      expDate.getMonth() + 1
+    ).padStart(2, '0')}`;
+    return {
+      shopId,
+      itemName: item.itemName,
+      batchNo: item.batchNo,
+      expiryDate,
+      hsnSac: item.hsnSac,
+      gstRate: item.gstRate,
+      unit: item.unit,
+      rateInclGst: item.rateInclGst,
+      stockQty: item.stockQty,
+      reorderLevel: item.reorderLevel,
+    };
+  });
+}
+

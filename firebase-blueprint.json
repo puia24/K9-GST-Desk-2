@@ -14,9 +14,10 @@
         "address": { "type": "string", "maxLength": 300 },
         "phone": { "type": "string", "maxLength": 32 },
         "registrationType": { "type": "string", "enum": ["REGULAR", "COMPOSITION"] },
-        "businessMode": { "type": "string", "enum": ["GENERAL", "ARMS_DEALER"] },
+        "businessMode": { "type": "string", "enum": ["GENERAL", "ARMS_DEALER", "PHARMACY"] },
         "armsLicenseNumber": { "type": "string", "maxLength": 120 },
         "ndalAlisDealerId": { "type": "string", "maxLength": 80 },
+        "drugLicenseNumber": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -186,6 +187,42 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "uid", "email", "displayName", "shopNote", "status", "createdAt", "updatedAt"]
+    },
+    "PharmacyStockItem": {
+      "title": "PharmacyStockItem",
+      "description": "Batch-wise medicine inventory item for Pharmacy client shops with Expiry Date and stock quantity.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "batchNo": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "expiryDate": { "type": "string", "maxLength": 20 },
+        "hsnSac": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "gstRate": { "type": "number", "enum": [0, 5, 12, 18, 28, 40] },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "rateInclGst": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "reorderLevel": { "type": "number" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "shopId",
+        "itemName",
+        "batchNo",
+        "expiryDate",
+        "hsnSac",
+        "gstRate",
+        "unit",
+        "rateInclGst",
+        "stockQty",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -220,6 +257,10 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/FirmSettings" },
       "description": "Consultant firm billing settings, strictly restricted to Consultant Admin."
+    },
+    "/pharmacyStock/{stockId}": {
+      "schema": { "$ref": "#/entities/PharmacyStockItem" },
+      "description": "Batch-wise Pharmacy stock ledger per shop, readable and updatable by Consultant Admin and authorized clients of that shop."
     }
   }
 }

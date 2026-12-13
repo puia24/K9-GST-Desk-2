@@ -19,6 +19,7 @@ import {
   getInvoiceRateBuckets,
   getInvoiceTaxSlabs,
 } from './gstCalculations';
+import { formatExpiryDisplay } from './pharmacyUtils';
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -759,6 +760,11 @@ export function exportTaxInvoicePdf(
     Boolean(shop.armsLicenseNumber) ||
     Boolean(invoice.armsBuyerDetails) ||
     items.some((i) => Boolean(i.boreCaliber || i.weaponSerialNo));
+  const isPharmacyInvoice =
+    !isArmsInvoice &&
+    (shop.businessMode === 'PHARMACY' ||
+      Boolean(shop.drugLicenseNumber) ||
+      items.some((i) => Boolean(i.batchNo || i.expiryDate)));
 
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.4);
@@ -841,6 +847,19 @@ export function exportTaxInvoicePdf(
   if (shop.ndalAlisDealerId) {
     doc.text(`NDAL-ALIS Dealer ID: ${shop.ndalAlisDealerId}`, innerL, sellerY);
     sellerY += isA5 ? 3.4 : 4.2;
+  }
+
+  if (shop.drugLicenseNumber) {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    const dlLines = doc.splitTextToSize(
+      `Drug Lic. No.: ${shop.drugLicenseNumber}`,
+      sellerTextWidth
+    );
+    doc.text(dlLines, innerL, sellerY);
+    sellerY += dlLines.length * (isA5 ? 3.3 : 4) + 0.3;
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
   }
 
   // Invoice Metadata Right Column
@@ -1070,28 +1089,66 @@ export function exportTaxInvoicePdf(
       headStyles: {
         fillColor: [15, 23, 42],
         textColor: 255,
-        fontSize: isA5 ? 6.8 : 8,
+        fontSize: isPharmacyInvoice ? (isA5 ? 6 : 7.4) : isA5 ? 6.8 : 8,
+        ...(isPharmacyInvoice ? { cellPadding: isA5 ? 1 : 1.5 } : {}),
       },
       bodyStyles: {
-        fontSize: isA5 ? 7 : 8.5,
+        fontSize: isPharmacyInvoice ? (isA5 ? 6.1 : 7.6) : isA5 ? 7 : 8.5,
         textColor: [15, 23, 42],
+        ...(isPharmacyInvoice ? { cellPadding: isA5 ? 1 : 1.5 } : {}),
       },
-      columnStyles: {
-        0: { halign: 'center', cellWidth: isA5 ? 7 : 10 },
-        2: { halign: 'center', cellWidth: isA5 ? 15 : 22 },
-        3: { halign: 'right', cellWidth: isA5 ? 14 : 20 },
-        4: { halign: 'right', cellWidth: isA5 ? 20 : 28 },
-        5: { halign: 'right', cellWidth: isA5 ? 22 : 30 },
-      },
-      head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'MRP (Rs.)', 'Amount (Rs.)']],
-      body: items.map((item, idx) => [
-        String(idx + 1),
-        item.description,
-        item.hsnSac || '-',
-        `${item.quantity} ${item.unit}`,
-        formatNumberIN(getDisplayMrp(item)),
-        formatNumberIN(item.taxableValue),
-      ]),
+      columnStyles: isPharmacyInvoice
+        ? {
+            0: { halign: 'center', cellWidth: isA5 ? 5.5 : 8 },
+            2: { cellWidth: isA5 ? 16.5 : 22 },
+            3: { halign: 'center', cellWidth: isA5 ? 12 : 16 },
+            4: { halign: 'center', cellWidth: isA5 ? 11 : 15 },
+            5: { halign: 'right', cellWidth: isA5 ? 11 : 16 },
+            6: { halign: 'right', cellWidth: isA5 ? 16 : 21 },
+            7: { halign: 'right', cellWidth: isA5 ? 17 : 22 },
+          }
+        : {
+            0: { halign: 'center', cellWidth: isA5 ? 7 : 10 },
+            2: { halign: 'center', cellWidth: isA5 ? 15 : 22 },
+            3: { halign: 'right', cellWidth: isA5 ? 14 : 20 },
+            4: { halign: 'right', cellWidth: isA5 ? 20 : 28 },
+            5: { halign: 'right', cellWidth: isA5 ? 22 : 30 },
+          },
+      head: isPharmacyInvoice
+        ? [
+            [
+              '#',
+              'Medicine / Description',
+              'Batch No.',
+              'Exp.',
+              'HSN',
+              'Qty',
+              'Rate (Rs.)',
+              'Amount (Rs.)',
+            ],
+          ]
+        : [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'Rate (Rs.)', 'Amount (Rs.)']],
+      body: items.map((item, idx) =>
+        isPharmacyInvoice
+          ? [
+              String(idx + 1),
+              item.description,
+              item.batchNo || '-',
+              item.expiryDate ? formatExpiryDisplay(item.expiryDate) : '-',
+              item.hsnSac || '-',
+              `${item.quantity} ${item.unit}`,
+              formatNumberIN(getDisplayMrp(item)),
+              formatNumberIN(item.taxableValue),
+            ]
+          : [
+              String(idx + 1),
+              item.description,
+              item.hsnSac || '-',
+              `${item.quantity} ${item.unit}`,
+              formatNumberIN(getDisplayMrp(item)),
+              formatNumberIN(item.taxableValue),
+            ]
+      ),
     });
   } else {
     autoTable(doc, {
@@ -1101,33 +1158,72 @@ export function exportTaxInvoicePdf(
       headStyles: {
         fillColor: [15, 23, 42],
         textColor: 255,
-        fontSize: isA5 ? 6.8 : 8,
+        fontSize: isPharmacyInvoice ? (isA5 ? 5.9 : 7.4) : isA5 ? 6.8 : 8,
+        ...(isPharmacyInvoice ? { cellPadding: isA5 ? 1 : 1.5 } : {}),
       },
       bodyStyles: {
-        fontSize: isA5 ? 7 : 8.5,
+        fontSize: isPharmacyInvoice ? (isA5 ? 6 : 7.6) : isA5 ? 7 : 8.5,
         textColor: [15, 23, 42],
+        ...(isPharmacyInvoice ? { cellPadding: isA5 ? 1 : 1.5 } : {}),
       },
-      columnStyles: {
-        0: { halign: 'center', cellWidth: isA5 ? 7 : 10 },
-        2: { halign: 'center', cellWidth: isA5 ? 14 : 20 },
-        3: { halign: 'right', cellWidth: isA5 ? 13 : 18 },
-        4: { halign: 'right', cellWidth: isA5 ? 18 : 26 },
-        5: { halign: 'right', cellWidth: isA5 ? 19 : 26 },
-        6: { halign: 'center', cellWidth: isA5 ? 11 : 16 },
-      },
-      head: [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'MRP (Rs.)', 'Amount (Rs.)', 'GST %']],
+      columnStyles: isPharmacyInvoice
+        ? {
+            0: { halign: 'center', cellWidth: isA5 ? 5 : 7.5 },
+            2: { cellWidth: isA5 ? 15.5 : 21 },
+            3: { halign: 'center', cellWidth: isA5 ? 11.5 : 15 },
+            4: { halign: 'center', cellWidth: isA5 ? 10.5 : 14.5 },
+            5: { halign: 'right', cellWidth: isA5 ? 10.5 : 15 },
+            6: { halign: 'right', cellWidth: isA5 ? 14.5 : 19 },
+            7: { halign: 'right', cellWidth: isA5 ? 15.5 : 20 },
+            8: { halign: 'center', cellWidth: isA5 ? 9 : 12 },
+          }
+        : {
+            0: { halign: 'center', cellWidth: isA5 ? 7 : 10 },
+            2: { halign: 'center', cellWidth: isA5 ? 14 : 20 },
+            3: { halign: 'right', cellWidth: isA5 ? 13 : 18 },
+            4: { halign: 'right', cellWidth: isA5 ? 18 : 26 },
+            5: { halign: 'right', cellWidth: isA5 ? 19 : 26 },
+            6: { halign: 'center', cellWidth: isA5 ? 11 : 16 },
+          },
+      head: isPharmacyInvoice
+        ? [
+            [
+              '#',
+              'Medicine / Description',
+              'Batch No.',
+              'Exp.',
+              'HSN',
+              'Qty',
+              'Rate (Rs.)',
+              'Amount (Rs.)',
+              'GST %',
+            ],
+          ]
+        : [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'Rate (Rs.)', 'Amount (Rs.)', 'GST %']],
       body: items.map((item, idx) => {
         const displayMrp = getDisplayMrp(item);
         const lineAmount = Math.round(item.quantity * displayMrp * 100) / 100;
-        return [
-          String(idx + 1),
-          item.description,
-          item.hsnSac || '-',
-          `${item.quantity} ${item.unit}`,
-          formatNumberIN(displayMrp),
-          formatNumberIN(lineAmount),
-          `${item.gstRate}%`,
-        ];
+        return isPharmacyInvoice
+          ? [
+              String(idx + 1),
+              item.description,
+              item.batchNo || '-',
+              item.expiryDate ? formatExpiryDisplay(item.expiryDate) : '-',
+              item.hsnSac || '-',
+              `${item.quantity} ${item.unit}`,
+              formatNumberIN(displayMrp),
+              formatNumberIN(lineAmount),
+              `${item.gstRate}%`,
+            ]
+          : [
+              String(idx + 1),
+              item.description,
+              item.hsnSac || '-',
+              `${item.quantity} ${item.unit}`,
+              formatNumberIN(displayMrp),
+              formatNumberIN(lineAmount),
+              `${item.gstRate}%`,
+            ];
       }),
     });
   }

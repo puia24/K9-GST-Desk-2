@@ -38,14 +38,18 @@ function AppShell() {
     tokenEmailVerified,
     authError,
     unauthorizedDomain,
+    popupBlocked,
     signingIn,
     signInWithGoogle,
+    signInWithGoogleRedirect,
+    refreshAuthSession,
     signOutUser,
   } = useAuth();
 
   const {
     shops,
     invoices,
+    pharmacyStock,
     challans,
     firmSettings,
     feeRecords,
@@ -73,6 +77,8 @@ function AppShell() {
     addInvoicesBulk,
     updateInvoice,
     deleteInvoice,
+    upsertPharmacyStockItem,
+    deletePharmacyStockItem,
     addChallansBulk,
     deleteChallan,
     updateFirmSettings,
@@ -124,8 +130,10 @@ function AppShell() {
       <SignInScreen
         authError={authError}
         unauthorizedDomain={unauthorizedDomain}
+        popupBlocked={popupBlocked}
         signingIn={signingIn}
         onSignIn={() => void signInWithGoogle()}
+        onRedirectSignIn={() => void signInWithGoogleRedirect()}
       />
     );
   }
@@ -181,7 +189,9 @@ function AppShell() {
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={retryClientAuthCheck}
+                onClick={() => {
+                  void refreshAuthSession().then(() => retryClientAuthCheck());
+                }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -261,10 +271,13 @@ function AppShell() {
 
         <main className="w-full max-w-[1200px] mx-auto p-4 sm:p-6 lg:px-8 lg:py-8">
           <InvoiceGeneratorView
-            key={activeShop?.id ?? 'client-no-shop'}
+            key={`${activeShop?.id ?? 'client-no-shop'}-${activeShop?.businessMode ?? 'GENERAL'}`}
             shop={activeShop}
             invoices={invoices}
+            pharmacyStock={pharmacyStock}
             onSaveToSalesLedger={addInvoice}
+            onUpsertPharmacyStock={upsertPharmacyStockItem}
+            onDeletePharmacyStock={deletePharmacyStockItem}
             onGoToClients={() => {}}
             clientMode
             clientEmail={resolvedEmail}
@@ -416,7 +429,10 @@ function AppShell() {
             key={`${activeShop?.id ?? 'no-shop'}-${activeShop?.businessMode ?? 'GENERAL'}`}
             shop={activeShop}
             invoices={invoices}
+            pharmacyStock={pharmacyStock}
             onSaveToSalesLedger={addInvoice}
+            onUpsertPharmacyStock={upsertPharmacyStockItem}
+            onDeletePharmacyStock={deletePharmacyStockItem}
             onGoToClients={() => setActiveTab('clients')}
           />
         )}

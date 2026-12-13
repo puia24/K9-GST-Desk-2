@@ -1,4 +1,4 @@
-import { GstInvoice, GstRate } from '../types/gst';
+import { BusinessMode, GstInvoice, GstRate } from '../types/gst';
 
 export interface HsnCatalogEntry {
   id: string;
@@ -1449,7 +1449,7 @@ export const HSN_CATALOG: HsnCatalogEntry[] = [
   // 8. Pharmacy, Medical, Orthopaedics, Baby Care & Hygiene
   {
     id: 'medicines',
-    label: 'Medicines / Tablets / Syrup / Capsules / Drops',
+    label: 'Medicines / Tablets / Syrup / Capsules / Drops (Allopathic)',
     hsnSac: '3004',
     gstRate: 5,
     defaultUnit: 'Strip',
@@ -1476,11 +1476,340 @@ export const HSN_CATALOG: HsnCatalogEntry[] = [
       'diclofenac',
       'calcium tablet',
       'vitamin d3',
+      '3004',
     ],
   },
   {
+    id: 'pharmacy-iv-fluids',
+    label: 'IV Fluids / Normal Saline (NS) / DNS / Ringer Lactate (RL) / Dextrose',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Bottle',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'ivf',
+      'iv fluid',
+      'normal saline',
+      'ns 500',
+      'ns 100',
+      'dns',
+      'ringer lactate',
+      'rl 500',
+      'd5',
+      'd10',
+      'dextrose',
+      'mannitol',
+      'metrogyl iv',
+      'paracetamol iv',
+      'infusion',
+      'drip bottle',
+      '300490',
+    ],
+  },
+  {
+    id: 'pharmacy-antibiotics',
+    label: 'Antibiotics / Antimicrobials (Amoxicillin / Azithromycin / Cefixime / Ceftriaxone)',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Strip',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'antibiotic',
+      'amoxicillin',
+      'amoxyclav',
+      'augmentin',
+      'moxikind',
+      'clavam',
+      'azithromycin',
+      'azithral',
+      'azee',
+      'cefixime',
+      'taxim o',
+      'monocef',
+      'ceftriaxone',
+      'ciprofloxacin',
+      'ciplox',
+      'levofloxacin',
+      'ofloxacin',
+      'metronidazole',
+      'flagyl',
+      'doxycycline',
+      'cefuroxime',
+      'linezolid',
+      'meropenem',
+      'dry syrup',
+      '300420',
+    ],
+  },
+  {
+    id: 'pharmacy-painkillers-fever',
+    label: 'Analgesics / Fever / Painkillers (Dolo 650 / Calpol / Aceclofenac / Ibuprofen)',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Strip',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'dolo 650',
+      'calpol',
+      'crocin',
+      'paracetamol',
+      'combiflam',
+      'ibuprofen',
+      'aceclofenac',
+      'zerodol',
+      'hifenac',
+      'diclofenac',
+      'voveran',
+      'ketorolac',
+      'tramadol',
+      'meftal',
+      'mefenamic',
+      'naproxen',
+      'etoricoxib',
+      'nimesulide',
+    ],
+  },
+  {
+    id: 'pharmacy-gastric-ppi',
+    label: 'Antacids / Gastric / PPIs (Pantoprazole / Pan-D / Omez / Ondansetron)',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Strip',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'pantoprazole',
+      'pan 40',
+      'pan d',
+      'pantocid',
+      'rabeprazole',
+      'razo',
+      'omeprazole',
+      'omez',
+      'esomeprazole',
+      'ranitidine',
+      'rantac',
+      'gelusil',
+      'digene',
+      'sucralfate',
+      'domperidone',
+      'ondansetron',
+      'emset',
+      'vomikind',
+      'lactulose',
+      'duphalac',
+      'liv 52',
+      'udiliv',
+      'gastric',
+    ],
+  },
+  {
+    id: 'pharmacy-cough-allergy-asthma',
+    label: 'Cough, Cold, Allergy & Asthma (Montelukast / Cetirizine / Cough Syrup / Inhaler)',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Bottle',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'cetirizine',
+      'levocetirizine',
+      'montair lc',
+      'montek lc',
+      'montelukast',
+      'allegra',
+      'fexofenadine',
+      'avil',
+      'atarax',
+      'ascoril',
+      'benadryl',
+      'grilinctus',
+      'alex syrup',
+      'ambroxol',
+      'salbutamol',
+      'asthalin',
+      'budecort',
+      'foracort',
+      'respules',
+      'rotacap',
+      'inhaler',
+      'nasal spray',
+      'otrivin',
+      'sinarest',
+      'cheston',
+    ],
+  },
+  {
+    id: 'pharmacy-cardiac-diabetes',
+    label: 'Cardiac, BP, Cholesterol & Diabetes Tablets (Telma / Metformin / Atorva)',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Strip',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'telmisartan',
+      'telma',
+      'amlodipine',
+      'amlokind',
+      'losartan',
+      'metoprolol',
+      'atenolol',
+      'atorvastatin',
+      'atorva',
+      'rosuvastatin',
+      'ecosprin',
+      'aspirin',
+      'clopidogrel',
+      'lasix',
+      'furosemide',
+      'metformin',
+      'glycomet',
+      'glimepiride',
+      'amaryl',
+      'gliclazide',
+      'sitagliptin',
+      'vildagliptin',
+      'teneligliptin',
+      'dapagliflozin',
+      'empagliflozin',
+      'bp tablet',
+      'sugar tablet',
+    ],
+  },
+  {
+    id: 'pharmacy-vitamins-iron-calcium',
+    label: 'Vitamins, Calcium, Iron & Neuro Tablets/Syrup (Shelcal / Becosules / Dexorange)',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Strip',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'shelcal',
+      'calcium',
+      'becosules',
+      'neurobion',
+      'methylcobalamin',
+      'uprise d3',
+      'cholecalciferol',
+      'dexorange',
+      'orofer',
+      'autrin',
+      'iron folic',
+      'folic acid',
+      'zincovit',
+      'supradyn',
+      'evion',
+      'vitamin e',
+      'vitamin c',
+      'limcee',
+      '300450',
+    ],
+  },
+  {
+    id: 'pharmacy-ors-sachets',
+    label: 'Oral Rehydration Salts / ORS Sachet (Electral / Walyte WHO ORS)',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Pack',
+    category: 'Pharmacy & Medical',
+    keywords: ['ors', 'electral', 'walyte', 'oral rehydration', 'ors sachet', 'who ors'],
+  },
+  {
+    id: 'pharmacy-skin-ointments-drops',
+    label: 'Skin Ointments, Antifungal Creams, Antiseptic & Eye/Ear Drops',
+    hsnSac: '3004',
+    gstRate: 5,
+    defaultUnit: 'Tube',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'skin ointment',
+      'antifungal cream',
+      'clotrimazole',
+      'candid',
+      'ketoconazole',
+      'itraconazole',
+      'terbinafine',
+      'mupirocin',
+      't bact',
+      'fusidic acid',
+      'betadine',
+      'povidone iodine',
+      'soframycin',
+      'silverex',
+      'permethrin',
+      'calamine lotion',
+      'betnovate',
+      'moxifloxacin eye',
+      'refresh tears',
+      'soliwax',
+      'waxolve',
+    ],
+  },
+  {
+    id: 'pharmacy-ayurvedic-homeo',
+    label: 'Ayurvedic / Homeopathic / Unani / Herbal Medicines',
+    hsnSac: '30049011',
+    gstRate: 5,
+    defaultUnit: 'Bottle',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'ayurvedic',
+      'homeopathic',
+      'homeopathy',
+      'unani',
+      'siddha',
+      'chyawanprash',
+      'himalaya',
+      'kofol',
+      'pudin hara',
+      'kayastha',
+      '30049011',
+    ],
+  },
+  {
+    id: 'pharmacy-vaccines-insulin',
+    label: 'Vaccines, Insulin Cartridges/Vials, Toxoids & Antisera',
+    hsnSac: '3002',
+    gstRate: 5,
+    defaultUnit: 'Vial',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'insulin',
+      'mixtard',
+      'lantus',
+      'novorapid',
+      'glargine',
+      'vaccine',
+      'tetanus',
+      'tt injection',
+      'rabies vaccine',
+      'antirabies',
+      'hepatitis b',
+      'typhoid vaccine',
+      'antisera',
+      'immunoglobulin',
+      '3002',
+    ],
+  },
+  {
+    id: 'pharmacy-human-blood',
+    label: 'Human Blood & Blood Fractions (Exempt)',
+    hsnSac: '30029010',
+    gstRate: 0,
+    defaultUnit: 'Unit',
+    category: 'Pharmacy & Medical',
+    keywords: ['human blood', 'blood bag', 'plasma', 'platelets', '30029010'],
+  },
+  {
+    id: 'pharmacy-bulk-medicaments',
+    label: 'Bulk Medicaments / Glandular Extracts & Pharmaceutical Ingredients',
+    hsnSac: '3003',
+    gstRate: 5,
+    defaultUnit: 'Kg',
+    category: 'Pharmacy & Medical',
+    keywords: ['bulk medicine', 'medicament', '3001', '3003'],
+  },
+  {
     id: 'medical-bandage',
-    label: 'POP Bandage / Gauze / Cast Padding / Crepe Bandage / Cotton',
+    label: 'POP Bandage / Gauze / Cast Padding / Crepe Bandage / Cotton / Micropore',
     hsnSac: '3005',
     gstRate: 5,
     defaultUnit: 'Roll',
@@ -1508,11 +1837,12 @@ export const HSN_CATALOG: HsnCatalogEntry[] = [
       'dynaplast',
       'adhesive plaster',
       'surgical cotton',
+      '3005',
     ],
   },
   {
     id: 'orthopedic-surgical-consumables',
-    label: 'Bone Cement (PMMA) / Surgical Sutures / Sterile Hemostat',
+    label: 'Bone Cement (PMMA) / Surgical Sutures / Dental Fillings / First Aid Box',
     hsnSac: '3006',
     gstRate: 5,
     defaultUnit: 'Pack',
@@ -1533,27 +1863,139 @@ export const HSN_CATALOG: HsnCatalogEntry[] = [
       'hemostat',
       'surgicel',
       'first aid kit',
+      'dental filling',
+      '3006',
     ],
   },
   {
+    id: 'pharmacy-diagnostic-strips',
+    label: 'Diagnostic Kits, Blood Glucose Test Strips, Pregnancy Kits & Lab Reagents',
+    hsnSac: '3822',
+    gstRate: 5,
+    defaultUnit: 'Pack',
+    category: 'Medical & Lab',
+    keywords: [
+      'glucometer strip',
+      'sugar strip',
+      'test strip',
+      'accu chek',
+      'one touch',
+      'pregnancy test',
+      'prega news',
+      'urine strip',
+      'malaria kit',
+      'dengue kit',
+      'rapid test',
+      'diagnostic reagent',
+      'diagnostic kit',
+      '3822',
+    ],
+  },
+  {
+    id: 'pharmacy-contraceptives',
+    label: 'Condoms & Rubber Contraceptives (Exempt)',
+    hsnSac: '4014',
+    gstRate: 0,
+    defaultUnit: 'Pack',
+    category: 'Pharmacy & Hygiene',
+    keywords: ['condom', 'condoms', 'durex', 'manforce', 'kamasutra', 'skore', 'contraceptive', 'nirodh', '4014'],
+  },
+  {
+    id: 'pharmacy-surgical-gloves',
+    label: 'Surgical & Examination Gloves (Latex / Nitrile)',
+    hsnSac: '4015',
+    gstRate: 5,
+    defaultUnit: 'Pair',
+    category: 'Medical & Lab',
+    keywords: ['surgical gloves', 'latex gloves', 'nitrile gloves', 'examination gloves', '4015'],
+  },
+  {
+    id: 'pharmacy-syringes-iv-consumables',
+    label: 'Disposable Syringes, Needles, IV Set, IV Cannula, Catheter & Oxygen Mask',
+    hsnSac: '9018',
+    gstRate: 5,
+    defaultUnit: 'Nos',
+    category: 'Pharmacy & Medical',
+    keywords: [
+      'syringe',
+      'disposable syringe',
+      'insulin syringe',
+      'needle',
+      'iv set',
+      'bt set',
+      'micro drip',
+      'iv cannula',
+      'venflon',
+      'intracath',
+      'butterfly needle',
+      'catheter',
+      'foley catheter',
+      'urobag',
+      'urine bag',
+      'ryles tube',
+      'oxygen mask',
+      'nebulizer mask',
+      'nebulizer kit',
+      'face mask',
+      'n95 mask',
+      '901831',
+    ],
+  },
+  {
+    id: 'pharmacy-medical-devices',
+    label: 'BP Monitor / Thermometer / Glucometer / Pulse Oximeter / Nebulizer',
+    hsnSac: '9018',
+    gstRate: 5,
+    defaultUnit: 'Nos',
+    category: 'Medical & Lab',
+    keywords: [
+      'thermometer',
+      'bp monitor',
+      'bp machine',
+      'omron',
+      'glucometer',
+      'nebulizer',
+      'oximeter',
+      'pulse oximeter',
+      'stethoscope',
+      '9018',
+    ],
+  },
+  {
+    id: 'pharmacy-antiseptic-spirit',
+    label: 'Surgical Spirit / Hand Rub / Antiseptic Liquid (Savlon / Sterillium)',
+    hsnSac: '3808',
+    gstRate: 18,
+    defaultUnit: 'Bottle',
+    category: 'Pharmacy & Hygiene',
+    keywords: [
+      'surgical spirit',
+      'sterillium',
+      'hand rub',
+      'savlon',
+      'dettol antiseptic',
+      'hydrogen peroxide',
+      'rubbing alcohol',
+      'hand sanitizer',
+    ],
+  },
+  {
+    id: 'pharmacy-xray-ecg-consumables',
+    label: 'X-Ray Film / ECG Paper / ECG Gel & Ultrasound Gel',
+    hsnSac: '9022',
+    gstRate: 5,
+    defaultUnit: 'Pack',
+    category: 'Medical & Lab',
+    keywords: ['x ray film', 'xray film', 'ecg gel', 'ultrasound gel', 'ecg paper', 'ecg electrode', '9022'],
+  },
+  {
     id: 'medical-instruments',
-    label: 'Orthopedic Surgical Instruments / Bone Drill / Syringe / Gloves',
+    label: 'Orthopedic Surgical Instruments / Bone Drill / Retractor / Scalpel',
     hsnSac: '9018',
     gstRate: 5,
     defaultUnit: 'Nos',
     category: 'Orthopaedics & Medical',
     keywords: [
-      'syringe',
-      'thermometer',
-      'bp monitor',
-      'glucometer',
-      'nebulizer',
-      'oximeter',
-      'gloves',
-      'surgical gloves',
-      'face mask',
-      'n95 mask',
-      'stethoscope',
       'bone drill',
       'orthopedic drill',
       'oscillating saw',
@@ -1563,8 +2005,6 @@ export const HSN_CATALOG: HsnCatalogEntry[] = [
       'forceps',
       'scalpel',
       'surgical blade',
-      'iv cannula',
-      'catheter',
       'surgical instrument',
     ],
   },
@@ -1783,7 +2223,7 @@ export const HSN_CATALOG: HsnCatalogEntry[] = [
   },
   {
     id: 'supplements-protein',
-    label: 'Protein Powder / Vitamin Supplement / ORS / Glucose',
+    label: 'Protein Powder / Health Drinks / Nutritional Supplement (Ensure / Protinex)',
     hsnSac: '2106',
     gstRate: 18,
     defaultUnit: 'Jar',
@@ -1792,15 +2232,13 @@ export const HSN_CATALOG: HsnCatalogEntry[] = [
       'protein powder',
       'whey protein',
       'supplement',
-      'multivitamin',
       'horlicks',
       'bournvita',
       'complans',
       'ensure',
       'protinex',
-      'glucose',
-      'ors',
-      'electral',
+      'glucon d',
+      'glucose powder',
     ],
   },
   {
@@ -2851,15 +3289,35 @@ const ARMS_EXPLICIT_TRIGGERS = new Set([
   '9306',
 ]);
 
+function isPharmacyCategory(category: string): boolean {
+  return (
+    category.startsWith('Pharmacy') ||
+    category.startsWith('Orthopaedics') ||
+    category === 'Medical & Lab'
+  );
+}
+
+function resolveModeFlags(preferArmsDealerOrMode: boolean | BusinessMode) {
+  if (typeof preferArmsDealerOrMode === 'boolean') {
+    return { preferArmsDealer: preferArmsDealerOrMode, preferPharmacy: false };
+  }
+  return {
+    preferArmsDealer: preferArmsDealerOrMode === 'ARMS_DEALER',
+    preferPharmacy: preferArmsDealerOrMode === 'PHARMACY',
+  };
+}
+
 function scoreCatalogEntry(
   entry: HsnCatalogEntry,
   norm: string,
   queryWords: string[],
   queryWordSet: Set<string>,
   querySingularSet: Set<string>,
-  preferArmsDealer: boolean
+  preferArmsDealer: boolean,
+  preferPharmacy = false
 ): number {
   const isArmsEntry = entry.category === 'Arms & Ammunition';
+  const isPharmEntry = isPharmacyCategory(entry.category);
 
   // Avoid accidentally auto-filling firearms on generic words like "gun" or "oil" in General mode
   if (isArmsEntry && !preferArmsDealer) {
@@ -2877,7 +3335,11 @@ function scoreCatalogEntry(
 
   // Exact HSN code typed in description
   if (norm === entry.hsnSac) {
-    return 140 + (isArmsEntry && preferArmsDealer ? 20 : 0);
+    return (
+      140 +
+      (isArmsEntry && preferArmsDealer ? 20 : 0) +
+      (isPharmEntry && preferPharmacy ? 20 : 0)
+    );
   }
 
   let bestKwScore = 0;
@@ -2958,6 +3420,10 @@ function scoreCatalogEntry(
     totalScore -= 12;
   }
 
+  if (preferPharmacy && isPharmEntry) {
+    totalScore += 18;
+  }
+
   return Math.max(0, totalScore);
 }
 
@@ -2968,10 +3434,11 @@ function scoreCatalogEntry(
 export function matchHsnAndRateForItem(
   description: string,
   pastInvoices: GstInvoice[] = [],
-  preferArmsDealer = false
+  preferArmsDealerOrMode: boolean | BusinessMode = false
 ): HsnMatchResult | null {
   const norm = normalizeQuery(description);
   if (norm.length < 2) return null;
+  const { preferArmsDealer, preferPharmacy } = resolveModeFlags(preferArmsDealerOrMode);
 
   // 1. Check exact or close previous items from this shop's past invoices
   for (const inv of pastInvoices) {
@@ -3010,7 +3477,8 @@ export function matchHsnAndRateForItem(
       queryWords,
       queryWordSet,
       querySingularSet,
-      preferArmsDealer
+      preferArmsDealer,
+      preferPharmacy
     );
     if (score > bestScore) {
       bestScore = score;
@@ -3065,11 +3533,12 @@ export function getItemSuggestions(
   query: string,
   pastInvoices: GstInvoice[] = [],
   limit = 8,
-  preferArmsDealer = false
+  preferArmsDealerOrMode: boolean | BusinessMode = false
 ): HsnMatchResult[] {
   const norm = normalizeQuery(query);
   const results: HsnMatchResult[] = [];
   const seenKeys = new Set<string>();
+  const { preferArmsDealer, preferPharmacy } = resolveModeFlags(preferArmsDealerOrMode);
 
   if (norm.length >= 1) {
     // Past shop line items matching prefix/substring
@@ -3098,9 +3567,13 @@ export function getItemSuggestions(
 
   const orderedCatalog = preferArmsDealer
     ? HSN_CATALOG
-    : HSN_CATALOG.filter((e) => e.category !== 'Arms & Ammunition').concat(
-        HSN_CATALOG.filter((e) => e.category === 'Arms & Ammunition')
-      );
+    : preferPharmacy
+      ? HSN_CATALOG.filter((e) => isPharmacyCategory(e.category)).concat(
+          HSN_CATALOG.filter((e) => !isPharmacyCategory(e.category) && e.category !== 'Arms & Ammunition')
+        )
+      : HSN_CATALOG.filter((e) => e.category !== 'Arms & Ammunition').concat(
+          HSN_CATALOG.filter((e) => e.category === 'Arms & Ammunition')
+        );
 
   if (!norm) {
     for (const entry of orderedCatalog) {
@@ -3134,7 +3607,8 @@ export function getItemSuggestions(
       queryWords,
       queryWordSet,
       querySingularSet,
-      preferArmsDealer
+      preferArmsDealer,
+      preferPharmacy
     );
 
     if (score === 0) {

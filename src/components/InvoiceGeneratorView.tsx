@@ -1,8 +1,13 @@
 import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   CloudOff,
   Download,
+  Edit3,
   FilePlus2,
   FileSpreadsheet,
+  Package,
   Plus,
   Printer,
   RefreshCw,
@@ -10,7 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getArmsDefaultGstRateForHsn,
   getDefaultGstRateForHsn,
@@ -24,11 +29,13 @@ import {
   INDIAN_STATES,
   validateGstin,
 } from '../data/indianStates';
+import { buildSamplePharmacyStockForShop } from '../data/seedData';
 import {
   ArmsBuyerDetails,
   GstInvoice,
   GstRate,
   InvoiceLineItem,
+  PharmacyStockItem,
   ShopClient,
 } from '../types/gst';
 import { exportTaxInvoicePdf } from '../utils/exports';
@@ -37,15 +44,39 @@ import {
   downloadClientOfflineExcel,
   downloadClientOfflineJson,
 } from '../utils/offlineExport';
+import {
+  findBatchMatch,
+  findMatchingStockItemForLine,
+  formatExpiryDisplay,
+  getExpiryStatus,
+  normalizeBatchNo,
+  normalizeExpiryValue,
+  normalizeItemNameKey,
+} from '../utils/pharmacyUtils';
 import { FigureRoundOffControl } from './FigureRoundOffControl';
 import { TaxInvoiceSheet } from './TaxInvoiceSheet';
 
 interface InvoiceGeneratorViewProps {
   shop: ShopClient | null;
   invoices: GstInvoice[];
+  pharmacyStock?: PharmacyStockItem[];
   onSaveToSalesLedger: (
     invoice: Omit<GstInvoice, 'id' | 'createdAt'>
   ) => Promise<GstInvoice> | GstInvoice;
+  onUpsertPharmacyStock?: (input: {
+    id?: string;
+    shopId: string;
+    itemName: string;
+    batchNo: string;
+    expiryDate: string;
+    hsnSac: string;
+    gstRate: GstRate;
+    unit: string;
+    rateInclGst: number;
+    stockQty: number;
+    reorderLevel?: number;
+  }) => Promise<PharmacyStockItem>;
+  onDeletePharmacyStock?: (stockId: string) => Promise<void>;
   onGoToClients: () => void;
   clientMode?: boolean;
   clientEmail?: string;
@@ -56,6 +87,122 @@ interface InvoiceGeneratorViewProps {
 }
 
 const RATES: GstRate[] = [0, 5, 12, 18, 28, 40];
+
+const EXPIRY_MONTHS = [
+  { value: '01', short: '01 (Jan)', compact: '01 Jan' },
+  { value: '02', short: '02 (Feb)', compact: '02 Feb' },
+  { value: '03', short: '03 (Mar)', compact: '03 Mar' },
+  { value: '04', short: '04 (Apr)', compact: '04 Apr' },
+  { value: '05', short: '05 (May)', compact: '05 May' },
+  { value: '06', short: '06 (Jun)', compact: '06 Jun' },
+  { value: '07', short: '07 (Jul)', compact: '07 Jul' },
+  { value: '08', short: '08 (Aug)', compact: '08 Aug' },
+  { value: '09', short: '09 (Sep)', compact: '09 Sep' },
+  { value: '10', short: '10 (Oct)', compact: '10 Oct' },
+  { value: '11', short: '11 (Nov)', compact: '11 Nov' },
+  { value: '12', short: '12 (Dec)', compact: '12 Dec' },
+];
+
+function parseExpiryParts(raw?: string): { month: string; year: string } {
+  const norm = normalizeExpiryValue(raw);
+  const m = norm.match(/^(\d{4})-(\d{2})$/);
+  if (!m) return { month: '', year: '' };
+  return { year: m[1], month: m[2] };
+}
+
+function ExpiryDropdown({
+  value,
+  onChange,
+  compact = false,
+  toneClass = 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90',
+}: {
+  value: string;
+  onChange: (nextVal: string) => void;
+  compact?: boolean;
+  toneClass?: string;
+}) {
+  const parsed = parseExpiryParts(value);
+  const [draftMonth, setDraftMonth] = useState(parsed.month);
+  const [draftYear, setDraftYear] = useState(parsed.year);
+  const lastEmittedRef = useRef(value);
+
+  useEffect(() => {
+    if (value !== lastEmittedRef.current) {
+      lastEmittedRef.current = value;
+      const next = parseExpiryParts(value);
+      setDraftMonth(next.month);
+      setDraftYear(next.year);
+    }
+  }, [value]);
+
+  const yearOptions = useMemo(() => {
+    const baseYear = new Date().getFullYear();
+    const set = new Set<string>();
+    for (let y = baseYear - 1; y <= baseYear + 10; y += 1) {
+      set.add(String(y));
+    }
+    if (draftYear) set.add(draftYear);
+    if (parsed.year) set.add(parsed.year);
+    return Array.from(set).sort();
+  }, [draftYear, parsed.year]);
+
+  const handleMonthSelect = (nextMonth: string) => {
+    setDraftMonth(nextMonth);
+    if (nextMonth && draftYear) {
+      const nextVal = `${draftYear}-${nextMonth}`;
+      lastEmittedRef.current = nextVal;
+      onChange(nextVal);
+    } else if (!nextMonth && value) {
+      lastEmittedRef.current = '';
+      onChange('');
+    }
+  };
+
+  const handleYearSelect = (nextYear: string) => {
+    setDraftYear(nextYear);
+    if (draftMonth && nextYear) {
+      const nextVal = `${nextYear}-${draftMonth}`;
+      lastEmittedRef.current = nextVal;
+      onChange(nextVal);
+    } else if (!nextYear && value) {
+      lastEmittedRef.current = '';
+      onChange('');
+    }
+  };
+
+  const selectPad = compact ? 'px-1.5 py-1 text-xs' : 'px-2 py-1.5 text-xs';
+
+  return (
+    <div className="flex items-center gap-1">
+      <select
+        aria-label="Expiry Month"
+        value={draftMonth}
+        onChange={(e) => handleMonthSelect(e.target.value)}
+        className={`flex-1 min-w-0 font-mono border rounded-md cursor-pointer ${selectPad} ${toneClass}`}
+      >
+        <option value="">{compact ? 'MM' : 'Month'}</option>
+        {EXPIRY_MONTHS.map((m) => (
+          <option key={m.value} value={m.value}>
+            {compact ? m.compact : m.short}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Expiry Year"
+        value={draftYear}
+        onChange={(e) => handleYearSelect(e.target.value)}
+        className={`flex-1 min-w-0 font-mono border rounded-md cursor-pointer ${selectPad} ${toneClass}`}
+      >
+        <option value="">{compact ? 'YYYY' : 'Year'}</option>
+        {yearOptions.map((y) => (
+          <option key={y} value={y}>
+            {y}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 function calcBaseRateFromMrp(
   mrp: number,
@@ -77,15 +224,21 @@ function calcMrpFromBaseRate(
   return round2(ratePerUnit * (1 + gstRate / 100));
 }
 
-function createEmptyItem(isComposition = false): InvoiceLineItem {
+function createEmptyItem(
+  isComposition = false,
+  defaultUnit = 'Nos'
+): InvoiceLineItem {
   return {
     id: `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     description: '',
     boreCaliber: '',
     weaponSerialNo: '',
+    batchNo: '',
+    expiryDate: '',
+    stockId: '',
     hsnSac: '',
     quantity: 1,
-    unit: 'Nos',
+    unit: defaultUnit,
     mrp: undefined,
     ratePerUnit: 0,
     taxableValue: 0,
@@ -257,7 +410,10 @@ const SHOP_PREFIX_STORAGE_KEY = (shopId: string) =>
 export function InvoiceGeneratorView({
   shop,
   invoices,
+  pharmacyStock = [],
   onSaveToSalesLedger,
+  onUpsertPharmacyStock,
+  onDeletePharmacyStock,
   onGoToClients,
   clientMode = false,
   clientEmail = '',
@@ -267,6 +423,8 @@ export function InvoiceGeneratorView({
   onSyncOfflineNow,
 }: InvoiceGeneratorViewProps) {
   const isArmsDealer = shop?.businessMode === 'ARMS_DEALER';
+  const isPharmacy = shop?.businessMode === 'PHARMACY';
+  const defaultUnit = isPharmacy ? 'Strip' : 'Nos';
   const today = new Date().toISOString().slice(0, 10);
   const shopInvoices = useMemo(
     () =>
@@ -276,6 +434,16 @@ export function InvoiceGeneratorView({
             .sort((a, b) => b.date.localeCompare(a.date))
         : [],
     [invoices, shop]
+  );
+
+  const shopStockItems = useMemo(
+    () =>
+      shop
+        ? [...pharmacyStock]
+            .filter((s) => s.shopId === shop.id)
+            .sort((a, b) => a.itemName.localeCompare(b.itemName))
+        : [],
+    [pharmacyStock, shop]
   );
 
   const autoShopPrefix = useMemo(() => getShopInvoicePrefix(shop), [shop]);
@@ -357,13 +525,16 @@ export function InvoiceGeneratorView({
   const [notes, setNotes] = useState(
     isArmsDealer
       ? 'Sold under valid Arms License / ID verification as per Arms Rules, 2016. Goods once sold will not be taken back.'
-      : 'Goods once sold will not be taken back. Payment due within 15 days.'
+      : isPharmacy
+        ? 'Medicines once sold cannot be returned without valid bill & intact batch. Check Expiry Date before use.'
+        : 'Goods once sold will not be taken back. Payment due within 15 days.'
   );
   const [items, setItems] = useState<InvoiceLineItem[]>(() => [
-    createEmptyItem(shop?.registrationType === 'COMPOSITION'),
+    createEmptyItem(shop?.registrationType === 'COMPOSITION', defaultUnit),
   ]);
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [autoMatchedRowId, setAutoMatchedRowId] = useState<string | null>(null);
+  const [batchAutoRowId, setBatchAutoRowId] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState('');
   const [savedStatus, setSavedStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [saving, setSaving] = useState(false);
@@ -372,6 +543,26 @@ export function InvoiceGeneratorView({
     Record<string, { hsn?: boolean; rate?: boolean; unit?: boolean }>
   >({});
   const priceSourceRef = useRef<Record<string, 'mrp' | 'rate'>>({});
+
+  // Pharmacy Medicine Stock & Batch Register state
+  const [showStockManager, setShowStockManager] = useState<boolean>(
+    () => isPharmacy && shopStockItems.length === 0
+  );
+  const [stockSearch, setStockSearch] = useState('');
+  const [editingStockId, setEditingStockId] = useState<string | null>(null);
+  const [stockItemName, setStockItemName] = useState('');
+  const [stockBatchNo, setStockBatchNo] = useState('');
+  const [stockExpiryDate, setStockExpiryDate] = useState('');
+  const [stockHsnSac, setStockHsnSac] = useState('3004');
+  const [stockGstRate, setStockGstRate] = useState<GstRate>(5);
+  const [stockUnit, setStockUnit] = useState('Strip');
+  const [stockRateStr, setStockRateStr] = useState('');
+  const [stockQtyStr, setStockQtyStr] = useState('');
+  const [stockReorderStr, setStockReorderStr] = useState('10');
+  const [stockFormBusy, setStockFormBusy] = useState(false);
+  const [stockNotice, setStockNotice] = useState('');
+  const [stockError, setStockError] = useState('');
+  const stockManualRateHsnRef = useRef<{ hsn?: boolean; rate?: boolean; unit?: boolean }>({});
 
   const applyCustomPrefix = (nextRaw: string) => {
     const cleaned = normalizeCustomPrefix(nextRaw);
@@ -576,7 +767,11 @@ export function InvoiceGeneratorView({
 
   const handleDescriptionChange = (id: string, value: string) => {
     const overrides = manualOverridesRef.current[id] ?? {};
-    const match = matchHsnAndRateForItem(value, shopInvoices, isArmsDealer);
+    const match = matchHsnAndRateForItem(
+      value,
+      shopInvoices,
+      shop?.businessMode ?? false
+    );
     const patch: Partial<InvoiceLineItem> = { description: value };
 
     if (match) {
@@ -594,7 +789,320 @@ export function InvoiceGeneratorView({
       setAutoMatchedRowId(null);
     }
 
+    if (isPharmacy) {
+      const currentRow = items.find((i) => i.id === id);
+      if (currentRow?.batchNo?.trim()) {
+        const batchMatch = findBatchMatch(
+          currentRow.batchNo,
+          value,
+          shopStockItems,
+          shopInvoices
+        );
+        if (batchMatch) {
+          patch.expiryDate = batchMatch.expiryDate;
+          if (batchMatch.stockId) {
+            patch.stockId = batchMatch.stockId;
+          }
+          setBatchAutoRowId(id);
+        }
+      }
+    }
+
     updateItem(id, patch, false);
+  };
+
+  const handleBatchNoChange = (id: string, rawBatch: string) => {
+    const normalizedInput = rawBatch.toUpperCase().replace(/\s+/g, '').slice(0, 48);
+    const currentRow = items.find((i) => i.id === id);
+    const overrides = manualOverridesRef.current[id] ?? {};
+    const patch: Partial<InvoiceLineItem> = {
+      batchNo: normalizedInput,
+      stockId: '',
+    };
+
+    if (isPharmacy && normalizedInput) {
+      const matched = findBatchMatch(
+        normalizedInput,
+        currentRow?.description ?? '',
+        shopStockItems,
+        shopInvoices
+      );
+      if (matched) {
+        patch.expiryDate = matched.expiryDate;
+        if (matched.stockId) {
+          patch.stockId = matched.stockId;
+        }
+        if (matched.itemName && !(currentRow?.description ?? '').trim()) {
+          patch.description = matched.itemName;
+        }
+        if (matched.hsnSac && !overrides.hsn) {
+          patch.hsnSac = matched.hsnSac;
+          setAutoMatchedRowId(id);
+        }
+        if (
+          matched.gstRate !== undefined &&
+          !overrides.rate &&
+          !isComposition &&
+          RATES.includes(matched.gstRate as GstRate)
+        ) {
+          patch.gstRate = matched.gstRate as GstRate;
+        }
+        if (matched.unit && !overrides.unit) {
+          patch.unit = matched.unit;
+        }
+        if (
+          matched.rateInclGst !== undefined &&
+          matched.rateInclGst > 0 &&
+          (currentRow?.mrp === undefined || currentRow.mrp <= 0) &&
+          (currentRow?.ratePerUnit ?? 0) <= 0
+        ) {
+          const effGstRate =
+            patch.gstRate !== undefined
+              ? patch.gstRate
+              : (currentRow?.gstRate ?? 5);
+          priceSourceRef.current[id] = 'mrp';
+          patch.mrp = matched.rateInclGst;
+          patch.ratePerUnit = calcBaseRateFromMrp(
+            matched.rateInclGst,
+            effGstRate,
+            isComposition
+          );
+        }
+        setBatchAutoRowId(id);
+      } else if (batchAutoRowId === id) {
+        setBatchAutoRowId(null);
+      }
+    } else if (batchAutoRowId === id) {
+      setBatchAutoRowId(null);
+    }
+
+    updateItem(id, patch, false);
+  };
+
+  const applyStockItemToRow = (id: string, stockItem: PharmacyStockItem) => {
+    manualOverridesRef.current[id] = {};
+    priceSourceRef.current[id] = 'mrp';
+    const effectiveRate = isComposition ? 0 : stockItem.gstRate;
+    const baseRate = calcBaseRateFromMrp(
+      stockItem.rateInclGst,
+      effectiveRate,
+      isComposition
+    );
+    updateItem(
+      id,
+      {
+        description: stockItem.itemName,
+        batchNo: stockItem.batchNo,
+        expiryDate: stockItem.expiryDate,
+        stockId: stockItem.id,
+        hsnSac: stockItem.hsnSac,
+        gstRate: effectiveRate,
+        unit: stockItem.unit,
+        mrp: stockItem.rateInclGst > 0 ? stockItem.rateInclGst : undefined,
+        ratePerUnit: baseRate,
+      },
+      false
+    );
+    setAutoMatchedRowId(id);
+    setBatchAutoRowId(id);
+  };
+
+  const handleBillFromStock = (stockItem: PharmacyStockItem) => {
+    const emptyRow = items.find(
+      (i) => !i.description.trim() && !i.batchNo?.trim() && i.taxableValue === 0
+    );
+    if (emptyRow) {
+      applyStockItemToRow(emptyRow.id, stockItem);
+      setSavedStatus('idle');
+      setSavedMessage(
+        `Added ${stockItem.itemName} (Batch ${stockItem.batchNo}) to current invoice.`
+      );
+      return;
+    }
+    const existingRow = items.find(
+      (i) =>
+        (i.stockId && i.stockId === stockItem.id) ||
+        (normalizeBatchNo(i.batchNo) === normalizeBatchNo(stockItem.batchNo) &&
+          normalizeItemNameKey(i.description) ===
+            normalizeItemNameKey(stockItem.itemName))
+    );
+    if (existingRow) {
+      updateItem(
+        existingRow.id,
+        { quantity: round2((Number(existingRow.quantity) || 0) + 1) },
+        false
+      );
+      setSavedStatus('idle');
+      setSavedMessage(
+        `Increased ${stockItem.itemName} (Batch ${stockItem.batchNo}) quantity by 1.`
+      );
+      return;
+    }
+
+    const effectiveRate = isComposition ? 0 : stockItem.gstRate;
+    const baseRate = calcBaseRateFromMrp(
+      stockItem.rateInclGst,
+      effectiveRate,
+      isComposition
+    );
+    const newId = `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    priceSourceRef.current[newId] = 'mrp';
+    setItems((prev) => [
+      ...prev,
+      {
+        id: newId,
+        description: stockItem.itemName,
+        batchNo: stockItem.batchNo,
+        expiryDate: stockItem.expiryDate,
+        stockId: stockItem.id,
+        hsnSac: stockItem.hsnSac,
+        quantity: 1,
+        unit: stockItem.unit,
+        mrp: stockItem.rateInclGst > 0 ? stockItem.rateInclGst : undefined,
+        ratePerUnit: baseRate,
+        taxableValue: baseRate,
+        gstRate: effectiveRate,
+      },
+    ]);
+    setSavedStatus('idle');
+    setSavedMessage(
+      `Added ${stockItem.itemName} (Batch ${stockItem.batchNo}) as new line item.`
+    );
+  };
+
+  const resetStockForm = () => {
+    setEditingStockId(null);
+    setStockItemName('');
+    setStockBatchNo('');
+    setStockExpiryDate('');
+    setStockHsnSac('3004');
+    setStockGstRate(5);
+    setStockUnit('Strip');
+    setStockRateStr('');
+    setStockQtyStr('');
+    setStockReorderStr('10');
+    stockManualRateHsnRef.current = {};
+    setStockError('');
+  };
+
+  const handleStockItemNameChange = (value: string) => {
+    setStockItemName(value);
+    const match = matchHsnAndRateForItem(value, shopInvoices, 'PHARMACY');
+    if (match) {
+      if (!stockManualRateHsnRef.current.hsn) setStockHsnSac(match.hsnSac);
+      if (!stockManualRateHsnRef.current.rate) setStockGstRate(match.gstRate);
+      if (!stockManualRateHsnRef.current.unit && match.unit) {
+        setStockUnit(match.unit);
+      }
+    }
+  };
+
+  const handleEditStockItem = (stk: PharmacyStockItem) => {
+    setEditingStockId(stk.id);
+    setStockItemName(stk.itemName);
+    setStockBatchNo(stk.batchNo);
+    setStockExpiryDate(stk.expiryDate);
+    setStockHsnSac(stk.hsnSac);
+    setStockGstRate(stk.gstRate);
+    setStockUnit(stk.unit);
+    setStockRateStr(stk.rateInclGst > 0 ? String(stk.rateInclGst) : '');
+    setStockQtyStr(String(stk.stockQty));
+    setStockReorderStr(String(stk.reorderLevel ?? 10));
+    stockManualRateHsnRef.current = { hsn: true, rate: true, unit: true };
+    setStockError('');
+    setStockNotice('');
+    setShowStockManager(true);
+  };
+
+  const handleStockFormSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!shop || !onUpsertPharmacyStock) return;
+    setStockError('');
+    setStockNotice('');
+
+    const cleanName = stockItemName.trim();
+    const cleanBatch = normalizeBatchNo(stockBatchNo);
+    if (!cleanName) {
+      setStockError('Medicine / Item Name is required.');
+      return;
+    }
+    if (!cleanBatch) {
+      setStockError('Batch No. is required.');
+      return;
+    }
+
+    const parsedQty = Number(stockQtyStr);
+    if (!Number.isFinite(parsedQty) || parsedQty < 0) {
+      setStockError('Enter a valid Stock Quantity (0 or more).');
+      return;
+    }
+    const parsedRate = stockRateStr.trim() ? Number(stockRateStr) : 0;
+    if (!Number.isFinite(parsedRate) || parsedRate < 0) {
+      setStockError('Enter a valid Rate (Rs.).');
+      return;
+    }
+    const parsedReorder = stockReorderStr.trim() ? Number(stockReorderStr) : 10;
+
+    setStockFormBusy(true);
+    try {
+      const saved = await onUpsertPharmacyStock({
+        ...(editingStockId ? { id: editingStockId } : {}),
+        shopId: shop.id,
+        itemName: cleanName,
+        batchNo: cleanBatch,
+        expiryDate: normalizeExpiryValue(stockExpiryDate),
+        hsnSac: stockHsnSac.trim() || '3004',
+        gstRate: stockGstRate,
+        unit: stockUnit.trim() || 'Strip',
+        rateInclGst: round2(parsedRate),
+        stockQty: round2(parsedQty),
+        reorderLevel:
+          Number.isFinite(parsedReorder) && parsedReorder >= 0
+            ? round2(parsedReorder)
+            : 10,
+      });
+      setStockNotice(
+        editingStockId
+          ? `Updated stock for ${saved.itemName} (Batch ${saved.batchNo}: ${saved.stockQty} ${saved.unit}).`
+          : `Saved ${saved.itemName} (Batch ${saved.batchNo}) — ${saved.stockQty} ${saved.unit} in stock.`
+      );
+      resetStockForm();
+    } catch (err) {
+      setStockError(
+        err instanceof Error ? err.message : 'Could not save medicine stock.'
+      );
+    } finally {
+      setStockFormBusy(false);
+    }
+  };
+
+  const [loadingSampleStock, setLoadingSampleStock] = useState(false);
+
+  const handleLoadSampleStock = async () => {
+    if (!shop || !onUpsertPharmacyStock) return;
+    setStockError('');
+    setStockNotice('');
+    setLoadingSampleStock(true);
+    setShowStockManager(true);
+    try {
+      const sampleList = buildSamplePharmacyStockForShop(shop.id);
+      let addedCount = 0;
+      for (const item of sampleList) {
+        await onUpsertPharmacyStock(item);
+        addedCount += 1;
+      }
+      setStockNotice(
+        `Loaded ${addedCount} sample Pharmacy stock batches for ${shop.shopName}. Click "+ Bill" on any row or type a Batch No. in the invoice below to test auto-fill & stock deduction.`
+      );
+    } catch (err) {
+      setStockError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load sample pharmacy stock.'
+      );
+    } finally {
+      setLoadingSampleStock(false);
+    }
   };
 
   const applySuggestionToRow = (id: string, suggestion: HsnMatchResult) => {
@@ -624,9 +1132,55 @@ export function InvoiceGeneratorView({
       activeFocusedItem.description,
       shopInvoices,
       8,
-      isArmsDealer
+      shop?.businessMode ?? false
     );
-  }, [activeFocusedItem, shopInvoices, isArmsDealer]);
+  }, [activeFocusedItem, shopInvoices, shop?.businessMode]);
+
+  const activeStockSuggestions = useMemo(() => {
+    if (!isPharmacy || !activeFocusedItem || shopStockItems.length === 0) {
+      return [];
+    }
+    const q = activeFocusedItem.description.trim().toLowerCase();
+    const b = activeFocusedItem.batchNo?.trim().toLowerCase() ?? '';
+    const filtered = shopStockItems.filter((s) => {
+      if (!q && !b) return s.stockQty > 0;
+      return (
+        (q && s.itemName.toLowerCase().includes(q)) ||
+        (b && s.batchNo.toLowerCase().includes(b)) ||
+        (q && s.batchNo.toLowerCase().includes(q))
+      );
+    });
+    return filtered.slice(0, 6);
+  }, [isPharmacy, activeFocusedItem, shopStockItems]);
+
+  const filteredStockRows = useMemo(() => {
+    const q = stockSearch.trim().toLowerCase();
+    if (!q) return shopStockItems;
+    return shopStockItems.filter(
+      (s) =>
+        s.itemName.toLowerCase().includes(q) ||
+        s.batchNo.toLowerCase().includes(q) ||
+        s.hsnSac.toLowerCase().includes(q)
+    );
+  }, [shopStockItems, stockSearch]);
+
+  const pharmacyStockMetrics = useMemo(() => {
+    let lowStockCount = 0;
+    let expiringOrExpiredCount = 0;
+    for (const s of shopStockItems) {
+      const reorder = s.reorderLevel ?? 10;
+      if (s.stockQty <= reorder) lowStockCount += 1;
+      const expStatus = getExpiryStatus(s.expiryDate);
+      if (expStatus === 'expired' || expStatus === 'expiring_soon') {
+        expiringOrExpiredCount += 1;
+      }
+    }
+    return {
+      totalBatches: shopStockItems.length,
+      lowStockCount,
+      expiringOrExpiredCount,
+    };
+  }, [shopStockItems]);
 
   const handleBuyerGstinChange = (val: string) => {
     const upper = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
@@ -785,9 +1339,10 @@ export function InvoiceGeneratorView({
     setIdProofType('');
     setIdProofNumber('');
     setNocPermitNo('');
-    setItems([createEmptyItem(isComposition)]);
+    setItems([createEmptyItem(isComposition, defaultUnit)]);
     setFocusedItemId(null);
     setAutoMatchedRowId(null);
+    setBatchAutoRowId(null);
     manualOverridesRef.current = {};
     priceSourceRef.current = {};
     setSavedStatus(customNotice ? 'success' : 'idle');
@@ -877,7 +1432,9 @@ export function InvoiceGeneratorView({
               ? 'Printable Bill of Supply Generator'
               : isArmsDealer
                 ? 'Arms & Ammunition GST Invoice Generator'
-                : 'Printable GST Invoice Generator'}
+                : isPharmacy
+                  ? 'Pharmacy GST Invoice & Stock Generator'
+                  : 'Printable GST Invoice Generator'}
           </h1>
           <div className="mt-1 text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
@@ -889,6 +1446,12 @@ export function InvoiceGeneratorView({
               <span className="px-2 py-0.5 text-[11px] font-semibold bg-slate-900 dark:bg-teal-600 text-white rounded">
                 Arms Dealer Mode
                 {shop.armsLicenseNumber ? ` · Lic: ${shop.armsLicenseNumber}` : ''}
+              </span>
+            )}
+            {isPharmacy && (
+              <span className="px-2 py-0.5 text-[11px] font-semibold bg-emerald-700 text-white rounded">
+                Pharmacy Mode
+                {shop.drugLicenseNumber ? ` · DL: ${shop.drugLicenseNumber}` : ''}
               </span>
             )}
           </div>
@@ -1093,6 +1656,404 @@ export function InvoiceGeneratorView({
         </div>
       )}
 
+      {/* Pharmacy Medicine Stock & Batch Register */}
+      {isPharmacy && (
+        <section className="no-print k9-surface overflow-hidden">
+          <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-emerald-50/40 dark:bg-emerald-950/25 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Medicine Stock &amp; Batch Register
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300">
+                  {pharmacyStockMetrics.totalBatches}{' '}
+                  {pharmacyStockMetrics.totalBatches === 1 ? 'Batch' : 'Batches'}
+                </span>
+                {pharmacyStockMetrics.lowStockCount > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 font-semibold text-amber-800 dark:text-amber-300">
+                    {pharmacyStockMetrics.lowStockCount} Low Stock
+                  </span>
+                )}
+                {pharmacyStockMetrics.expiringOrExpiredCount > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-red-100 dark:bg-red-950/60 border border-red-300 dark:border-red-700 font-semibold text-red-800 dark:text-rose-300">
+                    {pharmacyStockMetrics.expiringOrExpiredCount} Expiring / Expired
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onUpsertPharmacyStock && (
+                <button
+                  type="button"
+                  disabled={loadingSampleStock}
+                  onClick={() => void handleLoadSampleStock()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {loadingSampleStock ? 'Loading Sample...' : 'Load Sample Stock (9 Items)'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowStockManager((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 rounded-md hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer"
+              >
+                {showStockManager ? (
+                  <>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    Hide Stock Manager
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                    Manage / Add Medicine Stock
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {showStockManager && (
+            <div className="p-5 space-y-4">
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                Add medicine batches with their <strong className="text-slate-800 dark:text-slate-200">Batch No.</strong>, <strong className="text-slate-800 dark:text-slate-200">Expiry Date</strong>, and <strong className="text-slate-800 dark:text-slate-200">Stock Qty</strong>. Saving a sales invoice automatically deducts sold quantities from the matching batch, and typing a Batch No. in an invoice auto-fills its Expiry Date.
+              </div>
+
+              {onUpsertPharmacyStock && (
+                <form
+                  onSubmit={(e) => void handleStockFormSubmit(e)}
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/40 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {editingStockId
+                        ? 'Update Medicine Batch Stock'
+                        : 'Add / Restock Medicine Batch'}
+                    </h3>
+                    {editingStockId && (
+                      <button
+                        type="button"
+                        onClick={resetStockForm}
+                        className="text-xs text-slate-600 dark:text-slate-400 hover:underline cursor-pointer"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Medicine / Product Name *
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={stockItemName}
+                        onChange={(e) => handleStockItemNameChange(e.target.value)}
+                        placeholder="e.g. Paracetamol 650mg, IVF Normal Saline 500ml"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Batch No. *
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={48}
+                        value={stockBatchNo}
+                        onChange={(e) =>
+                          setStockBatchNo(e.target.value.toUpperCase().replace(/\s+/g, ''))
+                        }
+                        placeholder="e.g. NS2604A"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Expiry Date (Month / Year)
+                      </label>
+                      <ExpiryDropdown
+                        value={stockExpiryDate}
+                        onChange={setStockExpiryDate}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        HSN Code
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={stockHsnSac}
+                        onChange={(e) => {
+                          stockManualRateHsnRef.current.hsn = true;
+                          setStockHsnSac(e.target.value);
+                        }}
+                        placeholder="3004"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        GST %
+                      </label>
+                      <select
+                        value={stockGstRate}
+                        onChange={(e) => {
+                          stockManualRateHsnRef.current.rate = true;
+                          setStockGstRate(Number(e.target.value) as GstRate);
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
+                      >
+                        {RATES.map((r) => (
+                          <option key={r} value={r}>
+                            {r}%
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Unit
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={24}
+                        value={stockUnit}
+                        onChange={(e) => {
+                          stockManualRateHsnRef.current.unit = true;
+                          setStockUnit(e.target.value);
+                        }}
+                        placeholder="Strip / Bottle / Vial"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                          Rate (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={stockRateStr}
+                          onChange={(e) => setStockRateStr(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-2 py-1.5 text-xs font-mono text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                          Stock Qty *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={stockQtyStr}
+                          onChange={(e) => setStockQtyStr(e.target.value)}
+                          placeholder="50"
+                          className="w-full px-2 py-1.5 text-xs font-mono text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                          Alert &lt;=
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={stockReorderStr}
+                          onChange={(e) => setStockReorderStr(e.target.value)}
+                          placeholder="10"
+                          className="w-full px-2 py-1.5 text-xs font-mono text-right bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {stockError && (
+                    <div className="text-xs font-medium text-red-700 dark:text-rose-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded px-3 py-1.5">
+                      {stockError}
+                    </div>
+                  )}
+                  {stockNotice && (
+                    <div className="text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded px-3 py-1.5">
+                      {stockNotice}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={stockFormBusy}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {stockFormBusy
+                        ? 'Saving...'
+                        : editingStockId
+                          ? 'Update Stock Batch'
+                          : 'Save to Stock'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <input
+                  type="text"
+                  value={stockSearch}
+                  onChange={(e) => setStockSearch(e.target.value)}
+                  placeholder="Search stock by medicine name, Batch No., or HSN..."
+                  className="w-full sm:max-w-sm px-3 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Showing {filteredStockRows.length} of {shopStockItems.length} batches
+                </span>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-semibold">Medicine Name</th>
+                      <th className="px-3 py-2 text-left font-semibold">Batch No.</th>
+                      <th className="px-3 py-2 text-center font-semibold">Expiry</th>
+                      <th className="px-3 py-2 text-center font-semibold">HSN / GST</th>
+                      <th className="px-3 py-2 text-right font-semibold">Rate (₹)</th>
+                      <th className="px-3 py-2 text-right font-semibold">Available Stock</th>
+                      <th className="px-3 py-2 text-right font-semibold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {filteredStockRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="px-4 py-6 text-center text-slate-500 dark:text-slate-400 space-y-2.5"
+                        >
+                          <div>
+                            {shopStockItems.length === 0
+                              ? 'No medicine stock added yet. Add your first medicine batch above or load sample test stock.'
+                              : 'No matching medicine or batch found.'}
+                          </div>
+                          {shopStockItems.length === 0 && onUpsertPharmacyStock && (
+                            <div>
+                              <button
+                                type="button"
+                                disabled={loadingSampleStock}
+                                onClick={() => void handleLoadSampleStock()}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-60 cursor-pointer"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                {loadingSampleStock
+                                  ? 'Loading Sample Stock...'
+                                  : 'Load Sample Pharmacy Stock (9 Items)'}
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredStockRows.map((stk) => {
+                        const expStatus = getExpiryStatus(stk.expiryDate);
+                        const isLow = stk.stockQty <= (stk.reorderLevel ?? 10);
+                        return (
+                          <tr
+                            key={stk.id}
+                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                          >
+                            <td className="px-3 py-2 font-medium text-slate-900 dark:text-slate-100">
+                              {stk.itemName}
+                            </td>
+                            <td className="px-3 py-2 font-mono font-semibold text-slate-800 dark:text-slate-200">
+                              {stk.batchNo}
+                            </td>
+                            <td className="px-3 py-2 text-center font-mono whitespace-nowrap">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${
+                                  expStatus === 'expired'
+                                    ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-rose-300'
+                                    : expStatus === 'expiring_soon'
+                                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                      : 'text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                {formatExpiryDisplay(stk.expiryDate)}
+                                {expStatus === 'expired' ? ' (Exp)' : ''}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-center font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                              {stk.hsnSac} · {stk.gstRate}%
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                              {stk.rateInclGst > 0 ? formatINR(stk.rateInclGst) : '—'}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                              <span
+                                className={`px-2 py-0.5 rounded font-semibold ${
+                                  stk.stockQty <= 0
+                                    ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-rose-300'
+                                    : isLow
+                                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                                }`}
+                              >
+                                {stk.stockQty} {stk.unit}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleBillFromStock(stk)}
+                                  className="px-2 py-1 text-[11px] font-semibold text-white bg-teal-700 rounded hover:bg-teal-800 cursor-pointer"
+                                  title="Add this medicine & batch to current invoice"
+                                >
+                                  + Bill
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditStockItem(stk)}
+                                  title="Edit / Restock Batch"
+                                  className="p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white rounded cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                {onDeletePharmacyStock && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void onDeletePharmacyStock(stk.id)}
+                                    title="Delete Stock Batch"
+                                    className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-rose-400 rounded cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Builder Controls */}
       <div className="no-print k9-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1262,7 +2223,37 @@ export function InvoiceGeneratorView({
           </div>
         </div>
 
-        {/* Buyer Address, Phone & Arms Compliance Section */}
+        {/* Buyer Address & Contact Phone (All Shops) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              Buyer / Customer Address
+            </label>
+            <input
+              type="text"
+              maxLength={300}
+              value={buyerAddress}
+              onChange={(e) => setBuyerAddress(e.target.value)}
+              placeholder="House No, Locality / Veng, Town / District, State"
+              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              Buyer Contact Phone
+            </label>
+            <input
+              type="text"
+              maxLength={32}
+              value={buyerPhone}
+              onChange={(e) => setBuyerPhone(e.target.value)}
+              placeholder="+91 94361 ..."
+              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+            />
+          </div>
+        </div>
+
+        {/* Arms Compliance Section */}
         {isArmsDealer && (
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/60 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1275,32 +2266,6 @@ export function InvoiceGeneratorView({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Buyer Address
-                </label>
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={buyerAddress}
-                  onChange={(e) => setBuyerAddress(e.target.value)}
-                  placeholder="House No, Locality / Veng, District, State"
-                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Buyer Phone
-                </label>
-                <input
-                  type="text"
-                  maxLength={32}
-                  value={buyerPhone}
-                  onChange={(e) => setBuyerPhone(e.target.value)}
-                  placeholder="+91 94361 ..."
-                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
-                />
-              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Buyer Arms License No.
@@ -1433,11 +2398,19 @@ export function InvoiceGeneratorView({
 
         {/* Editable Line Items */}
         <div className="overflow-x-auto max-w-full border border-slate-200 dark:border-slate-800 rounded-md">
-          <table className={`w-full ${isArmsDealer ? 'min-w-[980px]' : 'min-w-[780px]'} text-xs`}>
+          <table
+            className={`w-full ${
+              isArmsDealer || isPharmacy ? 'min-w-[1000px]' : 'min-w-[780px]'
+            } text-xs`}
+          >
             <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">
-                  {isArmsDealer ? 'Category / Make & Model' : 'Item Description'}{' '}
+                  {isArmsDealer
+                    ? 'Category / Make & Model'
+                    : isPharmacy
+                      ? 'Medicine / Item Name'
+                      : 'Item Description'}{' '}
                   <span className="font-normal text-teal-700 dark:text-teal-400">
                     (Auto-fills HSN &amp; GST %)
                   </span>
@@ -1452,11 +2425,27 @@ export function InvoiceGeneratorView({
                     </th>
                   </>
                 )}
+                {isPharmacy && (
+                  <>
+                    <th className="px-2.5 py-2 text-left font-semibold w-32">
+                      Batch No.
+                      <span className="block text-[10px] font-normal text-emerald-700 dark:text-emerald-400">
+                        Auto-fills Exp
+                      </span>
+                    </th>
+                    <th className="px-2.5 py-2 text-left font-semibold w-40">
+                      Expiry
+                      <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                        Month / Year
+                      </span>
+                    </th>
+                  </>
+                )}
                 <th className="px-3 py-2 text-left font-semibold w-28">HSN/SAC</th>
                 <th className="px-3 py-2 text-right font-semibold w-20">Qty</th>
                 <th className="px-3 py-2 text-left font-semibold w-20">Unit</th>
                 <th className="px-3 py-2 text-right font-semibold w-28">
-                  MRP (₹)
+                  Rate (₹)
                   {!isComposition && (
                     <span className="block text-[10px] font-normal text-teal-700 dark:text-teal-400">
                       Incl. GST
@@ -1467,7 +2456,7 @@ export function InvoiceGeneratorView({
                   <th className="px-3 py-2 text-center font-semibold w-24">GST %</th>
                 )}
                 <th className="px-3 py-2 text-right font-semibold w-28">
-                  Rate (₹)
+                  Price (₹)
                   {!isComposition && (
                     <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                       Auto ex-GST
@@ -1481,167 +2470,303 @@ export function InvoiceGeneratorView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td className="px-2 py-1.5">
-                    <input
-                      type="text"
-                      value={item.description}
-                      onFocus={() => setFocusedItemId(item.id)}
-                      onBlur={() =>
-                        window.setTimeout(() => {
-                          setFocusedItemId((curr) => (curr === item.id ? null : curr));
-                        }, 160)
-                      }
-                      onChange={(e) =>
-                        handleDescriptionChange(item.id, e.target.value)
-                      }
-                      placeholder={
-                        isArmsDealer
-                          ? 'e.g. IOF .32 Revolver, 12 Bore DBBL, .177 Air Rifle...'
-                          : 'Type item name (auto-fills HSN & GST %)...'
-                      }
-                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
-                    />
-                  </td>
-                  {isArmsDealer && (
-                    <>
-                      <td className="px-2 py-1.5">
-                        <input
-                          type="text"
-                          maxLength={40}
-                          value={item.boreCaliber ?? ''}
-                          onChange={(e) =>
-                            updateItem(
-                              item.id,
-                              { boreCaliber: e.target.value },
-                              false
-                            )
-                          }
-                          placeholder=".32 / 12 Bore"
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
-                        />
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={item.weaponSerialNo ?? ''}
-                          onChange={(e) =>
-                            updateItem(
-                              item.id,
-                              { weaponSerialNo: e.target.value },
-                              false
-                            )
-                          }
-                          placeholder="e.g. FG-48219"
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
-                        />
-                      </td>
-                    </>
-                  )}
-                  <td className="px-2 py-1.5">
-                    <div className="relative flex items-center">
+              {items.map((item) => {
+                const matchedStock = isPharmacy
+                  ? findMatchingStockItemForLine(shopStockItems, item)
+                  : undefined;
+                const expStatus = isPharmacy
+                  ? getExpiryStatus(item.expiryDate)
+                  : 'unknown';
+                const exceedsStock = Boolean(
+                  matchedStock && item.quantity > matchedStock.stockQty
+                );
+
+                return (
+                  <tr key={item.id}>
+                    <td className="px-2 py-1.5">
                       <input
                         type="text"
-                        value={item.hsnSac}
-                        onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
-                        placeholder={isArmsDealer ? '9302/9303' : 'Auto'}
-                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
-                      />
-                      {autoMatchedRowId === item.id && item.hsnSac && (
-                        <span
-                          title="Auto-filled from item description"
-                          className="ml-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-1 rounded shrink-0"
-                        >
-                          Auto
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <input
-                      type="number"
-                      min="1"
-                      value={item.quantity}
-                      onChange={(e) =>
-                        updateItem(item.id, { quantity: Number(e.target.value) || 0 })
-                      }
-                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
-                    />
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <input
-                      type="text"
-                      value={item.unit}
-                      onChange={(e) => updateItem(item.id, { unit: e.target.value })}
-                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs"
-                    />
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={item.mrp ?? ''}
-                      onChange={(e) => handleMrpChange(item.id, e.target.value)}
-                      placeholder="MRP"
-                      title="Enter MRP (inclusive of GST) to auto-fill base Rate"
-                      className="w-full px-2 py-1 border border-teal-200 dark:border-teal-800/80 bg-teal-50/30 dark:bg-teal-950/30 rounded text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
-                    />
-                  </td>
-                  {!isComposition && (
-                    <td className="px-2 py-1.5">
-                      <select
-                        value={item.gstRate}
-                        onChange={(e) =>
-                          updateItem(item.id, {
-                            gstRate: Number(e.target.value) as GstRate,
-                          })
+                        value={item.description}
+                        onFocus={() => setFocusedItemId(item.id)}
+                        onBlur={() =>
+                          window.setTimeout(() => {
+                            setFocusedItemId((curr) =>
+                              curr === item.id ? null : curr
+                            );
+                          }, 160)
                         }
-                        className="w-full px-1.5 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono cursor-pointer"
-                      >
-                        {RATES.map((r) => (
-                          <option key={r} value={r}>
-                            {r}%
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(e) =>
+                          handleDescriptionChange(item.id, e.target.value)
+                        }
+                        placeholder={
+                          isArmsDealer
+                            ? 'e.g. IOF .32 Revolver, 12 Bore DBBL, .177 Air Rifle...'
+                            : isPharmacy
+                              ? 'e.g. IVF Normal Saline 500ml, Paracetamol 650...'
+                              : 'Type item name (auto-fills HSN & GST %)...'
+                        }
+                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                      />
                     </td>
-                  )}
-                  <td className="px-2 py-1.5">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={item.ratePerUnit}
-                      onChange={(e) => handleRateChange(item.id, e.target.value)}
-                      title="Base Rate (auto-filled from MRP, or edit manually)"
-                      className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
-                    />
-                  </td>
-                  <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium">
-                    {formatINR(item.taxableValue)}
-                  </td>
-                  <td className="px-2 py-1.5 text-center">
-                    <button
-                      type="button"
-                      disabled={items.length <= 1}
-                      onClick={() => {
-                        delete manualOverridesRef.current[item.id];
-                        delete priceSourceRef.current[item.id];
-                        setItems((prev) => prev.filter((i) => i.id !== item.id));
-                      }}
-                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-rose-400 disabled:opacity-30 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    {isArmsDealer && (
+                      <>
+                        <td className="px-2 py-1.5">
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={item.boreCaliber ?? ''}
+                            onChange={(e) =>
+                              updateItem(
+                                item.id,
+                                { boreCaliber: e.target.value },
+                                false
+                              )
+                            }
+                            placeholder=".32 / 12 Bore"
+                            className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
+                          />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={item.weaponSerialNo ?? ''}
+                            onChange={(e) =>
+                              updateItem(
+                                item.id,
+                                { weaponSerialNo: e.target.value },
+                                false
+                              )
+                            }
+                            placeholder="e.g. FG-48219"
+                            className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
+                          />
+                        </td>
+                      </>
+                    )}
+                    {isPharmacy && (
+                      <>
+                        <td className="px-2 py-1.5">
+                          <input
+                            type="text"
+                            maxLength={48}
+                            value={item.batchNo ?? ''}
+                            onFocus={() => setFocusedItemId(item.id)}
+                            onBlur={() =>
+                              window.setTimeout(() => {
+                                setFocusedItemId((curr) =>
+                                  curr === item.id ? null : curr
+                                );
+                              }, 160)
+                            }
+                            onChange={(e) =>
+                              handleBatchNoChange(item.id, e.target.value)
+                            }
+                            placeholder="Batch No."
+                            className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono uppercase"
+                          />
+                          {matchedStock && (
+                            <div
+                              className={`mt-0.5 text-[10px] font-mono flex items-center gap-1 ${
+                                exceedsStock
+                                  ? 'text-red-600 dark:text-rose-400 font-semibold'
+                                  : 'text-emerald-700 dark:text-emerald-400'
+                              }`}
+                            >
+                              {exceedsStock && (
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                              )}
+                              <span>
+                                Stock: {matchedStock.stockQty} {matchedStock.unit}
+                              </span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-2 py-1.5 min-w-[164px]">
+                          <ExpiryDropdown
+                            compact
+                            value={item.expiryDate ?? ''}
+                            onChange={(nextExpiry) =>
+                              updateItem(
+                                item.id,
+                                { expiryDate: nextExpiry },
+                                false
+                              )
+                            }
+                            toneClass={
+                              expStatus === 'expired'
+                                ? 'border-red-400 dark:border-rose-700 bg-red-50/40 dark:bg-red-950/30'
+                                : expStatus === 'expiring_soon'
+                                  ? 'border-amber-400 dark:border-amber-700 bg-white dark:bg-slate-800/90'
+                                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/90'
+                            }
+                          />
+                          {batchAutoRowId === item.id && item.expiryDate ? (
+                            <div className="mt-0.5 text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
+                              Auto Exp: {formatExpiryDisplay(item.expiryDate)}
+                            </div>
+                          ) : expStatus === 'expired' ? (
+                            <div className="mt-0.5 text-[10px] text-red-600 dark:text-rose-400 font-semibold">
+                              Expired!
+                            </div>
+                          ) : expStatus === 'expiring_soon' ? (
+                            <div className="mt-0.5 text-[10px] text-amber-700 dark:text-amber-400 font-medium">
+                              Expiring soon
+                            </div>
+                          ) : null}
+                        </td>
+                      </>
+                    )}
+                    <td className="px-2 py-1.5">
+                      <div className="relative flex items-center">
+                        <input
+                          type="text"
+                          value={item.hsnSac}
+                          onChange={(e) => updateItem(item.id, { hsnSac: e.target.value })}
+                          placeholder={
+                            isArmsDealer
+                              ? '9302/9303'
+                              : isPharmacy
+                                ? '3004'
+                                : 'Auto'
+                          }
+                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
+                        />
+                        {autoMatchedRowId === item.id && item.hsnSac && (
+                          <span
+                            title="Auto-filled from item description"
+                            className="ml-1 text-[10px] font-semibold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-1 rounded shrink-0"
+                          >
+                            Auto
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.quantity}
+                        onChange={(e) =>
+                          updateItem(item.id, { quantity: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
+                      />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input
+                        type="text"
+                        value={item.unit}
+                        onChange={(e) => updateItem(item.id, { unit: e.target.value })}
+                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs"
+                      />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.mrp ?? ''}
+                        onChange={(e) => handleMrpChange(item.id, e.target.value)}
+                        placeholder="Rate"
+                        title="Enter Rate (inclusive of GST) to auto-fill ex-GST Price"
+                        className="w-full px-2 py-1 border border-teal-200 dark:border-teal-800/80 bg-teal-50/30 dark:bg-teal-950/30 rounded text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                      />
+                    </td>
+                    {!isComposition && (
+                      <td className="px-2 py-1.5">
+                        <select
+                          value={item.gstRate}
+                          onChange={(e) =>
+                            updateItem(item.id, {
+                              gstRate: Number(e.target.value) as GstRate,
+                            })
+                          }
+                          className="w-full px-1.5 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono cursor-pointer"
+                        >
+                          {RATES.map((r) => (
+                            <option key={r} value={r}>
+                              {r}%
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
+                    <td className="px-2 py-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.ratePerUnit}
+                        onChange={(e) => handleRateChange(item.id, e.target.value)}
+                        title="Ex-GST Price (auto-filled from Rate, or edit manually)"
+                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
+                      />
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium">
+                      {formatINR(item.taxableValue)}
+                    </td>
+                    <td className="px-2 py-1.5 text-center">
+                      <button
+                        type="button"
+                        disabled={items.length <= 1}
+                        onClick={() => {
+                          delete manualOverridesRef.current[item.id];
+                          delete priceSourceRef.current[item.id];
+                          setItems((prev) => prev.filter((i) => i.id !== item.id));
+                        }}
+                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-rose-400 disabled:opacity-30 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
+
+        {/* Pharmacy In-Stock Batch Quick-Pick */}
+        {isPharmacy && activeFocusedItem && activeStockSuggestions.length > 0 && (
+          <div className="bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/80 rounded-md px-3 py-2.5 space-y-1.5">
+            <div className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+              <Package className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+              <span>In-Stock Medicine Batches (click to auto-fill Batch, Expiry, Rate &amp; Stock link):</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {activeStockSuggestions.map((stk) => (
+                <button
+                  key={stk.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applyStockItemToRow(activeFocusedItem.id, stk);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-white dark:bg-slate-800/90 border border-emerald-200 dark:border-emerald-800 rounded hover:border-emerald-600 text-slate-800 dark:text-slate-200 cursor-pointer"
+                >
+                  <span className="font-semibold">{stk.itemName}</span>
+                  <span className="font-mono text-[11px] text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-1 rounded">
+                    {stk.batchNo}
+                  </span>
+                  {stk.expiryDate && (
+                    <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                      Exp {formatExpiryDisplay(stk.expiryDate)}
+                    </span>
+                  )}
+                  <span className="font-mono text-[11px] text-teal-700 dark:text-teal-400">
+                    Qty: {stk.stockQty}
+                  </span>
+                  {stk.rateInclGst > 0 && (
+                    <span className="font-mono text-[11px] font-semibold text-slate-900 dark:text-slate-100">
+                      ₹{stk.rateInclGst}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Smart HSN/SAC & Rate Quick-Pick Suggestions */}
         {activeFocusedItem && activeSuggestions.length > 0 && (
@@ -1681,7 +2806,12 @@ export function InvoiceGeneratorView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setItems((prev) => [...prev, createEmptyItem(isComposition)])}
+            onClick={() =>
+              setItems((prev) => [
+                ...prev,
+                createEmptyItem(isComposition, defaultUnit),
+              ])
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />

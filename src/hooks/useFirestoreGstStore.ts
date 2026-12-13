@@ -41,11 +41,20 @@ import {
   GstRate,
   InvoiceLineItem,
   InvoiceTaxSlab,
+  PharmacyStockItem,
   ShopClient,
   ShopClientGrant,
   TaxDeskBackupPayload,
 } from '../types/gst';
 import { handleFirestoreError, OperationType } from '../utils/firestoreErrors';
+import { round2 } from '../utils/gstCalculations';
+import {
+  buildPharmacyStockId,
+  findMatchingStockItemForLine,
+  normalizeBatchNo,
+  normalizeExpiryValue,
+  normalizeItemNameKey,
+} from '../utils/pharmacyUtils';
 
 const LOCAL_STORAGE_KEYS = {
   SHOPS: 'taxdesk_gst_shops_v1',
@@ -61,6 +70,7 @@ const OFFLINE_CLIENT_KEYS = {
   PROFILE: 'k9_client_offline_profile_v1',
   PENDING_QUEUE: 'k9_client_offline_invoices_v1',
   CACHED_INVOICES: 'k9_client_cached_invoices_v1',
+  CACHED_STOCK: 'k9_client_cached_pharmacy_stock_v1',
 };
 
 interface CachedClientProfile {
@@ -133,6 +143,13 @@ function sanitizeLineItems(items?: InvoiceLineItem[]): InvoiceLineItem[] {
     if (bore) cleanItem.boreCaliber = bore;
     const serial = cleanStr(li.weaponSerialNo, 80);
     if (serial) cleanItem.weaponSerialNo = serial;
+    const batchNo = cleanStr(li.batchNo, 48).toUpperCase();
+    if (batchNo) cleanItem.batchNo = batchNo;
+    const expiryDate = cleanStr(normalizeExpiryValue(li.expiryDate), 20);
+    if (expiryDate) cleanItem.expiryDate = expiryDate;
+    if (typeof li.stockId === 'string' && li.stockId.trim()) {
+      cleanItem.stockId = cleanId(li.stockId, 128);
+    }
     return cleanItem;
   });
 }
@@ -182,9 +199,14 @@ function buildShopPublicDoc(shop: ShopClient, isCreate: boolean) {
     registrationType:
       shop.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
     businessMode:
-      shop.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
+      shop.businessMode === 'ARMS_DEALER'
+        ? 'ARMS_DEALER'
+        : shop.businessMode === 'PHARMACY'
+          ? 'PHARMACY'
+          : 'GENERAL',
     armsLicenseNumber: cleanStr(shop.armsLicenseNumber, 120),
     ndalAlisDealerId: cleanStr(shop.ndalAlisDealerId, 80),
+    drugLicenseNumber: cleanStr(shop.drugLicenseNumber, 120),
     ...(isCreate ? { createdAt: serverTimestamp() } : {}),
     updatedAt: serverTimestamp(),
   };
@@ -328,7 +350,7 @@ export function useFirestoreGstStore(
   )
     .trim()
     .toLowerCase();
-  const ruleVisibleEmailLower = rawPrimaryEmail || tokenEmailLower;
+  const ruleVisibleEmailLower = tokenEmailLower || rawPrimaryEmail;
   const userEmailLower =
     ruleVisibleEmailLower ||
     (authDetails?.resolvedEmail ?? getUserEmail(user)).trim().toLowerCase();
@@ -356,6 +378,7 @@ export function useFirestoreGstStore(
   const [accessRequestSynced, setAccessRequestSynced] = useState<boolean>(false);
   const autoLoggedRequestUidRef = useRef<string | null>(null);
   const [cloudInvoices, setCloudInvoices] = useState<GstInvoice[]>([]);
+  const [cloudPharmacyStock, setCloudPharmacyStock] = useState<PharmacyStockItem[]>([]);
   const [challans, setChallans] = useState<GstChallanCredit[]>([]);
   const [firmSettings, setFirmSettings] = useState<FirmSettings>(
     DEFAULT_FIRM_SETTINGS
@@ -403,6 +426,19 @@ export function useFirestoreGstStore(
   const [cachedClientInvoices, setCachedClientInvoices] = useState<GstInvoice[]>(() => {
     try {
       const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.CACHED_INVOICES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const [cachedClientStock, setCachedClientStock] = useState<PharmacyStockItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_CLIENT_KEYS.CACHED_STOCK);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed;
@@ -483,6 +519,17 @@ export function useFirestoreGstStore(
     }
   }, [cachedClientInvoices]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        OFFLINE_CLIENT_KEYS.CACHED_STOCK,
+        JSON.stringify(cachedClientStock)
+      );
+    } catch {
+      // ignore
+    }
+  }, [cachedClientStock]);
+
   // ===========================================================================
   // 1. CONSULTANT ADMIN REAL-TIME SUBSCRIPTIONS
   // ===========================================================================
@@ -494,6 +541,8 @@ export function useFirestoreGstStore(
         setMyAccessRequest(null);
         setAccessRequestSynced(false);
         autoLoggedRequestUidRef.current = null;
+      } else if (authReady && uid && isAdmin && !emailVerified) {
+        setCloudLoading(false);
       }
       return;
     }
@@ -523,7 +572,11 @@ export function useFirestoreGstStore(
             registrationType:
               data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
             businessMode:
-              data.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
+              data.businessMode === 'ARMS_DEALER'
+                ? 'ARMS_DEALER'
+                : data.businessMode === 'PHARMACY'
+                  ? 'PHARMACY'
+                  : 'GENERAL',
             armsLicenseNumber:
               typeof data.armsLicenseNumber === 'string'
                 ? data.armsLicenseNumber
@@ -531,6 +584,10 @@ export function useFirestoreGstStore(
             ndalAlisDealerId:
               typeof data.ndalAlisDealerId === 'string'
                 ? data.ndalAlisDealerId
+                : '',
+            drugLicenseNumber:
+              typeof data.drugLicenseNumber === 'string'
+                ? data.drugLicenseNumber
                 : '',
             createdAt: toIsoString(data.createdAt),
           };
@@ -740,6 +797,34 @@ export function useFirestoreGstStore(
       (err) => handleFirestoreError(err, OperationType.LIST, 'accessRequests')
     );
 
+    const unsubPharmacyStock = onSnapshot(
+      query(collection(db, 'pharmacyStock'), limit(500)),
+      (snap) => {
+        const list: PharmacyStockItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            itemName: String(data.itemName ?? ''),
+            batchNo: String(data.batchNo ?? ''),
+            expiryDate: String(data.expiryDate ?? ''),
+            hsnSac: String(data.hsnSac ?? '3004'),
+            gstRate: cleanGstRate(data.gstRate),
+            unit: String(data.unit ?? 'Nos'),
+            rateInclGst: Number(data.rateInclGst ?? 0),
+            stockQty: Number(data.stockQty ?? 0),
+            reorderLevel:
+              typeof data.reorderLevel === 'number' ? data.reorderLevel : undefined,
+            updatedByUid: String(data.updatedByUid ?? ''),
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        });
+        setCloudPharmacyStock(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'pharmacyStock')
+    );
+
     return () => {
       unsubShops();
       unsubSecrets();
@@ -749,6 +834,7 @@ export function useFirestoreGstStore(
       unsubFeeRecords();
       unsubFirm();
       unsubAccessRequests();
+      unsubPharmacyStock();
     };
   }, [authReady, uid, isAdmin, emailVerified]);
 
@@ -909,7 +995,11 @@ export function useFirestoreGstStore(
               registrationType:
                 data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
               businessMode:
-                data.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
+                data.businessMode === 'ARMS_DEALER'
+                  ? 'ARMS_DEALER'
+                  : data.businessMode === 'PHARMACY'
+                    ? 'PHARMACY'
+                    : 'GENERAL',
               armsLicenseNumber:
                 typeof data.armsLicenseNumber === 'string'
                   ? data.armsLicenseNumber
@@ -917,6 +1007,10 @@ export function useFirestoreGstStore(
               ndalAlisDealerId:
                 typeof data.ndalAlisDealerId === 'string'
                   ? data.ndalAlisDealerId
+                  : '',
+              drugLicenseNumber:
+                typeof data.drugLicenseNumber === 'string'
+                  ? data.drugLicenseNumber
                   : '',
               createdAt: toIsoString(data.createdAt),
             });
@@ -1227,6 +1321,63 @@ export function useFirestoreGstStore(
     return () => unsub();
   }, [authReady, uid, isAdmin, activeClientShopId, emailVerified]);
 
+  // Client active shop pharmacy stock listener
+  useEffect(() => {
+    if (!authReady || !uid || isAdmin || !activeClientShopId || !emailVerified) {
+      return;
+    }
+
+    const clientStockQuery = query(
+      collection(db, 'pharmacyStock'),
+      where('shopId', '==', activeClientShopId),
+      limit(500)
+    );
+
+    const unsub = onSnapshot(
+      clientStockQuery,
+      (snap) => {
+        const list: PharmacyStockItem[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            shopId: String(data.shopId ?? ''),
+            itemName: String(data.itemName ?? ''),
+            batchNo: String(data.batchNo ?? ''),
+            expiryDate: String(data.expiryDate ?? ''),
+            hsnSac: String(data.hsnSac ?? '3004'),
+            gstRate: cleanGstRate(data.gstRate),
+            unit: String(data.unit ?? 'Nos'),
+            rateInclGst: Number(data.rateInclGst ?? 0),
+            stockQty: Number(data.stockQty ?? 0),
+            reorderLevel:
+              typeof data.reorderLevel === 'number' ? data.reorderLevel : undefined,
+            updatedByUid: String(data.updatedByUid ?? ''),
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        });
+        setCloudPharmacyStock(list);
+        setCachedClientStock((prev) => {
+          const otherShops = prev.filter((s) => s.shopId !== activeClientShopId);
+          return [...list, ...otherShops].slice(0, 500);
+        });
+      },
+      (err) => {
+        if (isNetworkOrOfflineError(err)) {
+          return;
+        }
+        handleFirestoreError(err, OperationType.LIST, 'pharmacyStock');
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, uid, isAdmin, activeClientShopId, emailVerified]);
+
+  const pharmacyStock = useMemo<PharmacyStockItem[]>(() => {
+    if (isAdmin) return cloudPharmacyStock;
+    return cloudPharmacyStock.length > 0 ? cloudPharmacyStock : cachedClientStock;
+  }, [isAdmin, cloudPharmacyStock, cachedClientStock]);
+
   // Combined invoices view (Consultant: cloud; Client: cloud + cached + pending offline queue)
   const invoices = useMemo<GstInvoice[]>(() => {
     if (isAdmin) return cloudInvoices;
@@ -1279,7 +1430,41 @@ export function useFirestoreGstStore(
           'CLIENT',
           true
         );
-        await setDoc(doc(db, 'invoices', item.invoice.id), docPayload);
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'invoices', item.invoice.id), docPayload);
+
+        if (
+          item.invoice.category !== 'PURCHASE_B2B' &&
+          Array.isArray(item.invoice.lineItems) &&
+          item.invoice.lineItems.length > 0
+        ) {
+          const shopItems = pharmacyStock.filter(
+            (s) => s.shopId === item.invoice.shopId
+          );
+          const deductions = new Map<string, { item: PharmacyStockItem; qty: number }>();
+          for (const li of item.invoice.lineItems) {
+            const qty = cleanNum(li.quantity);
+            if (qty <= 0) continue;
+            const matched = findMatchingStockItemForLine(shopItems, li);
+            if (matched) {
+              const prev = deductions.get(matched.id);
+              deductions.set(matched.id, {
+                item: matched,
+                qty: (prev?.qty ?? 0) + qty,
+              });
+            }
+          }
+          for (const { item: stk, qty } of deductions.values()) {
+            const nextQty = Math.max(0, round2(stk.stockQty - qty));
+            batch.update(doc(db, 'pharmacyStock', stk.id), {
+              stockQty: nextQty,
+              updatedByUid: uid,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        await batch.commit();
         syncedCount += 1;
       } catch (err) {
         if (isNetworkOrOfflineError(err)) {
@@ -1307,6 +1492,7 @@ export function useFirestoreGstStore(
     emailVerified,
     isAdmin,
     pendingOfflineQueue,
+    pharmacyStock,
   ]);
 
   useEffect(() => {
@@ -1387,12 +1573,147 @@ export function useFirestoreGstStore(
       for (const rec of feeRecords.filter((r) => r.shopId === id)) {
         batch.delete(doc(db, 'feeRecords', rec.id));
       }
+      for (const stk of cloudPharmacyStock.filter((s) => s.shopId === id)) {
+        batch.delete(doc(db, 'pharmacyStock', stk.id));
+      }
       await batch.commit();
       if (activeShopId === id) {
         setActiveShopId(shops.find((s) => s.id !== id)?.id ?? '');
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `shops/${id}`);
+    }
+  };
+
+  const upsertPharmacyStockItem = async (input: {
+    id?: string;
+    shopId: string;
+    itemName: string;
+    batchNo: string;
+    expiryDate: string;
+    hsnSac: string;
+    gstRate: GstRate;
+    unit: string;
+    rateInclGst: number;
+    stockQty: number;
+    reorderLevel?: number;
+  }): Promise<PharmacyStockItem> => {
+    if (!uid || !userEmailLower) {
+      throw new Error('Must be signed in to manage pharmacy stock.');
+    }
+    const cleanShopId = cleanId(input.shopId, 64);
+    const cleanItemName = cleanStr(input.itemName, 200);
+    const cleanBatch = normalizeBatchNo(input.batchNo);
+    const cleanExpiry = cleanStr(normalizeExpiryValue(input.expiryDate), 20);
+    if (!cleanItemName) throw new Error('Medicine / item name is required.');
+    if (!cleanBatch) throw new Error('Batch No. is required.');
+
+    const shopItems = pharmacyStock.filter((s) => s.shopId === cleanShopId);
+    const existingById = input.id ? shopItems.find((s) => s.id === input.id) : undefined;
+    const existingByMatch =
+      existingById ??
+      shopItems.find(
+        (s) =>
+          normalizeBatchNo(s.batchNo) === cleanBatch &&
+          normalizeItemNameKey(s.itemName) === normalizeItemNameKey(cleanItemName)
+      );
+
+    let stockId = existingByMatch?.id;
+    if (!stockId) {
+      const candidate = cleanId(
+        buildPharmacyStockId(cleanShopId, cleanItemName, cleanBatch),
+        120
+      );
+      const idCollision = pharmacyStock.some((s) => s.id === candidate);
+      stockId = idCollision
+        ? cleanId(`${candidate.slice(0, 108)}-${Date.now().toString(36)}`, 120)
+        : candidate;
+    }
+
+    const cleanHsn = cleanStr(input.hsnSac, 32) || '3004';
+    const cleanUnit = cleanStr(input.unit, 24) || 'Strip';
+    const cleanRate = Math.min(100000000, round2(cleanNum(input.rateInclGst)));
+    const cleanQty = Math.min(100000000, round2(cleanNum(input.stockQty)));
+    const cleanGst = cleanGstRate(input.gstRate);
+    const cleanReorder =
+      typeof input.reorderLevel === 'number' &&
+      Number.isFinite(input.reorderLevel) &&
+      input.reorderLevel >= 0
+        ? Math.min(1000000, round2(input.reorderLevel))
+        : undefined;
+
+    const nowIso = new Date().toISOString();
+    const resultItem: PharmacyStockItem = {
+      id: stockId,
+      shopId: cleanShopId,
+      itemName: cleanItemName,
+      batchNo: cleanBatch,
+      expiryDate: cleanExpiry,
+      hsnSac: cleanHsn,
+      gstRate: cleanGst,
+      unit: cleanUnit,
+      rateInclGst: cleanRate,
+      stockQty: cleanQty,
+      ...(cleanReorder !== undefined ? { reorderLevel: cleanReorder } : {}),
+      updatedByUid: cleanStr(uid, 128),
+      createdAt: existingByMatch?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+    };
+
+    try {
+      if (existingByMatch) {
+        const updatePayload: Record<string, unknown> = {
+          itemName: resultItem.itemName,
+          batchNo: resultItem.batchNo,
+          expiryDate: resultItem.expiryDate,
+          hsnSac: resultItem.hsnSac,
+          gstRate: resultItem.gstRate,
+          unit: resultItem.unit,
+          rateInclGst: resultItem.rateInclGst,
+          stockQty: resultItem.stockQty,
+          updatedByUid: resultItem.updatedByUid,
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanReorder !== undefined) {
+          updatePayload.reorderLevel = cleanReorder;
+        }
+        await updateDoc(doc(db, 'pharmacyStock', stockId), updatePayload);
+      } else {
+        const createPayload: Record<string, unknown> = {
+          id: resultItem.id,
+          shopId: resultItem.shopId,
+          itemName: resultItem.itemName,
+          batchNo: resultItem.batchNo,
+          expiryDate: resultItem.expiryDate,
+          hsnSac: resultItem.hsnSac,
+          gstRate: resultItem.gstRate,
+          unit: resultItem.unit,
+          rateInclGst: resultItem.rateInclGst,
+          stockQty: resultItem.stockQty,
+          updatedByUid: resultItem.updatedByUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (cleanReorder !== undefined) {
+          createPayload.reorderLevel = cleanReorder;
+        }
+        await setDoc(doc(db, 'pharmacyStock', stockId), createPayload);
+      }
+      return resultItem;
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        existingByMatch ? OperationType.UPDATE : OperationType.CREATE,
+        `pharmacyStock/${stockId}`
+      );
+    }
+  };
+
+  const deletePharmacyStockItem = async (stockId: string) => {
+    try {
+      await deleteDoc(doc(db, 'pharmacyStock', stockId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `pharmacyStock/${stockId}`);
     }
   };
 
@@ -1413,6 +1734,32 @@ export function useFirestoreGstStore(
       createdAt: new Date().toISOString(),
     };
 
+    const computeStockDeductions = () => {
+      const map = new Map<string, { item: PharmacyStockItem; soldQty: number }>();
+      if (
+        created.category === 'PURCHASE_B2B' ||
+        !Array.isArray(created.lineItems) ||
+        created.lineItems.length === 0
+      ) {
+        return map;
+      }
+      const shopItems = pharmacyStock.filter((s) => s.shopId === created.shopId);
+      if (shopItems.length === 0) return map;
+      for (const li of created.lineItems) {
+        const qty = cleanNum(li.quantity);
+        if (qty <= 0) continue;
+        const matched = findMatchingStockItemForLine(shopItems, li);
+        if (matched) {
+          const prev = map.get(matched.id);
+          map.set(matched.id, {
+            item: matched,
+            soldQty: (prev?.soldQty ?? 0) + qty,
+          });
+        }
+      }
+      return map;
+    };
+
     // Offline path for clients (or network failure fallback)
     if (!isAdmin && !navigator.onLine) {
       const offlineInvoice: GstInvoice = { ...created, pendingOfflineSync: true };
@@ -1420,6 +1767,17 @@ export function useFirestoreGstStore(
         ...prev,
         { uid, email: userEmailLower, invoice: offlineInvoice },
       ]);
+      const deductions = computeStockDeductions();
+      if (deductions.size > 0) {
+        setCachedClientStock((prev) =>
+          prev.map((s) => {
+            const ded = deductions.get(s.id);
+            return ded
+              ? { ...s, stockQty: Math.max(0, round2(s.stockQty - ded.soldQty)) }
+              : s;
+          })
+        );
+      }
       return offlineInvoice;
     }
 
@@ -1430,8 +1788,24 @@ export function useFirestoreGstStore(
       source,
       true
     );
+    const deductions = computeStockDeductions();
+
     try {
-      await setDoc(doc(db, 'invoices', id), docPayload);
+      if (deductions.size > 0) {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'invoices', id), docPayload);
+        for (const { item: stk, soldQty } of deductions.values()) {
+          const nextQty = Math.max(0, round2(stk.stockQty - soldQty));
+          batch.update(doc(db, 'pharmacyStock', stk.id), {
+            stockQty: nextQty,
+            updatedByUid: cleanStr(uid, 128),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      } else {
+        await setDoc(doc(db, 'invoices', id), docPayload);
+      }
       return created;
     } catch (err) {
       if (!isAdmin && isNetworkOrOfflineError(err)) {
@@ -1440,6 +1814,16 @@ export function useFirestoreGstStore(
           ...prev,
           { uid, email: userEmailLower, invoice: offlineInvoice },
         ]);
+        if (deductions.size > 0) {
+          setCachedClientStock((prev) =>
+            prev.map((s) => {
+              const ded = deductions.get(s.id);
+              return ded
+                ? { ...s, stockQty: Math.max(0, round2(s.stockQty - ded.soldQty)) }
+                : s;
+            })
+          );
+        }
         return offlineInvoice;
       }
       handleFirestoreError(err, OperationType.CREATE, `invoices/${id}`);
@@ -1976,6 +2360,7 @@ export function useFirestoreGstStore(
   return {
     shops,
     invoices,
+    pharmacyStock,
     challans,
     firmSettings,
     feeRecords,
@@ -2003,6 +2388,8 @@ export function useFirestoreGstStore(
     addInvoicesBulk,
     updateInvoice,
     deleteInvoice,
+    upsertPharmacyStockItem,
+    deletePharmacyStockItem,
     addChallansBulk,
     deleteChallan,
     updateFirmSettings,
