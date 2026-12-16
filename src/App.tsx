@@ -231,8 +231,8 @@ function AppShell() {
 
     return (
       <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-        <header className="no-print bg-slate-900 dark:bg-[#071224] text-white border-b border-slate-800 px-4 sm:px-6 py-3">
-          <div className="w-full max-w-[1200px] mx-auto flex flex-wrap items-center justify-between gap-3">
+        <header className="no-print bg-slate-900 dark:bg-[#071224] text-white border-b border-slate-800 px-4 sm:px-6 lg:px-8 py-3">
+          <div className="w-full max-w-[1480px] mx-auto flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <BrandLogo size="sm" />
               <div className="min-w-0">
@@ -273,7 +273,7 @@ function AppShell() {
           </div>
         </header>
 
-        <main className="w-full max-w-[1200px] mx-auto p-4 sm:p-6 lg:px-8 lg:py-8">
+        <main className="w-full max-w-[1480px] mx-auto p-4 sm:p-6 lg:px-8 lg:py-7">
           <InvoiceGeneratorView
             key={`${activeShop?.id ?? 'client-no-shop'}-${activeShop?.businessMode ?? 'GENERAL'}`}
             shop={activeShop}
@@ -306,7 +306,7 @@ function AppShell() {
   ).length;
 
   return (
-    <div className="min-h-screen w-full max-w-[1440px] mx-auto overflow-x-clip flex flex-col lg:flex-row bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100 2xl:border-x 2xl:border-slate-200/80 dark:2xl:border-slate-800/80">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible w-full overflow-x-clip flex flex-col lg:flex-row bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <Sidebar
         shops={shops}
         activeShop={activeShop}
@@ -322,7 +322,8 @@ function AppShell() {
         onSignOut={() => void signOutUser()}
       />
 
-      <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:px-8 lg:py-8 space-y-5">
+      <main className="flex-1 min-w-0 w-full lg:h-screen lg:overflow-y-auto lg:overscroll-contain print:h-auto print:overflow-visible p-4 sm:p-6 lg:px-8 lg:py-7">
+        <div className="w-full max-w-[1520px] mx-auto space-y-5">
         {pendingRequestCount > 0 && activeTab !== 'clients' && (
           <div className="no-print k9-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-amber-300 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/35">
             <div className="flex items-center gap-2.5 text-xs text-amber-950 dark:text-amber-200">
@@ -447,6 +448,7 @@ function AppShell() {
             pharmacyStock={pharmacyStock}
             gstTaxConfig={gstTaxConfig}
             onSaveToSalesLedger={addInvoice}
+            onUpdateShop={(id, patch) => void updateShop(id, patch)}
             onUpsertPharmacyStock={upsertPharmacyStockItem}
             onDeletePharmacyStock={deletePharmacyStockItem}
             onBulkImportPharmacyStock={bulkImportPharmacyStock}
@@ -499,6 +501,7 @@ function AppShell() {
             onGoToClients={() => setActiveTab('clients')}
           />
         )}
+        </div>
       </main>
 
       {activeShop && (

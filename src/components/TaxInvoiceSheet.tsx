@@ -1,9 +1,20 @@
-import { amountToIndianWords, formatINR, formatNumberIN } from '../data/indianStates';
+import {
+  amountToGrandTotalWords,
+  formatExactINR,
+  formatGrandTotalINR,
+  formatINR,
+  formatNumberIN,
+  getFigureRoundRuleLabel,
+  getGrandTotalRoundOff,
+} from '../data/indianStates';
+import { resolveSupplierDetails } from '../data/supplierConfig';
+import { useFigureRounding } from '../hooks/useFigureRounding';
 import { GstInvoice, InvoiceLineItem, ShopClient } from '../types/gst';
 import {
   calculateTaxSplitByRegime,
   getInvoiceRateBuckets,
   getInvoiceTaxSlabs,
+  round2,
 } from '../utils/gstCalculations';
 import { formatExpiryDisplay } from '../utils/pharmacyUtils';
 
@@ -18,6 +29,8 @@ export function TaxInvoiceSheet({
   invoice,
   paperSize = 'A4',
 }: TaxInvoiceSheetProps) {
+  const { roundMode } = useFigureRounding();
+  const supplier = resolveSupplierDetails(shop);
   const rateBuckets = getInvoiceRateBuckets(invoice);
   const items: InvoiceLineItem[] =
     invoice.lineItems && invoice.lineItems.length > 0
@@ -64,6 +77,9 @@ export function TaxInvoiceSheet({
   const totalBillValue = isCompositionSupply
     ? invoice.taxableValue
     : invoice.totalAmount;
+  const { roundOffDiff } = getGrandTotalRoundOff(totalBillValue, roundMode);
+  const isRoundedGrandTotal = roundMode !== 'exact';
+  const roundRuleLabel = getFigureRoundRuleLabel(roundMode);
 
   const isA5 = paperSize === 'A5';
 
@@ -71,8 +87,8 @@ export function TaxInvoiceSheet({
     <div
       className={`print-only-container bg-white border border-slate-300 text-slate-900 mx-auto w-full ${
         isA5
-          ? 'print-paper-a5 max-w-[560px] p-3.5 sm:p-5 text-[11px]'
-          : 'max-w-[820px] p-4 sm:p-8'
+          ? 'print-paper-a5 max-w-[580px] p-3.5 sm:p-5 text-[11px]'
+          : 'max-w-[940px] p-5 sm:p-8'
       }`}
     >
       {/* Mandatory Composition Legal Declaration */}
@@ -132,22 +148,22 @@ export function TaxInvoiceSheet({
             {isPurchase ? 'Recipient (Client Shop)' : 'Supplier / Dealer Details'}
           </div>
           <div className="text-sm sm:text-base font-bold text-slate-900">
-            {shop.shopName}
+            {supplier.shopName}
           </div>
           <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-            {shop.address || `${shop.stateName} (Code ${shop.stateCode})`}
+            {supplier.address}
           </div>
           <div className="mt-2 text-xs text-slate-700 space-y-1">
             <div>
               GSTIN:{' '}
               <span className="font-mono font-semibold text-slate-900">
-                {shop.gstin}
+                {supplier.gstin}
               </span>
             </div>
             <div>
-              State: {shop.stateName} (Code{' '}
-              <span className="font-mono font-medium">{shop.stateCode}</span>)
-              {shop.phone ? ` · Ph: ${shop.phone}` : ''}
+              State: {supplier.stateName} (Code{' '}
+              <span className="font-mono font-medium">{supplier.stateCode}</span>)
+              {supplier.phone ? ` · Ph: ${supplier.phone}` : ''}
             </div>
             {(shop.armsLicenseNumber ||
               shop.ndalAlisDealerId ||
@@ -426,7 +442,7 @@ export function TaxInvoiceSheet({
                   Rate (₹)
                 </th>
                 <th className="border border-slate-300 px-2 py-2 text-right w-24">
-                  Amount (₹)
+                  {isCompositionSupply ? 'Amount (₹)' : 'Taxable (₹)'}
                 </th>
                 {!isCompositionSupply && (
                   <th className="border border-slate-300 px-2 py-2 text-center w-16">
@@ -437,16 +453,12 @@ export function TaxInvoiceSheet({
             </thead>
             <tbody>
               {items.map((item, idx) => {
-                const displayMrp =
-                  item.mrp !== undefined && item.mrp > 0
-                    ? item.mrp
-                    : isCompositionSupply || item.gstRate <= 0
-                      ? item.ratePerUnit
-                      : Math.round(item.ratePerUnit * (1 + item.gstRate / 100) * 100) /
-                        100;
-                const lineAmount = isCompositionSupply
-                  ? item.taxableValue
-                  : Math.round(item.quantity * displayMrp * 100) / 100;
+                const unitExGst =
+                  item.ratePerUnit > 0
+                    ? item.ratePerUnit
+                    : item.quantity > 0
+                      ? round2(item.taxableValue / item.quantity)
+                      : 0;
 
                 return (
                   <tr key={item.id}>
@@ -473,10 +485,10 @@ export function TaxInvoiceSheet({
                       {item.quantity} {item.unit}
                     </td>
                     <td className="border border-slate-300 px-2 py-2 text-right font-mono tabular-nums">
-                      {formatNumberIN(displayMrp)}
+                      {formatNumberIN(unitExGst)}
                     </td>
                     <td className="border border-slate-300 px-2 py-2 text-right font-mono tabular-nums">
-                      {formatNumberIN(lineAmount)}
+                      {formatNumberIN(item.taxableValue)}
                     </td>
                     {!isCompositionSupply && (
                       <td className="border border-slate-300 px-2 py-2 text-center font-mono tabular-nums">
@@ -497,11 +509,12 @@ export function TaxInvoiceSheet({
           <div>
             <div className="text-xs font-semibold text-slate-500">
               {isCompositionSupply
-                ? 'Total Bill Value (in Words)'
-                : 'Total Invoice Value (in Words)'}
+                ? 'Total Bill Value (in Words'
+                : 'Total Invoice Value (in Words'}
+              {isRoundedGrandTotal ? ' · Rounded)' : ')'}
             </div>
             <div className="text-xs font-semibold text-slate-900 mt-0.5 leading-relaxed">
-              {amountToIndianWords(totalBillValue)}
+              {amountToGrandTotalWords(totalBillValue)}
             </div>
           </div>
 
@@ -568,12 +581,27 @@ export function TaxInvoiceSheet({
                   </tr>
                 </>
               )}
+              {(isRoundedGrandTotal || roundOffDiff !== 0) && (
+                <tr>
+                  <td className="border border-slate-300 px-3 py-1.5 text-slate-600">
+                    Round Off{roundRuleLabel ? ` (${roundRuleLabel})` : ''}
+                  </td>
+                  <td className="border border-slate-300 px-3 py-1.5 text-right font-mono tabular-nums">
+                    {roundOffDiff > 0
+                      ? `+${formatExactINR(roundOffDiff)}`
+                      : roundOffDiff < 0
+                        ? `-${formatExactINR(Math.abs(roundOffDiff))}`
+                        : formatExactINR(0)}
+                  </td>
+                </tr>
+              )}
               <tr className="bg-slate-100">
                 <td className="border border-slate-300 px-3 py-2 font-bold text-slate-900">
                   {isCompositionSupply ? 'Total Bill Value' : 'Grand Total'}
+                  {isRoundedGrandTotal ? ' (Rounded)' : ''}
                 </td>
                 <td className="border border-slate-300 px-3 py-2 text-right font-mono tabular-nums font-bold text-slate-900 text-sm">
-                  {formatINR(totalBillValue)}
+                  {formatGrandTotalINR(totalBillValue)}
                 </td>
               </tr>
             </tbody>
@@ -588,7 +616,7 @@ export function TaxInvoiceSheet({
         } border-t border-slate-200 flex flex-wrap items-end justify-between gap-4 text-xs text-slate-600`}
       >
         <div className="space-y-1">
-          <div>Subject to {shop.stateName} Jurisdiction</div>
+          <div>Subject to {supplier.stateName} Jurisdiction</div>
           {isArmsInvoice && (
             <div className="text-[11px] text-slate-500">
               Buyer / Recipient Signature: _______________________
@@ -604,7 +632,7 @@ export function TaxInvoiceSheet({
           </div>
 
           <div className="text-right">
-            <div className="font-semibold text-slate-900 mb-7">For {shop.shopName}</div>
+            <div className="font-semibold text-slate-900 mb-7">For {supplier.shopName}</div>
             <div className="border-t border-slate-400 pt-1 px-4">
               Authorized Signatory
             </div>

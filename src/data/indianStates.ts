@@ -90,9 +90,37 @@ export function validateGstin(raw: string): {
   };
 }
 
-export type FigureRoundMode = 'exact' | 'nearest' | 'ceil' | 'floor';
+export type FigureRoundMode =
+  | 'exact'
+  | 'grand_nearest'
+  | 'grand_ceil'
+  | 'grand_floor'
+  | 'nearest'
+  | 'ceil'
+  | 'floor';
 
 const FIGURE_ROUND_STORAGE_KEY = 'k9_figure_round_mode_v1';
+
+export function isAllFiguresRoundMode(mode: FigureRoundMode): boolean {
+  return mode === 'nearest' || mode === 'ceil' || mode === 'floor';
+}
+
+export function isGrandTotalRoundMode(mode: FigureRoundMode): boolean {
+  return (
+    mode === 'grand_nearest' ||
+    mode === 'grand_ceil' ||
+    mode === 'grand_floor'
+  );
+}
+
+export function getFigureRoundRuleLabel(
+  mode: FigureRoundMode = activeFigureRoundMode
+): string {
+  if (mode === 'grand_nearest' || mode === 'nearest') return 'Nearest ₹1';
+  if (mode === 'grand_ceil' || mode === 'ceil') return 'Up ₹1';
+  if (mode === 'grand_floor' || mode === 'floor') return 'Down ₹1';
+  return '';
+}
 
 function readInitialFigureRoundMode(): FigureRoundMode {
   try {
@@ -100,6 +128,9 @@ function readInitialFigureRoundMode(): FigureRoundMode {
     const stored = window.localStorage.getItem(FIGURE_ROUND_STORAGE_KEY);
     if (
       stored === 'exact' ||
+      stored === 'grand_nearest' ||
+      stored === 'grand_ceil' ||
+      stored === 'grand_floor' ||
       stored === 'nearest' ||
       stored === 'ceil' ||
       stored === 'floor'
@@ -135,7 +166,7 @@ export function roundFigureValue(
 ): number {
   const safe = Number.isFinite(value) ? value : 0;
   const clean2 = Math.round(safe * 100) / 100;
-  if (mode === 'exact') return clean2 === 0 ? 0 : clean2;
+  if (!isAllFiguresRoundMode(mode)) return clean2 === 0 ? 0 : clean2;
   if (mode === 'nearest') {
     const rounded = Math.round(clean2);
     return rounded === 0 ? 0 : rounded;
@@ -150,9 +181,69 @@ export function roundFigureValue(
   return rounded === 0 ? 0 : rounded;
 }
 
+export function roundGrandTotalValue(
+  value: number,
+  mode: FigureRoundMode = activeFigureRoundMode
+): number {
+  const safe = Number.isFinite(value) ? value : 0;
+  const clean2 = Math.round(safe * 100) / 100;
+  if (mode === 'exact') return clean2 === 0 ? 0 : clean2;
+  if (mode === 'grand_nearest' || mode === 'nearest') {
+    const rounded = Math.round(clean2);
+    return rounded === 0 ? 0 : rounded;
+  }
+  if (mode === 'grand_ceil' || mode === 'ceil') {
+    const rounded =
+      clean2 >= 0 ? Math.ceil(clean2) : -Math.ceil(Math.abs(clean2));
+    return rounded === 0 ? 0 : rounded;
+  }
+  const rounded =
+    clean2 >= 0 ? Math.floor(clean2) : -Math.floor(Math.abs(clean2));
+  return rounded === 0 ? 0 : rounded;
+}
+
+export function getGrandTotalRoundOff(
+  exactTotal: number,
+  mode: FigureRoundMode = activeFigureRoundMode
+): {
+  exactTotal: number;
+  roundedTotal: number;
+  roundOffDiff: number;
+} {
+  const safe = Number.isFinite(exactTotal) ? exactTotal : 0;
+  const cleanExact = Math.round(safe * 100) / 100;
+  const roundedTotal = roundGrandTotalValue(cleanExact, mode);
+  const roundOffDiff = Math.round((roundedTotal - cleanExact) * 100) / 100;
+  return {
+    exactTotal: cleanExact === 0 ? 0 : cleanExact,
+    roundedTotal,
+    roundOffDiff: roundOffDiff === 0 ? 0 : roundOffDiff,
+  };
+}
+
+export function formatExactINR(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  const clean2 = Math.round(safe * 100) / 100;
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(clean2 === 0 ? 0 : clean2);
+}
+
+export function formatExactNumberIN(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  const clean2 = Math.round(safe * 100) / 100;
+  return new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(clean2 === 0 ? 0 : clean2);
+}
+
 export function formatINR(value: number): string {
   const rounded = roundFigureValue(value, activeFigureRoundMode);
-  const decimals = activeFigureRoundMode === 'exact' ? 2 : 0;
+  const decimals = isAllFiguresRoundMode(activeFigureRoundMode) ? 0 : 2;
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
@@ -163,7 +254,27 @@ export function formatINR(value: number): string {
 
 export function formatNumberIN(value: number): string {
   const rounded = roundFigureValue(value, activeFigureRoundMode);
-  const decimals = activeFigureRoundMode === 'exact' ? 2 : 0;
+  const decimals = isAllFiguresRoundMode(activeFigureRoundMode) ? 0 : 2;
+  return new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(rounded);
+}
+
+export function formatGrandTotalINR(value: number): string {
+  const rounded = roundGrandTotalValue(value, activeFigureRoundMode);
+  const decimals = activeFigureRoundMode !== 'exact' ? 0 : 2;
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(rounded);
+}
+
+export function formatGrandTotalNumberIN(value: number): string {
+  const rounded = roundGrandTotalValue(value, activeFigureRoundMode);
+  const decimals = activeFigureRoundMode !== 'exact' ? 0 : 2;
   return new Intl.NumberFormat('en-IN', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -234,6 +345,19 @@ function integerToIndianWords(num: number): string {
 
 export function amountToIndianWords(amount: number): string {
   const rounded = roundFigureValue(amount, activeFigureRoundMode);
+  const safe = Math.max(0, Math.round(rounded * 100) / 100);
+  const rupees = Math.floor(safe);
+  const paise = Math.round((safe - rupees) * 100);
+
+  const rupeeText = `Rupees ${integerToIndianWords(rupees)}`;
+  if (paise > 0) {
+    return `${rupeeText} and ${twoDigitsToWords(paise)} Paise Only`;
+  }
+  return `${rupeeText} Only`;
+}
+
+export function amountToGrandTotalWords(amount: number): string {
+  const rounded = roundGrandTotalValue(amount, activeFigureRoundMode);
   const safe = Math.max(0, Math.round(rounded * 100) / 100);
   const rupees = Math.floor(safe);
   const paise = Math.round((safe - rupees) * 100);

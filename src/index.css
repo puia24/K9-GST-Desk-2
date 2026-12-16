@@ -64,6 +64,24 @@
     text-rendering: optimizeLegibility;
   }
 
+  @media screen and (min-width: 1280px) and (min-height: 760px) {
+    html {
+      font-size: 16.5px;
+    }
+  }
+
+  @media screen and (min-width: 1440px) and (min-height: 820px) {
+    html {
+      font-size: 17.5px;
+    }
+  }
+
+  @media screen and (min-width: 1720px) and (min-height: 900px) {
+    html {
+      font-size: 18.5px;
+    }
+  }
+
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
@@ -97,6 +115,18 @@
   box-shadow: var(--k9-shadow);
 }
 
+input[type='number'].no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type='number'].no-spinner::-webkit-inner-spin-button,
+input[type='number'].no-spinner::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  display: none;
+  margin: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -117,6 +147,9 @@
 
   html,
   body {
+    font-size: 16px !important;
+    height: auto !important;
+    overflow: visible !important;
     background: #ffffff !important;
     color: #000000 !important;
   }

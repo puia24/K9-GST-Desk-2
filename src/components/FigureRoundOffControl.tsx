@@ -4,9 +4,12 @@ import { useFigureRounding } from '../hooks/useFigureRounding';
 
 const ROUND_OPTIONS: { value: FigureRoundMode; label: string }[] = [
   { value: 'exact', label: 'Off (.00)' },
-  { value: 'nearest', label: 'Nearest ₹1' },
-  { value: 'ceil', label: 'Round Up ₹1' },
-  { value: 'floor', label: 'Round Down ₹1' },
+  { value: 'grand_nearest', label: 'Grand Total Only (Nearest ₹1)' },
+  { value: 'grand_ceil', label: 'Grand Total Only (Up ₹1)' },
+  { value: 'grand_floor', label: 'Grand Total Only (Down ₹1)' },
+  { value: 'nearest', label: 'All Figures (Nearest ₹1)' },
+  { value: 'ceil', label: 'All Figures (Up ₹1)' },
+  { value: 'floor', label: 'All Figures (Down ₹1)' },
 ];
 
 export function FigureRoundOffControl({ id }: { id?: string }) {

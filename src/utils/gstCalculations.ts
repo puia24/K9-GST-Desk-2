@@ -81,6 +81,73 @@ export function calculateTaxSplit(
   );
 }
 
+export function calculateLineItemFromMrp(
+  qty: number,
+  rateInclGst: number,
+  gstRate: GstRate,
+  isInterState: boolean,
+  isComposition = false
+): {
+  gross: number;
+  taxable: number;
+  unitExGst: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  totalTax: number;
+  totalAmount: number;
+} {
+  const safeQty = Math.max(0, Number(qty) || 0);
+  const safeMrp = Math.max(0, Number(rateInclGst) || 0);
+  const gross = round2(safeQty * safeMrp);
+
+  if (isComposition || gstRate <= 0) {
+    return {
+      gross,
+      taxable: gross,
+      unitExGst: safeQty > 0 ? round2(gross / safeQty) : round2(safeMrp),
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      totalTax: 0,
+      totalAmount: gross,
+    };
+  }
+
+  const taxable = round2(gross / (1 + gstRate / 100));
+  const unitExGst =
+    safeQty > 0
+      ? round2(taxable / safeQty)
+      : round2(safeMrp / (1 + gstRate / 100));
+  const totalTax = round2(gross - taxable);
+
+  if (isInterState) {
+    return {
+      gross,
+      taxable,
+      unitExGst,
+      cgst: 0,
+      sgst: 0,
+      igst: totalTax,
+      totalTax,
+      totalAmount: gross,
+    };
+  }
+
+  const cgst = round2(totalTax / 2);
+  const sgst = round2(totalTax - cgst);
+  return {
+    gross,
+    taxable,
+    unitExGst,
+    cgst,
+    sgst,
+    igst: 0,
+    totalTax,
+    totalAmount: gross,
+  };
+}
+
 /**
  * Returns individual tax slab rows for an invoice.
  * Supports multi-slab ledger entries, line-item invoices, and legacy single-rate invoices.
@@ -92,6 +159,30 @@ export function getInvoiceTaxSlabs(inv: GstInvoice): InvoiceTaxSlab[] {
 
   if (inv.lineItems && inv.lineItems.length > 0) {
     return inv.lineItems.map((item) => {
+      if (item.mrp !== undefined && item.mrp > 0 && item.gstRate > 0) {
+        const mrpCalc = calculateLineItemFromMrp(
+          item.quantity,
+          item.mrp,
+          item.gstRate,
+          inv.isInterState,
+          false
+        );
+        if (Math.abs(mrpCalc.taxable - round2(item.taxableValue)) <= 0.01) {
+          return {
+            id: item.id,
+            gstRate: item.gstRate,
+            hsnCode: item.hsnSac || inv.hsnCode || '9997',
+            description: item.description,
+            taxableValue: mrpCalc.taxable,
+            cgst: mrpCalc.cgst,
+            sgst: mrpCalc.sgst,
+            igst: mrpCalc.igst,
+            totalTax: mrpCalc.totalTax,
+            totalAmount: mrpCalc.totalAmount,
+          };
+        }
+      }
+
       const split = calculateTaxSplitByRegime(
         item.taxableValue,
         item.gstRate,

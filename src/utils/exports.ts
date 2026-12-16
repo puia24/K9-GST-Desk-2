@@ -2,11 +2,17 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import {
-  amountToIndianWords,
+  amountToGrandTotalWords,
+  formatExactNumberIN,
+  formatGrandTotalNumberIN,
   formatNumberIN,
   getActiveFigureRoundMode,
+  getFigureRoundRuleLabel,
+  getGrandTotalRoundOff,
+  isAllFiguresRoundMode,
   roundFigureValue,
 } from '../data/indianStates';
+import { resolveSupplierDetails } from '../data/supplierConfig';
 import {
   Cmp08Summary,
   Gstr7MonthlySummary,
@@ -19,6 +25,7 @@ import {
   calculateTaxSplitByRegime,
   getInvoiceRateBuckets,
   getInvoiceTaxSlabs,
+  round2,
 } from './gstCalculations';
 import { formatExpiryDisplay } from './pharmacyUtils';
 
@@ -51,9 +58,9 @@ function exportAmount(val: number): number {
 
 function exportCsvAmount(val: number): string {
   const rounded = roundFigureValue(val);
-  return getActiveFigureRoundMode() === 'exact'
-    ? rounded.toFixed(2)
-    : String(rounded);
+  return isAllFiguresRoundMode(getActiveFigureRoundMode())
+    ? String(rounded)
+    : rounded.toFixed(2);
 }
 
 function computeNetCashAfterTds(
@@ -734,6 +741,7 @@ export function exportTaxInvoicePdf(
   const innerR = pageW - outerM - (isA5 ? 3 : 4);
   const midX = pageW / 2;
 
+  const supplier = resolveSupplierDetails(shop);
   const isPurchase = invoice.category === 'PURCHASE_B2B';
   const isCompositionSupply =
     shop.registrationType === 'COMPOSITION' && !isPurchase;
@@ -807,28 +815,28 @@ export function exportTaxInvoicePdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isA5 ? 9.5 : 11.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(shop.shopName.toUpperCase(), innerL, sellerY);
+  doc.text(supplier.shopName.toUpperCase(), innerL, sellerY);
   sellerY += isA5 ? 3.8 : 4.6;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(isA5 ? 7 : 8.5);
   doc.setTextColor(51, 65, 85);
   const addressLines = doc.splitTextToSize(
-    shop.address || `${shop.stateName} (${shop.stateCode})`,
+    supplier.address || `${supplier.stateName} (${supplier.stateCode})`,
     sellerTextWidth
   );
   doc.text(addressLines, innerL, sellerY);
   sellerY += addressLines.length * (isA5 ? 3.1 : 3.8) + 0.5;
 
   doc.text(
-    `GSTIN: ${shop.gstin}  |  State: ${shop.stateName} (${shop.stateCode})`,
+    `GSTIN: ${supplier.gstin}  |  State: ${supplier.stateName} (${supplier.stateCode})`,
     innerL,
     sellerY
   );
   sellerY += isA5 ? 3.4 : 4.2;
 
-  if (shop.phone) {
-    doc.text(`Phone: ${shop.phone}`, innerL, sellerY);
+  if (supplier.phone) {
+    doc.text(`Phone: ${supplier.phone}`, innerL, sellerY);
     sellerY += isA5 ? 3.4 : 4.2;
   }
 
@@ -976,15 +984,12 @@ export function exportTaxInvoicePdf(
     }
   }
 
-  const getDisplayMrp = (item: (typeof items)[number]) => {
-    if ('mrp' in item && typeof item.mrp === 'number' && item.mrp > 0) {
-      return item.mrp;
-    }
-    if (isCompositionSupply || item.gstRate <= 0) {
-      return item.ratePerUnit;
-    }
-    return Math.round(item.ratePerUnit * (1 + item.gstRate / 100) * 100) / 100;
-  };
+  const getUnitExGstRate = (item: (typeof items)[number]) =>
+    item.ratePerUnit > 0
+      ? item.ratePerUnit
+      : item.quantity > 0
+        ? round2(item.taxableValue / item.quantity)
+        : 0;
 
   const tableStartY = buyerY + 2;
   const tableMargin = { left: innerL, right: outerM + (isA5 ? 3 : 4) };
@@ -1129,8 +1134,9 @@ export function exportTaxInvoicePdf(
             ],
           ]
         : [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'Rate (Rs.)', 'Amount (Rs.)']],
-      body: items.map((item, idx) =>
-        isPharmacyInvoice
+      body: items.map((item, idx) => {
+        const unitExGst = getUnitExGstRate(item);
+        return isPharmacyInvoice
           ? [
               String(idx + 1),
               item.description,
@@ -1138,7 +1144,7 @@ export function exportTaxInvoicePdf(
               item.expiryDate ? formatExpiryDisplay(item.expiryDate) : '-',
               item.hsnSac || '-',
               `${item.quantity} ${item.unit}`,
-              formatNumberIN(getDisplayMrp(item)),
+              formatNumberIN(unitExGst),
               formatNumberIN(item.taxableValue),
             ]
           : [
@@ -1146,10 +1152,10 @@ export function exportTaxInvoicePdf(
               item.description,
               item.hsnSac || '-',
               `${item.quantity} ${item.unit}`,
-              formatNumberIN(getDisplayMrp(item)),
+              formatNumberIN(unitExGst),
               formatNumberIN(item.taxableValue),
-            ]
-      ),
+            ];
+      }),
     });
   } else {
     autoTable(doc, {
@@ -1196,14 +1202,13 @@ export function exportTaxInvoicePdf(
               'HSN',
               'Qty',
               'Rate (Rs.)',
-              'Amount (Rs.)',
+              'Taxable (Rs.)',
               'GST %',
             ],
           ]
-        : [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'Rate (Rs.)', 'Amount (Rs.)', 'GST %']],
+        : [['#', 'Description of Goods / Services', 'HSN/SAC', 'Qty', 'Rate (Rs.)', 'Taxable (Rs.)', 'GST %']],
       body: items.map((item, idx) => {
-        const displayMrp = getDisplayMrp(item);
-        const lineAmount = Math.round(item.quantity * displayMrp * 100) / 100;
+        const unitExGst = getUnitExGstRate(item);
         return isPharmacyInvoice
           ? [
               String(idx + 1),
@@ -1212,8 +1217,8 @@ export function exportTaxInvoicePdf(
               item.expiryDate ? formatExpiryDisplay(item.expiryDate) : '-',
               item.hsnSac || '-',
               `${item.quantity} ${item.unit}`,
-              formatNumberIN(displayMrp),
-              formatNumberIN(lineAmount),
+              formatNumberIN(unitExGst),
+              formatNumberIN(item.taxableValue),
               `${item.gstRate}%`,
             ]
           : [
@@ -1221,8 +1226,8 @@ export function exportTaxInvoicePdf(
               item.description,
               item.hsnSac || '-',
               `${item.quantity} ${item.unit}`,
-              formatNumberIN(displayMrp),
-              formatNumberIN(lineAmount),
+              formatNumberIN(unitExGst),
+              formatNumberIN(item.taxableValue),
               `${item.gstRate}%`,
             ];
       }),
@@ -1236,6 +1241,26 @@ export function exportTaxInvoicePdf(
   const totalBillValue = isCompositionSupply
     ? invoice.taxableValue
     : invoice.totalAmount;
+  const roundMode = getActiveFigureRoundMode();
+  const isRoundedGrandTotal = roundMode !== 'exact';
+  const pdfRoundRuleLabel = getFigureRoundRuleLabel(roundMode).replace(
+    '₹',
+    'Rs. '
+  );
+  const { roundOffDiff } = getGrandTotalRoundOff(totalBillValue, roundMode);
+  const roundOffRow: [string, string][] =
+    isRoundedGrandTotal || roundOffDiff !== 0
+      ? [
+          [
+            pdfRoundRuleLabel ? `Round Off (${pdfRoundRuleLabel})` : 'Round Off',
+            roundOffDiff > 0
+              ? `+Rs. ${formatExactNumberIN(roundOffDiff)}`
+              : roundOffDiff < 0
+                ? `-Rs. ${formatExactNumberIN(Math.abs(roundOffDiff))}`
+                : `Rs. ${formatExactNumberIN(0)}`,
+          ],
+        ]
+      : [];
 
   const totalsLeftMargin = isA5 ? 64 : 105;
 
@@ -1248,7 +1273,13 @@ export function exportTaxInvoicePdf(
       columnStyles: {
         1: { halign: 'right', fontStyle: 'bold' },
       },
-      body: [['Total Bill Value', `Rs. ${formatNumberIN(totalBillValue)}`]],
+      body: [
+        ...roundOffRow,
+        [
+          isRoundedGrandTotal ? 'Total Bill Value (Rounded)' : 'Total Bill Value',
+          `Rs. ${formatGrandTotalNumberIN(totalBillValue)}`,
+        ],
+      ],
     });
   } else {
     autoTable(doc, {
@@ -1275,7 +1306,13 @@ export function exportTaxInvoicePdf(
               [`SGST @ ${bucket.gstRate / 2}%`, `Rs. ${formatNumberIN(bucket.sgst)}`],
             ])),
         ['Total GST Tax', `Rs. ${formatNumberIN(invoice.totalTax)}`],
-        ['Grand Total Invoice Value', `Rs. ${formatNumberIN(invoice.totalAmount)}`],
+        ...roundOffRow,
+        [
+          isRoundedGrandTotal
+            ? 'Grand Total Invoice Value (Rounded)'
+            : 'Grand Total Invoice Value',
+          `Rs. ${formatGrandTotalNumberIN(totalBillValue)}`,
+        ],
       ],
     });
   }
@@ -1288,12 +1325,18 @@ export function exportTaxInvoicePdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isA5 ? 7 : 8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text('Amount Chargeable (in Words):', innerL, textCursorY);
+  doc.text(
+    isRoundedGrandTotal
+      ? 'Amount Chargeable (in Words - Rounded):'
+      : 'Amount Chargeable (in Words):',
+    innerL,
+    textCursorY
+  );
   textCursorY += isA5 ? 3.5 : 4.5;
 
   doc.setFont('helvetica', 'normal');
   const wordsLines = doc.splitTextToSize(
-    amountToIndianWords(totalBillValue),
+    amountToGrandTotalWords(totalBillValue),
     innerR - innerL
   );
   doc.text(wordsLines, innerL, textCursorY);
@@ -1326,7 +1369,7 @@ export function exportTaxInvoicePdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(isA5 ? 6.5 : 8);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Subject to ${shop.stateName} Jurisdiction`, innerL, footerTopY + 3);
+  doc.text(`Subject to ${supplier.stateName} Jurisdiction`, innerL, footerTopY + 3);
   if (isArmsInvoice) {
     doc.text(
       'Buyer Signature: ___________________',
@@ -1351,7 +1394,7 @@ export function exportTaxInvoicePdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isA5 ? 7 : 8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(`For ${shop.shopName}`, innerR, footerTopY + 4, { align: 'right' });
+  doc.text(`For ${supplier.shopName}`, innerR, footerTopY + 4, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.text('Authorized Signatory', innerR, footerTopY + (isA5 ? 16 : 19), {
     align: 'right',

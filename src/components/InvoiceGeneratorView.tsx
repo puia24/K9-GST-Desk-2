@@ -25,11 +25,21 @@ import {
   matchHsnAndRateForItem,
 } from '../data/hsnCatalog';
 import {
+  formatExactINR,
+  formatGrandTotalINR,
   formatINR,
+  getFigureRoundRuleLabel,
+  getGrandTotalRoundOff,
   getStateByCode,
   INDIAN_STATES,
   validateGstin,
 } from '../data/indianStates';
+import {
+  resolveSupplierDetails,
+  SupplierDetailsConfig,
+  writeLocalSupplierOverride,
+} from '../data/supplierConfig';
+import { useFigureRounding } from '../hooks/useFigureRounding';
 import {
   ArmsBuyerDetails,
   DEFAULT_GST_TAX_CONFIG,
@@ -44,7 +54,11 @@ import {
   exportSampleWholesalerInvoicePdf,
   exportTaxInvoicePdf,
 } from '../utils/exports';
-import { calculateTaxSplit, round2 } from '../utils/gstCalculations';
+import {
+  calculateLineItemFromMrp,
+  calculateTaxSplit,
+  round2,
+} from '../utils/gstCalculations';
 import {
   downloadClientOfflineExcel,
   downloadClientOfflineJson,
@@ -67,6 +81,10 @@ interface InvoiceGeneratorViewProps {
   invoices: GstInvoice[];
   pharmacyStock?: PharmacyStockItem[];
   gstTaxConfig?: GstTaxConfig;
+  onUpdateShop?: (
+    id: string,
+    patch: Partial<Omit<ShopClient, 'id' | 'createdAt'>>
+  ) => void;
   onSaveToSalesLedger: (
     invoice: Omit<GstInvoice, 'id' | 'createdAt'>
   ) => Promise<GstInvoice> | GstInvoice;
@@ -221,16 +239,6 @@ function ExpiryDropdown({
       </select>
     </div>
   );
-}
-
-function calcBaseRateFromMrp(
-  mrp: number,
-  gstRate: number,
-  isComposition: boolean
-): number {
-  if (!Number.isFinite(mrp) || mrp <= 0) return 0;
-  if (isComposition || gstRate <= 0) return round2(mrp);
-  return round2(mrp / (1 + gstRate / 100));
 }
 
 function calcMrpFromBaseRate(
@@ -431,6 +439,7 @@ export function InvoiceGeneratorView({
   invoices,
   pharmacyStock = [],
   gstTaxConfig = DEFAULT_GST_TAX_CONFIG,
+  onUpdateShop,
   onSaveToSalesLedger,
   onUpsertPharmacyStock,
   onDeletePharmacyStock,
@@ -443,6 +452,40 @@ export function InvoiceGeneratorView({
   syncingOffline = false,
   onSyncOfflineNow,
 }: InvoiceGeneratorViewProps) {
+  const { roundMode } = useFigureRounding();
+  const [supplierDetails, setSupplierDetails] = useState<SupplierDetailsConfig>(() =>
+    resolveSupplierDetails(shop)
+  );
+  const [editingSupplier, setEditingSupplier] = useState(false);
+  const [supplierNotice, setSupplierNotice] = useState('');
+
+  useEffect(() => {
+    setSupplierDetails(resolveSupplierDetails(shop));
+    setEditingSupplier(false);
+    setSupplierNotice('');
+  }, [
+    shop?.id,
+    shop?.shopName,
+    shop?.address,
+    shop?.gstin,
+    shop?.stateCode,
+    shop?.stateName,
+    shop?.phone,
+  ]);
+
+  const effectiveShop = useMemo<ShopClient | null>(() => {
+    if (!shop) return null;
+    return {
+      ...shop,
+      shopName: supplierDetails.shopName,
+      address: supplierDetails.address,
+      gstin: supplierDetails.gstin,
+      stateCode: supplierDetails.stateCode,
+      stateName: supplierDetails.stateName,
+      phone: supplierDetails.phone,
+    };
+  }, [shop, supplierDetails]);
+
   const activeRates = useMemo(
     () =>
       gstTaxConfig.activeRates.length > 0
@@ -717,29 +760,53 @@ export function InvoiceGeneratorView({
       prev.map((item) => {
         if (item.id !== id) return item;
         const next = { ...item, ...effectivePatch };
+        const effectiveRate = isComposition ? 0 : next.gstRate;
+        const source =
+          priceSourceRef.current[id] ??
+          (next.mrp !== undefined && next.mrp > 0 ? 'mrp' : 'rate');
+
         if (
           effectivePatch.gstRate !== undefined &&
           effectivePatch.ratePerUnit === undefined &&
           effectivePatch.mrp === undefined
         ) {
-          const effectiveRate = isComposition ? 0 : next.gstRate;
-          const source =
-            priceSourceRef.current[id] ??
-            (item.mrp !== undefined && item.mrp > 0 ? 'mrp' : 'rate');
           if (source === 'mrp' && next.mrp !== undefined && next.mrp > 0) {
-            next.ratePerUnit = calcBaseRateFromMrp(
+            const mrpCalc = calculateLineItemFromMrp(
+              Number(next.quantity) || 0,
               next.mrp,
               effectiveRate,
+              false,
               isComposition
             );
-          } else if (source === 'rate' && next.ratePerUnit > 0) {
+            next.ratePerUnit = mrpCalc.unitExGst;
+            next.taxableValue = mrpCalc.taxable;
+            return next;
+          }
+          if (source === 'rate' && next.ratePerUnit > 0) {
             next.mrp = calcMrpFromBaseRate(
               next.ratePerUnit,
               effectiveRate,
               isComposition
             );
           }
+        } else if (
+          source === 'mrp' &&
+          next.mrp !== undefined &&
+          next.mrp > 0 &&
+          effectivePatch.ratePerUnit === undefined
+        ) {
+          const mrpCalc = calculateLineItemFromMrp(
+            Number(next.quantity) || 0,
+            next.mrp,
+            effectiveRate,
+            false,
+            isComposition
+          );
+          next.ratePerUnit = mrpCalc.unitExGst;
+          next.taxableValue = mrpCalc.taxable;
+          return next;
         }
+
         next.taxableValue = round2(
           (Number(next.quantity) || 0) * (Number(next.ratePerUnit) || 0)
         );
@@ -761,16 +828,18 @@ export function InvoiceGeneratorView({
       prev.map((item) => {
         if (item.id !== id) return item;
         const effectiveRate = isComposition ? 0 : item.gstRate;
-        const ratePerUnit = calcBaseRateFromMrp(
+        const mrpCalc = calculateLineItemFromMrp(
+          Number(item.quantity) || 0,
           parsed,
           effectiveRate,
+          false,
           isComposition
         );
         return {
           ...item,
           mrp: parsed,
-          ratePerUnit,
-          taxableValue: round2((Number(item.quantity) || 0) * ratePerUnit),
+          ratePerUnit: mrpCalc.unitExGst,
+          taxableValue: mrpCalc.taxable,
         };
       })
     );
@@ -897,17 +966,8 @@ export function InvoiceGeneratorView({
           (currentRow?.mrp === undefined || currentRow.mrp <= 0) &&
           (currentRow?.ratePerUnit ?? 0) <= 0
         ) {
-          const effGstRate =
-            patch.gstRate !== undefined
-              ? patch.gstRate
-              : (currentRow?.gstRate ?? 5);
           priceSourceRef.current[id] = 'mrp';
           patch.mrp = matched.rateInclGst;
-          patch.ratePerUnit = calcBaseRateFromMrp(
-            matched.rateInclGst,
-            effGstRate,
-            isComposition
-          );
         }
         setBatchAutoRowId(id);
       } else if (batchAutoRowId === id) {
@@ -924,11 +984,6 @@ export function InvoiceGeneratorView({
     manualOverridesRef.current[id] = {};
     priceSourceRef.current[id] = 'mrp';
     const effectiveRate = isComposition ? 0 : stockItem.gstRate;
-    const baseRate = calcBaseRateFromMrp(
-      stockItem.rateInclGst,
-      effectiveRate,
-      isComposition
-    );
     updateItem(
       id,
       {
@@ -940,7 +995,7 @@ export function InvoiceGeneratorView({
         gstRate: effectiveRate,
         unit: stockItem.unit,
         mrp: stockItem.rateInclGst > 0 ? stockItem.rateInclGst : undefined,
-        ratePerUnit: baseRate,
+        ...(stockItem.rateInclGst <= 0 ? { ratePerUnit: 0 } : {}),
       },
       false
     );
@@ -981,9 +1036,11 @@ export function InvoiceGeneratorView({
     }
 
     const effectiveRate = isComposition ? 0 : stockItem.gstRate;
-    const baseRate = calcBaseRateFromMrp(
+    const mrpCalc = calculateLineItemFromMrp(
+      1,
       stockItem.rateInclGst,
       effectiveRate,
+      false,
       isComposition
     );
     const newId = `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1000,8 +1057,8 @@ export function InvoiceGeneratorView({
         quantity: 1,
         unit: stockItem.unit,
         mrp: stockItem.rateInclGst > 0 ? stockItem.rateInclGst : undefined,
-        ratePerUnit: baseRate,
-        taxableValue: baseRate,
+        ratePerUnit: mrpCalc.unitExGst,
+        taxableValue: mrpCalc.taxable,
         gstRate: effectiveRate,
       },
     ]);
@@ -1209,10 +1266,10 @@ export function InvoiceGeneratorView({
     }
   };
 
-  const shopStateCode = shop?.stateCode ?? '15';
+  const shopStateCode = supplierDetails.stateCode || shop?.stateCode || '15';
   const buyerState = getStateByCode(buyerStateCode) ?? {
     code: shopStateCode,
-    name: shop?.stateName ?? 'Mizoram',
+    name: supplierDetails.stateName || shop?.stateName || 'Mizoram',
   };
 
   const aggregated = useMemo(() => {
@@ -1220,25 +1277,45 @@ export function InvoiceGeneratorView({
     let totalCgst = 0;
     let totalSgst = 0;
     let totalIgst = 0;
+    const isInterState = buyerStateCode !== shopStateCode;
 
     for (const item of items) {
       totalTaxable = round2(totalTaxable + item.taxableValue);
       if (!isComposition) {
-        const split = calculateTaxSplit(
-          item.taxableValue,
-          item.gstRate,
-          shopStateCode,
-          buyerStateCode
-        );
-        totalCgst = round2(totalCgst + split.cgst);
-        totalSgst = round2(totalSgst + split.sgst);
-        totalIgst = round2(totalIgst + split.igst);
+        const hasMrp = item.mrp !== undefined && item.mrp > 0;
+        const mrpCalc = hasMrp
+          ? calculateLineItemFromMrp(
+              item.quantity,
+              item.mrp!,
+              item.gstRate,
+              isInterState,
+              false
+            )
+          : null;
+
+        if (
+          mrpCalc &&
+          Math.abs(mrpCalc.taxable - round2(item.taxableValue)) <= 0.01
+        ) {
+          totalCgst = round2(totalCgst + mrpCalc.cgst);
+          totalSgst = round2(totalSgst + mrpCalc.sgst);
+          totalIgst = round2(totalIgst + mrpCalc.igst);
+        } else {
+          const split = calculateTaxSplit(
+            item.taxableValue,
+            item.gstRate,
+            shopStateCode,
+            buyerStateCode
+          );
+          totalCgst = round2(totalCgst + split.cgst);
+          totalSgst = round2(totalSgst + split.sgst);
+          totalIgst = round2(totalIgst + split.igst);
+        }
       }
     }
     const totalTax = isComposition ? 0 : round2(totalCgst + totalSgst + totalIgst);
     const totalAmount = round2(totalTaxable + totalTax);
     const primaryRate = isComposition ? 0 : (items[0]?.gstRate ?? 18);
-    const isInterState = buyerStateCode !== shopStateCode;
 
     return {
       totalTaxable,
@@ -1443,8 +1520,8 @@ export function InvoiceGeneratorView({
   return (
     <div className="space-y-6">
       {/* Top Toolbar */}
-      <div className="no-print flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
-        <div>
+      <div className="no-print flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {isComposition
               ? 'Printable Bill of Supply Generator'
@@ -1454,10 +1531,11 @@ export function InvoiceGeneratorView({
                   ? 'Pharmacy GST Invoice & Stock Generator'
                   : 'Printable GST Invoice Generator'}
           </h1>
-          <div className="mt-1 text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="mt-1 text-[13px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
-              {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
-              {shop.stateName} ({shop.stateCode}) ·{' '}
+              {supplierDetails.shopName} ·{' '}
+              <span className="font-mono">{supplierDetails.gstin}</span> ·{' '}
+              {supplierDetails.stateName} ({supplierDetails.stateCode}) ·{' '}
               {isComposition
                 ? 'Composition Scheme (1%)'
                 : shop.registrationType === 'GOVT_TDS'
@@ -1479,12 +1557,12 @@ export function InvoiceGeneratorView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
           {shopInvoices.length > 0 && (
             <select
               defaultValue=""
               onChange={(e) => e.target.value && loadExistingInvoice(e.target.value)}
-              className="w-full sm:w-auto max-w-full px-3 py-2 text-xs font-medium bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer"
+              className="w-full sm:w-auto max-w-[230px] px-3 py-2 text-xs font-medium bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer"
             >
               <option value="" disabled>
                 Load Existing Sales Invoice...
@@ -1563,7 +1641,9 @@ export function InvoiceGeneratorView({
 
           <button
             type="button"
-            onClick={() => exportTaxInvoicePdf(shop, previewInvoice, paperSize)}
+            onClick={() =>
+              exportTaxInvoicePdf(effectiveShop ?? shop, previewInvoice, paperSize)
+            }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
@@ -2104,7 +2184,7 @@ export function InvoiceGeneratorView({
       {/* Builder Controls */}
       <div className="no-print k9-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             {isComposition
               ? 'Bill of Supply Details & Line Items'
               : 'Invoice Details & Line Items'}
@@ -2140,14 +2220,204 @@ export function InvoiceGeneratorView({
           )}
         </div>
 
+        {/* Supplier Details Verification & Quick Edit (Single Central Config) */}
+        <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/50 px-3.5 py-2.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Supplier:
+              </span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                {supplierDetails.shopName}
+              </span>
+              <span className="text-slate-400">·</span>
+              <span>{supplierDetails.address}</span>
+              <span className="text-slate-400">·</span>
+              <span className="font-mono">
+                GSTIN: {supplierDetails.gstin || '—'}
+              </span>
+              <span className="text-slate-400">·</span>
+              <span>
+                {supplierDetails.stateName} ({supplierDetails.stateCode})
+              </span>
+              {supplierDetails.phone && (
+                <>
+                  <span className="text-slate-400">·</span>
+                  <span className="font-mono">Ph: {supplierDetails.phone}</span>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSupplierNotice('');
+                setEditingSupplier((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-teal-800 dark:text-teal-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:border-teal-600 cursor-pointer shrink-0"
+            >
+              <Edit3 className="w-3 h-3" />
+              {editingSupplier ? 'Close Supplier Edit' : 'Edit Supplier'}
+            </button>
+          </div>
+
+          {supplierNotice && (
+            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              {supplierNotice}
+            </div>
+          )}
+
+          {editingSupplier && (
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-700 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Supplier Name
+                </label>
+                <input
+                  type="text"
+                  value={supplierDetails.shopName}
+                  onChange={(e) =>
+                    setSupplierDetails((prev) => ({
+                      ...prev,
+                      shopName: e.target.value,
+                    }))
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Supplier Address
+                </label>
+                <input
+                  type="text"
+                  value={supplierDetails.address}
+                  onChange={(e) =>
+                    setSupplierDetails((prev) => ({
+                      ...prev,
+                      address: e.target.value,
+                    }))
+                  }
+                  placeholder="Republic Venghlun"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Supplier GSTIN
+                </label>
+                <input
+                  type="text"
+                  maxLength={15}
+                  value={supplierDetails.gstin}
+                  onChange={(e) => {
+                    const upper = e.target.value
+                      .toUpperCase()
+                      .replace(/[^A-Z0-9]/g, '')
+                      .slice(0, 15);
+                    const matchedState =
+                      upper.length >= 2 ? getStateByCode(upper.slice(0, 2)) : undefined;
+                    setSupplierDetails((prev) => ({
+                      ...prev,
+                      gstin: upper,
+                      ...(matchedState
+                        ? {
+                            stateCode: matchedState.code,
+                            stateName: matchedState.name,
+                          }
+                        : {}),
+                    }));
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Supplier Phone
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={supplierDetails.phone}
+                  onChange={(e) =>
+                    setSupplierDetails((prev) => ({
+                      ...prev,
+                      phone: e.target.value,
+                    }))
+                  }
+                  placeholder="+91 ..."
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Supplier State
+                </label>
+                <select
+                  value={supplierDetails.stateCode}
+                  onChange={(e) => {
+                    const st = getStateByCode(e.target.value);
+                    setSupplierDetails((prev) => ({
+                      ...prev,
+                      stateCode: e.target.value,
+                      stateName: st?.name ?? prev.stateName,
+                    }));
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
+                >
+                  {INDIAN_STATES.map((st) => (
+                    <option key={st.code} value={st.code}>
+                      {st.code} — {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-end justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    writeLocalSupplierOverride(shop.id, null);
+                    const reset = resolveSupplierDetails(shop, {});
+                    setSupplierDetails(reset);
+                    setSupplierNotice('Reset supplier details to shop profile.');
+                  }}
+                  className="px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleaned: SupplierDetailsConfig = {
+                      shopName: supplierDetails.shopName.trim() || shop.shopName,
+                      address: supplierDetails.address.trim() || shop.address,
+                      gstin: supplierDetails.gstin.trim().toUpperCase(),
+                      stateCode: supplierDetails.stateCode || shop.stateCode,
+                      stateName: supplierDetails.stateName || shop.stateName,
+                      phone: supplierDetails.phone.trim(),
+                    };
+                    setSupplierDetails(cleaned);
+                    writeLocalSupplierOverride(shop.id, cleaned);
+                    onUpdateShop?.(shop.id, cleaned);
+                    setEditingSupplier(false);
+                    setSupplierNotice('Supplier details updated and applied to invoice preview & PDF.');
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 cursor-pointer"
+                >
+                  Save Supplier
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div
           className={`grid grid-cols-1 sm:grid-cols-2 ${
             isComposition ? 'lg:grid-cols-4' : 'lg:grid-cols-5'
-          } gap-3`}
+          } gap-3.5`}
         >
           <div>
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300">
                 {isComposition ? 'Bill No' : 'Invoice No'}
               </label>
               <button
@@ -2156,7 +2426,7 @@ export function InvoiceGeneratorView({
                   setPrefixDraft(activeShopPrefix);
                   setEditingPrefix((prev) => !prev);
                 }}
-                className="text-[11px] font-mono text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                className="text-xs font-mono text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
                 title="Customize shop initials / invoice prefix"
               >
                 Prefix: {activeShopPrefix}
@@ -2170,18 +2440,18 @@ export function InvoiceGeneratorView({
                 setJustSavedInvoiceNo(null);
                 setInvoiceNo(e.target.value);
               }}
-              className={`w-full px-2.5 py-1.5 text-xs font-mono border rounded-md ${
+              className={`w-full px-3 py-2 text-[13px] font-mono border rounded-md ${
                 isDuplicateInvoiceNo && !isJustSavedCurrent
                   ? 'border-amber-400 dark:border-amber-600'
                   : 'border-slate-300 dark:border-slate-700'
               }`}
             />
             {isJustSavedCurrent ? (
-              <div className="mt-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+              <div className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                 Saved — click New Invoice for next bill
               </div>
             ) : isDuplicateInvoiceNo ? (
-              <div className="mt-1 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+              <div className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
                 Invoice No already saved (change number or click New Invoice)
               </div>
             ) : null}
@@ -2193,12 +2463,12 @@ export function InvoiceGeneratorView({
                   value={prefixDraft}
                   onChange={(e) => setPrefixDraft(normalizeCustomPrefix(e.target.value))}
                   placeholder={autoShopPrefix}
-                  className="w-24 px-2 py-1 text-[11px] font-mono uppercase border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
+                  className="w-24 px-2 py-1 text-xs font-mono uppercase border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-800"
                 />
                 <button
                   type="button"
                   onClick={() => applyCustomPrefix(prefixDraft)}
-                  className="px-2 py-1 text-[11px] font-semibold text-white bg-teal-600 rounded hover:bg-teal-700 cursor-pointer"
+                  className="px-2 py-1 text-xs font-semibold text-white bg-teal-600 rounded hover:bg-teal-700 cursor-pointer"
                 >
                   Apply
                 </button>
@@ -2206,7 +2476,7 @@ export function InvoiceGeneratorView({
                   <button
                     type="button"
                     onClick={() => applyCustomPrefix('')}
-                    className="px-1.5 py-1 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    className="px-1.5 py-1 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
                   >
                     Auto
                   </button>
@@ -2215,18 +2485,18 @@ export function InvoiceGeneratorView({
             )}
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               {isComposition ? 'Bill Date' : 'Invoice Date'}
             </label>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded-md"
+              className="w-full px-3 py-2 text-[13px] font-mono border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               Buyer / Customer Name
             </label>
             <input
@@ -2234,12 +2504,12 @@ export function InvoiceGeneratorView({
               value={buyerName}
               onChange={(e) => setBuyerName(e.target.value)}
               placeholder={isArmsDealer ? 'License Holder / Buyer Name' : 'Buyer Name'}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md"
+              className="w-full px-3 py-2 text-[13px] border border-slate-300 dark:border-slate-700 rounded-md placeholder:text-slate-400"
             />
           </div>
           {!isComposition && (
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                 Buyer GSTIN
               </label>
               <input
@@ -2248,18 +2518,18 @@ export function InvoiceGeneratorView({
                 value={buyerGstin}
                 onChange={(e) => handleBuyerGstinChange(e.target.value)}
                 placeholder={supplyMode === 'SALES_B2C' ? 'Unregistered' : '15-char GSTIN'}
-                className="w-full px-2.5 py-1.5 text-xs font-mono uppercase border border-slate-300 dark:border-slate-700 rounded-md disabled:bg-slate-100 dark:disabled:bg-slate-800/60"
+                className="w-full px-3 py-2 text-[13px] font-mono uppercase border border-slate-300 dark:border-slate-700 rounded-md disabled:bg-slate-100 dark:disabled:bg-slate-800/60 placeholder:text-slate-400"
               />
             </div>
           )}
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               Place of Supply
             </label>
             <select
               value={buyerStateCode}
               onChange={(e) => setBuyerStateCode(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
+              className="w-full px-3 py-2 text-[13px] border border-slate-300 dark:border-slate-700 rounded-md cursor-pointer"
             >
               {INDIAN_STATES.map((st) => (
                 <option key={st.code} value={st.code}>
@@ -2271,9 +2541,9 @@ export function InvoiceGeneratorView({
         </div>
 
         {/* Buyer Address & Contact Phone (All Shops) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div className="sm:col-span-2">
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               Buyer / Customer Address
             </label>
             <input
@@ -2282,11 +2552,11 @@ export function InvoiceGeneratorView({
               value={buyerAddress}
               onChange={(e) => setBuyerAddress(e.target.value)}
               placeholder="House No, Locality / Veng, Town / District, State"
-              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              className="w-full px-3 py-2 text-[13px] bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md placeholder:text-slate-400"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
               Buyer Contact Phone
             </label>
             <input
@@ -2295,7 +2565,7 @@ export function InvoiceGeneratorView({
               value={buyerPhone}
               onChange={(e) => setBuyerPhone(e.target.value)}
               placeholder="+91 94361 ..."
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              className="w-full px-3 py-2 text-[13px] font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md placeholder:text-slate-400"
             />
           </div>
         </div>
@@ -2448,9 +2718,9 @@ export function InvoiceGeneratorView({
           <table
             className={`w-full ${
               isArmsDealer || isPharmacy ? 'min-w-[1000px]' : 'min-w-[780px]'
-            } text-xs`}
+            } text-[13px]`}
           >
-            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+            <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">
                   {isArmsDealer
@@ -2552,7 +2822,7 @@ export function InvoiceGeneratorView({
                               ? 'e.g. IVF Normal Saline 500ml, Paracetamol 650...'
                               : 'Type item name (auto-fills HSN & GST %)...'
                         }
-                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                        className="w-full px-2.5 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 placeholder:text-slate-400"
                       />
                     </td>
                     {isArmsDealer && (
@@ -2570,7 +2840,7 @@ export function InvoiceGeneratorView({
                               )
                             }
                             placeholder=".32 / 12 Bore"
-                            className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
+                            className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] font-mono"
                           />
                         </td>
                         <td className="px-2 py-1.5">
@@ -2586,7 +2856,7 @@ export function InvoiceGeneratorView({
                               )
                             }
                             placeholder="e.g. FG-48219"
-                            className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
+                            className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] font-mono"
                           />
                         </td>
                       </>
@@ -2610,7 +2880,7 @@ export function InvoiceGeneratorView({
                               handleBatchNoChange(item.id, e.target.value)
                             }
                             placeholder="Batch No."
-                            className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono uppercase"
+                            className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] font-mono uppercase"
                           />
                           {matchedStock && (
                             <div
@@ -2677,7 +2947,7 @@ export function InvoiceGeneratorView({
                                 ? '3004'
                                 : 'Auto'
                           }
-                          className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono"
+                          className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] font-mono"
                         />
                         {autoMatchedRowId === item.id && item.hsnSac && (
                           <span
@@ -2694,10 +2964,16 @@ export function InvoiceGeneratorView({
                         type="number"
                         min="1"
                         value={item.quantity}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                            e.preventDefault();
+                          }
+                        }}
                         onChange={(e) =>
                           updateItem(item.id, { quantity: Number(e.target.value) || 0 })
                         }
-                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
+                        className="no-spinner appearance-none w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] font-mono text-right"
                       />
                     </td>
                     <td className="px-2 py-1.5">
@@ -2705,7 +2981,7 @@ export function InvoiceGeneratorView({
                         type="text"
                         value={item.unit}
                         onChange={(e) => updateItem(item.id, { unit: e.target.value })}
-                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs"
+                        className="w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px]"
                       />
                     </td>
                     <td className="px-2 py-1.5">
@@ -2714,10 +2990,16 @@ export function InvoiceGeneratorView({
                         min="0"
                         step="0.01"
                         value={item.mrp ?? ''}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                            e.preventDefault();
+                          }
+                        }}
                         onChange={(e) => handleMrpChange(item.id, e.target.value)}
                         placeholder="Rate"
                         title="Enter Rate (inclusive of GST) to auto-fill ex-GST Price"
-                        className="w-full px-2 py-1 border border-teal-200 dark:border-teal-800/80 bg-teal-50/30 dark:bg-teal-950/30 rounded text-xs font-mono text-right focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+                        className="no-spinner appearance-none w-full px-2 py-1.5 border border-teal-200 dark:border-teal-800/80 bg-teal-50/30 dark:bg-teal-950/30 rounded text-[13px] font-mono text-right focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
                       />
                     </td>
                     {!isComposition && (
@@ -2729,7 +3011,7 @@ export function InvoiceGeneratorView({
                               gstRate: Number(e.target.value),
                             })
                           }
-                          className="w-full px-1.5 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono cursor-pointer"
+                          className="w-full px-1.5 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] font-mono cursor-pointer"
                         >
                           {(activeRates.includes(item.gstRate)
                             ? activeRates
@@ -2748,12 +3030,18 @@ export function InvoiceGeneratorView({
                         min="0"
                         step="0.01"
                         value={item.ratePerUnit}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                            e.preventDefault();
+                          }
+                        }}
                         onChange={(e) => handleRateChange(item.id, e.target.value)}
                         title="Ex-GST Price (auto-filled from Rate, or edit manually)"
-                        className="w-full px-2 py-1 border border-slate-200 dark:border-slate-800 rounded text-xs font-mono text-right"
+                        className="no-spinner appearance-none w-full px-2 py-1.5 border border-slate-200 dark:border-slate-800 rounded text-[13px] font-mono text-right"
                       />
                     </td>
-                    <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium">
+                    <td className="px-3 py-1.5 text-right font-mono tabular-nums font-medium text-[13px]">
                       {formatINR(item.taxableValue)}
                     </td>
                     <td className="px-2 py-1.5 text-center">
@@ -2868,22 +3156,22 @@ export function InvoiceGeneratorView({
             Add Line Item
           </button>
 
-          <div className="flex items-center gap-2 flex-1 max-w-md">
-            <label className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+          <div className="flex items-center gap-2 flex-1 max-w-lg">
+            <label className="text-[13px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">
               Terms:
             </label>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 dark:border-slate-700 rounded-md"
+              className="w-full px-3 py-2 text-[13px] border border-slate-300 dark:border-slate-700 rounded-md"
             />
           </div>
         </div>
 
         {/* Bottom Quick Save & New Invoice Bar */}
         <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="text-[13px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>
               Taxable:{' '}
               <strong className="font-mono text-slate-900 dark:text-slate-100">
@@ -2898,12 +3186,36 @@ export function InvoiceGeneratorView({
                 </strong>
               </span>
             )}
-            <span>
-              Grand Total:{' '}
-              <strong className="font-mono text-sm text-teal-800 dark:text-teal-300">
-                {formatINR(isComposition ? aggregated.totalTaxable : aggregated.totalAmount)}
-              </strong>
-            </span>
+            {(() => {
+              const rawTotal = isComposition
+                ? aggregated.totalTaxable
+                : aggregated.totalAmount;
+              const { roundOffDiff } = getGrandTotalRoundOff(rawTotal, roundMode);
+              const isRoundedGrandTotal = roundMode !== 'exact';
+              const roundRuleLabel = getFigureRoundRuleLabel(roundMode);
+              return (
+                <>
+                  {(isRoundedGrandTotal || roundOffDiff !== 0) && (
+                    <span>
+                      Round Off{roundRuleLabel ? ` (${roundRuleLabel})` : ''}:{' '}
+                      <strong className="font-mono text-slate-900 dark:text-slate-100">
+                        {roundOffDiff > 0
+                          ? `+${formatExactINR(roundOffDiff)}`
+                          : roundOffDiff < 0
+                            ? `-${formatExactINR(Math.abs(roundOffDiff))}`
+                            : formatExactINR(0)}
+                      </strong>
+                    </span>
+                  )}
+                  <span>
+                    Grand Total{isRoundedGrandTotal ? ' (Rounded)' : ''}:{' '}
+                    <strong className="font-mono text-[15px] text-teal-800 dark:text-teal-300">
+                      {formatGrandTotalINR(rawTotal)}
+                    </strong>
+                  </span>
+                </>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -2973,7 +3285,11 @@ export function InvoiceGeneratorView({
 
       {/* Live Printable A4/A5 Preview */}
       <div className="pb-10">
-        <TaxInvoiceSheet shop={shop} invoice={previewInvoice} paperSize={paperSize} />
+        <TaxInvoiceSheet
+          shop={effectiveShop ?? shop}
+          invoice={previewInvoice}
+          paperSize={paperSize}
+        />
       </div>
     </div>
   );
