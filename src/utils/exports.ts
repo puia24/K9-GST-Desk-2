@@ -9,6 +9,7 @@ import {
 } from '../data/indianStates';
 import {
   Cmp08Summary,
+  Gstr7MonthlySummary,
   GstInvoice,
   InvoiceLineItem,
   MonthlyReturnsSummary,
@@ -1861,4 +1862,254 @@ export function exportSampleWholesalerInvoicePdf() {
 
   doc.save('Sample_Pharma_Wholesaler_Invoice.pdf');
 }
+
+export function exportMonthlyGstr7Json(
+  shop: ShopClient,
+  gstr7: Gstr7MonthlySummary
+) {
+  const [yr = '2026', mo = '01'] = gstr7.month.split('-');
+  const fp = `${mo.padStart(2, '0')}${yr}`;
+
+  const payload = {
+    gstin: shop.gstin,
+    fp,
+    tds: gstr7.deducteeRows.map((row) => ({
+      gstin_ded: row.partyGstin,
+      amt_ded: exportAmount(row.taxableValue),
+      iamt: exportAmount(row.igstTds),
+      camt: exportAmount(row.cgstTds),
+      samt: exportAmount(row.sgstTds),
+    })),
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  triggerDownload(
+    blob,
+    `GSTR7_${safeFileSlug(shop.shopName)}_${gstr7.month}.json`
+  );
+}
+
+export function exportMonthlyGstr7Excel(
+  shop: ShopClient,
+  gstr7: Gstr7MonthlySummary
+) {
+  const wb = XLSX.utils.book_new();
+
+  const summaryRows = [
+    ['FORM GSTR-7 — MONTHLY GST TDS RETURN SUMMARY (SEC 51)'],
+    ['Govt Dept / DDO', shop.shopName, 'TDS GSTIN / TAN-GSTIN', shop.gstin],
+    ['DDO / Officer', shop.ownerName, 'State', `${shop.stateCode} - ${shop.stateName}`],
+    ['Registration Type', 'Govt Dept / DDO (GSTR-7 TDS · 2%)', 'Return Period', gstr7.month],
+    ['Return Status', gstr7.isNilReturn ? 'NIL GSTR-7 Return (No TDS > Rs 2.5L)' : `${gstr7.eligibleCount} TDS-Eligible Bills`, '', ''],
+    [],
+    ['GSTR-7 TAX DEDUCTED AT SOURCE SUMMARY (2%)'],
+    ['Particulars', 'Contract / Taxable Value (INR)', 'IGST 2% (INR)', 'CGST 1% (INR)', 'SGST 1% (INR)', 'Total TDS Payable (INR)'],
+    [
+      'Total Contractor / Purchase Bills Recorded',
+      exportAmount(gstr7.totalPurchaseTaxable),
+      0,
+      0,
+      0,
+      0,
+    ],
+    [
+      'Table 3: TDS-Eligible Contracts (> Rs 2,50,000 / Marked)',
+      exportAmount(gstr7.eligibleTaxable),
+      exportAmount(gstr7.igstTds),
+      exportAmount(gstr7.cgstTds),
+      exportAmount(gstr7.sgstTds),
+      exportAmount(gstr7.totalTds),
+    ],
+  ];
+  const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'GSTR-7 Summary');
+
+  const table3Rows = [
+    ['Supplier / Contractor GSTIN', 'Deductee Name', 'State', 'Bills Count', 'Amount Paid / Taxable (INR)', 'IGST TDS 2%', 'CGST TDS 1%', 'SGST TDS 1%', 'Total TDS 2%'],
+    ...gstr7.deducteeRows.map((row) => [
+      row.partyGstin,
+      row.partyName,
+      `${row.partyStateCode}-${row.partyStateName}`,
+      row.billCount,
+      exportAmount(row.taxableValue),
+      exportAmount(row.igstTds),
+      exportAmount(row.cgstTds),
+      exportAmount(row.sgstTds),
+      exportAmount(row.totalTds),
+    ]),
+    [
+      'TOTAL TABLE 3',
+      '',
+      '',
+      gstr7.eligibleCount,
+      exportAmount(gstr7.eligibleTaxable),
+      exportAmount(gstr7.igstTds),
+      exportAmount(gstr7.cgstTds),
+      exportAmount(gstr7.sgstTds),
+      exportAmount(gstr7.totalTds),
+    ],
+  ];
+  const wsTable3 = XLSX.utils.aoa_to_sheet(table3Rows);
+  XLSX.utils.book_append_sheet(wb, wsTable3, 'Table 3 Deductee-wise');
+
+  const billSheetRows = [
+    ['Date', 'Bill / Inv No', 'Contractor / Supplier', 'GSTIN', 'State', 'Taxable Value', 'GST on Bill', 'TDS Status', 'IGST TDS', 'CGST TDS', 'SGST TDS', 'Total 2% TDS'],
+    ...gstr7.billRows.map((b) => [
+      b.invoice.date,
+      b.invoice.invoiceNo,
+      b.invoice.partyName,
+      b.invoice.partyGstin,
+      `${b.invoice.partyStateCode}-${b.invoice.partyStateName}`,
+      exportAmount(b.taxableValue),
+      exportAmount(b.invoice.totalTax),
+      b.tdsEligible ? 'TDS 2% Applicable' : 'Exempt / Below Rs 2.5L',
+      exportAmount(b.igstTds),
+      exportAmount(b.cgstTds),
+      exportAmount(b.sgstTds),
+      exportAmount(b.totalTds),
+    ]),
+  ];
+  const wsBills = XLSX.utils.aoa_to_sheet(billSheetRows);
+  XLSX.utils.book_append_sheet(wb, wsBills, 'Contractor Bills');
+
+  XLSX.writeFile(wb, `GSTR7_${safeFileSlug(shop.shopName)}_${gstr7.month}.xlsx`);
+}
+
+export function exportMonthlyGstr7Pdf(
+  shop: ShopClient,
+  gstr7: Gstr7MonthlySummary
+) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.setTextColor(15, 23, 42);
+  doc.text('FORM GSTR-7 — MONTHLY GST TDS RETURN SUMMARY', 14, 16);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Govt Dept / DDO: ${shop.shopName}`, 14, 23);
+  doc.text(
+    `Deductor GSTIN: ${shop.gstin}   |   State: ${shop.stateName} (Code ${shop.stateCode})`,
+    14,
+    28
+  );
+  doc.text(
+    `DDO / Officer: ${shop.ownerName}   |   Period: ${gstr7.month}   |   ${
+      gstr7.isNilReturn ? 'NIL RETURN' : `${gstr7.deducteeRows.length} Deductees`
+    }`,
+    14,
+    33
+  );
+
+  doc.setDrawColor(203, 213, 225);
+  doc.line(14, 36, 196, 36);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text('1. GSTR-7 Section 51 Tax Deducted at Source (2%) Summary', 14, 43);
+
+  autoTable(doc, {
+    startY: 46,
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8.5 },
+    bodyStyles: { fontSize: 8.5, textColor: [30, 41, 59] },
+    columnStyles: {
+      1: { halign: 'right' },
+      2: { halign: 'right' },
+      3: { halign: 'right' },
+      4: { halign: 'right' },
+      5: { halign: 'right' },
+    },
+    head: [
+      ['Description', 'Taxable Value (Rs.)', 'IGST (2%)', 'CGST (1%)', 'SGST (1%)', 'Total TDS (Rs.)'],
+    ],
+    body: [
+      [
+        `All Contractor / Purchase Bills (${gstr7.allPurchases.length} Bills)`,
+        formatNumberIN(gstr7.totalPurchaseTaxable),
+        '—',
+        '—',
+        '—',
+        '—',
+      ],
+      [
+        `TDS-Eligible Contracts (${gstr7.eligibleCount} Bills)`,
+        formatNumberIN(gstr7.eligibleTaxable),
+        formatNumberIN(gstr7.igstTds),
+        formatNumberIN(gstr7.cgstTds),
+        formatNumberIN(gstr7.sgstTds),
+        formatNumberIN(gstr7.totalTds),
+      ],
+    ],
+  });
+
+  const afterSummaryY =
+    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('2. GSTR-7 Table 3 — Deductee-wise TDS Details', 14, afterSummaryY);
+
+  autoTable(doc, {
+    startY: afterSummaryY + 3,
+    theme: 'grid',
+    headStyles: { fillColor: [15, 118, 110], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 8, textColor: [30, 41, 59] },
+    columnStyles: {
+      2: { halign: 'center' },
+      3: { halign: 'right' },
+      4: { halign: 'right' },
+      5: { halign: 'right' },
+      6: { halign: 'right' },
+      7: { halign: 'right' },
+    },
+    head: [
+      ['Contractor / Supplier', 'GSTIN', 'Bills', 'Taxable (Rs.)', 'IGST (2%)', 'CGST (1%)', 'SGST (1%)', 'Total TDS'],
+    ],
+    body:
+      gstr7.deducteeRows.length > 0
+        ? [
+            ...gstr7.deducteeRows.map((row) => [
+              row.partyName,
+              row.partyGstin,
+              String(row.billCount),
+              formatNumberIN(row.taxableValue),
+              formatNumberIN(row.igstTds),
+              formatNumberIN(row.cgstTds),
+              formatNumberIN(row.sgstTds),
+              formatNumberIN(row.totalTds),
+            ]),
+            [
+              'TOTAL TABLE 3',
+              `${gstr7.deducteeRows.length} GSTINs`,
+              String(gstr7.eligibleCount),
+              formatNumberIN(gstr7.eligibleTaxable),
+              formatNumberIN(gstr7.igstTds),
+              formatNumberIN(gstr7.cgstTds),
+              formatNumberIN(gstr7.sgstTds),
+              formatNumberIN(gstr7.totalTds),
+            ],
+          ]
+        : [
+            [
+              'No TDS-eligible bills (> Rs 2,50,000) in this period — File NIL GSTR-7',
+              '',
+              '0',
+              '0.00',
+              '0.00',
+              '0.00',
+              '0.00',
+              '0.00',
+            ],
+          ],
+  });
+
+  doc.save(`GSTR7_${safeFileSlug(shop.shopName)}_${gstr7.month}.pdf`);
+}
+
 

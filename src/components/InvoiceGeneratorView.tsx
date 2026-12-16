@@ -1458,7 +1458,11 @@ export function InvoiceGeneratorView({
             <span>
               {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
               {shop.stateName} ({shop.stateCode}) ·{' '}
-              {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
+              {isComposition
+                ? 'Composition Scheme (1%)'
+                : shop.registrationType === 'GOVT_TDS'
+                  ? 'Govt Dept (GSTR-7)'
+                  : 'Regular GST'}
             </span>
             {isArmsDealer && (
               <span className="px-2 py-0.5 text-[11px] font-semibold bg-slate-900 dark:bg-teal-600 text-white rounded">
@@ -1657,6 +1661,12 @@ export function InvoiceGeneratorView({
       {isComposition && (
         <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/80 text-amber-900 dark:text-amber-200">
           Composition Taxable Person, not eligible to collect tax on supplies — GST % fields are hidden and bill format is set to Bill of Supply.
+        </div>
+      )}
+
+      {shop.registrationType === 'GOVT_TDS' && (
+        <div className="no-print text-xs font-medium px-4 py-2.5 rounded-md border bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800/80 text-sky-950 dark:text-sky-100">
+          Govt Dept / DDO (GSTR-7 TDS Mode) — Departments that only deduct 2% GST TDS on Contractor/Purchase bills do not issue outward sales invoices. Use Purchase &amp; Sales Entry to record supplier bills for GSTR-7.
         </div>
       )}
 

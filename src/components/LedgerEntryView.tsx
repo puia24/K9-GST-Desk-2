@@ -1,5 +1,5 @@
 import { Edit3, Loader2, Plus, Printer, Search, Sparkles, Trash2, Upload } from 'lucide-react';
-import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getArmsDefaultGstRateForHsn,
   getDefaultGstRateForHsn,
@@ -26,8 +26,10 @@ import {
 } from '../types/gst';
 import {
   calculateTaxSplit,
+  computeBillGstTds,
   formatInvoiceRatesSummary,
   getInvoiceTaxSlabs,
+  GST_TDS_THRESHOLD,
   round2,
 } from '../utils/gstCalculations';
 import { parseClientOfflineJsonText } from '../utils/offlineExport';
@@ -101,10 +103,12 @@ export function LedgerEntryView({
   );
   const hsnOverrides = gstTaxConfig.hsnOverrides;
   const isComposition = shop?.registrationType === 'COMPOSITION';
+  const isGovtTds = shop?.registrationType === 'GOVT_TDS';
   const [editingId, setEditingId] = useState<string | null>(null);
   const [category, setCategory] = useState<EntryCategory>(
-    isComposition ? 'SALES_B2C' : 'SALES_B2B'
+    isGovtTds ? 'PURCHASE_B2B' : isComposition ? 'SALES_B2C' : 'SALES_B2B'
   );
+  const [tdsOverride, setTdsOverride] = useState<boolean | undefined>(undefined);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [date, setDate] = useState(`${selectedMonth}-15`);
   const [partyName, setPartyName] = useState('');
@@ -116,6 +120,12 @@ export function LedgerEntryView({
   ]);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
+
+  useEffect(() => {
+    if (isGovtTds && !editingId) {
+      setCategory('PURCHASE_B2B');
+    }
+  }, [isGovtTds, editingId]);
 
   // Table Filters
   const [filterCategory, setFilterCategory] = useState<'ALL' | EntryCategory>('ALL');
@@ -195,6 +205,25 @@ export function LedgerEntryView({
       totalAmount,
     };
   }, [computedSlabs, isInterState]);
+
+  const effectiveFormTdsApplicable =
+    tdsOverride !== undefined
+      ? tdsOverride
+      : taxPreview.taxableValue > GST_TDS_THRESHOLD;
+
+  const formTdsPreview = useMemo(() => {
+    if (!isGovtTds || category !== 'PURCHASE_B2B' || !effectiveFormTdsApplicable) {
+      return { cgst: 0, sgst: 0, igst: 0, total: 0 };
+    }
+    const base = taxPreview.taxableValue;
+    if (taxPreview.isInterState) {
+      const igst = round2(base * 0.02);
+      return { cgst: 0, sgst: 0, igst, total: igst };
+    }
+    const cgst = round2(base * 0.01);
+    const sgst = round2(base * 0.01);
+    return { cgst, sgst, igst: 0, total: round2(cgst + sgst) };
+  }, [isGovtTds, category, effectiveFormTdsApplicable, taxPreview.taxableValue, taxPreview.isInterState]);
 
   const gstinValidation = useMemo(() => {
     if (!partyGstin.trim()) return null;
@@ -326,9 +355,11 @@ export function LedgerEntryView({
   };
 
   const resetForm = (nextCategory: EntryCategory = category) => {
-    const nextIsCompSale = isComposition && nextCategory !== 'PURCHASE_B2B';
+    const resolvedCategory = isGovtTds ? 'PURCHASE_B2B' : nextCategory;
+    const nextIsCompSale = isComposition && resolvedCategory !== 'PURCHASE_B2B';
     setEditingId(null);
-    setCategory(nextCategory);
+    setCategory(resolvedCategory);
+    setTdsOverride(undefined);
     setInvoiceNo('');
     setDate(`${selectedMonth}-15`);
     setPartyName('');
@@ -345,6 +376,7 @@ export function LedgerEntryView({
   const startEdit = (inv: GstInvoice) => {
     setEditingId(inv.id);
     setCategory(inv.category);
+    setTdsOverride(inv.tdsApplicable);
     setInvoiceNo(inv.invoiceNo);
     setDate(inv.date);
     setPartyName(inv.partyName);
@@ -490,6 +522,11 @@ export function LedgerEntryView({
       totalTax: taxPreview.totalTax,
       totalAmount: taxPreview.totalAmount,
       taxSlabs: normalizedSlabs,
+      ...(isGovtTds && category === 'PURCHASE_B2B'
+        ? { tdsApplicable: effectiveFormTdsApplicable }
+        : typeof tdsOverride === 'boolean'
+          ? { tdsApplicable: tdsOverride }
+          : {}),
     };
 
     if (editingId) {
@@ -552,14 +589,30 @@ export function LedgerEntryView({
 
   const ledgerBalances = useMemo(() => {
     if (!shop) {
-      return { purchaseItc: 0, cashCredit: 0, outputTax: 0 };
+      return {
+        purchaseItc: 0,
+        cashCredit: 0,
+        outputTax: 0,
+        govtTdsPurchasesTaxable: 0,
+        govtTdsPayable: 0,
+      };
     }
     let purchaseItc = 0;
     let outputTax = 0;
+    let govtTdsPurchasesTaxable = 0;
+    let govtTdsPayable = 0;
     for (const inv of invoices) {
       if (inv.shopId !== shop.id || !inv.date.startsWith(selectedMonth)) continue;
       if (inv.category === 'PURCHASE_B2B') {
         purchaseItc = round2(purchaseItc + inv.totalTax);
+        if (isGovtTds) {
+          govtTdsPurchasesTaxable = round2(
+            govtTdsPurchasesTaxable + inv.taxableValue
+          );
+          govtTdsPayable = round2(
+            govtTdsPayable + computeBillGstTds(shop, inv).totalTds
+          );
+        }
       } else {
         outputTax = round2(outputTax + inv.totalTax);
       }
@@ -569,8 +622,14 @@ export function LedgerEntryView({
       if (ch.shopId !== shop.id || !ch.date.startsWith(selectedMonth)) continue;
       cashCredit = round2(cashCredit + ch.totalAmount);
     }
-    return { purchaseItc, cashCredit, outputTax };
-  }, [shop, invoices, challans, selectedMonth]);
+    return {
+      purchaseItc,
+      cashCredit,
+      outputTax,
+      govtTdsPurchasesTaxable,
+      govtTdsPayable,
+    };
+  }, [shop, invoices, challans, selectedMonth, isGovtTds]);
 
   if (!shop) {
     return (
@@ -598,12 +657,18 @@ export function LedgerEntryView({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Purchase &amp; Sales Entry
+            {isGovtTds
+              ? 'Contractor & Purchase Bills Entry (GSTR-7)'
+              : 'Purchase & Sales Entry'}
           </h1>
           <div className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             {shop.shopName} · <span className="font-mono">{shop.gstin}</span> ·{' '}
             {shop.stateName} (Code {shop.stateCode}) ·{' '}
-            {isComposition ? 'Composition Scheme (1%)' : 'Regular GST'}
+            {isComposition
+              ? 'Composition Scheme (1%)'
+              : isGovtTds
+                ? 'Govt Dept / DDO (GSTR-7 TDS · 2%)'
+                : 'Regular GST'}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
@@ -707,10 +772,16 @@ export function LedgerEntryView({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="k9-surface px-5 py-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Purchase ITC Credit ({selectedMonth})
+            {isGovtTds
+              ? `Contractor / Purchase Value (${selectedMonth})`
+              : `Purchase ITC Credit (${selectedMonth})`}
           </div>
           <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
-            {isComposition ? `${formatINR(0)} (Not Eligible)` : formatINR(ledgerBalances.purchaseItc)}
+            {isGovtTds
+              ? `${formatINR(ledgerBalances.govtTdsPurchasesTaxable)} (0 ITC)`
+              : isComposition
+                ? `${formatINR(0)} (Not Eligible)`
+                : formatINR(ledgerBalances.purchaseItc)}
           </div>
         </div>
         <div className="k9-surface px-5 py-4">
@@ -723,10 +794,14 @@ export function LedgerEntryView({
         </div>
         <div className="k9-surface px-5 py-4">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Sales Output Tax ({selectedMonth})
+            {isGovtTds
+              ? `Est. 2% GST TDS Payable (${selectedMonth})`
+              : `Sales Output Tax (${selectedMonth})`}
           </div>
           <div className="mt-1 text-xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-slate-100">
-            {formatINR(ledgerBalances.outputTax)}
+            {isGovtTds
+              ? formatINR(ledgerBalances.govtTdsPayable)
+              : formatINR(ledgerBalances.outputTax)}
           </div>
         </div>
       </div>
@@ -756,29 +831,37 @@ export function LedgerEntryView({
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {editingId
                 ? 'Edit Entry'
-                : isCompositionSale
-                  ? 'Record Bill of Supply (Composition Sales)'
-                  : 'Record New GST Invoice'}
+                : isGovtTds
+                  ? 'Record Contractor / Purchase Bill (GSTR-7)'
+                  : isCompositionSale
+                    ? 'Record Bill of Supply (Composition Sales)'
+                    : 'Record New GST Invoice'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isComposition
-                ? 'Composition Taxable Person — Sales collect 0% GST (Bill of Supply); 1% tax is computed quarterly on CMP-08'
-                : `Auto-calculates CGST + SGST for ${shop.stateName} (Code ${shop.stateCode}) or IGST for outside ${shop.stateName}`}
+              {isGovtTds
+                ? 'Govt Dept / DDO (Section 51) — Purchase bills only; 2% GST TDS is computed on taxable value for contracts > ₹2,50,000'
+                : isComposition
+                  ? 'Composition Taxable Person — Sales collect 0% GST (Bill of Supply); 1% tax is computed quarterly on CMP-08'
+                  : `Auto-calculates CGST + SGST for ${shop.stateName} (Code ${shop.stateCode}) or IGST for outside ${shop.stateName}`}
             </p>
           </div>
 
           {/* Entry Category Segmented Selector */}
           <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
-            {(isComposition
+            {(isGovtTds
               ? ([
-                  { id: 'SALES_B2C', label: 'Sales (Bill of Supply)' },
-                  { id: 'PURCHASE_B2B', label: 'Purchase (Inward)' },
+                  { id: 'PURCHASE_B2B', label: 'Contractor / Purchase (B2B)' },
                 ] as const)
-              : ([
-                  { id: 'SALES_B2B', label: 'Sales (B2B)' },
-                  { id: 'SALES_B2C', label: 'Sales (B2C)' },
-                  { id: 'PURCHASE_B2B', label: 'Purchase (B2B)' },
-                ] as const)
+              : isComposition
+                ? ([
+                    { id: 'SALES_B2C', label: 'Sales (Bill of Supply)' },
+                    { id: 'PURCHASE_B2B', label: 'Purchase (Inward)' },
+                  ] as const)
+                : ([
+                    { id: 'SALES_B2B', label: 'Sales (B2B)' },
+                    { id: 'SALES_B2C', label: 'Sales (B2C)' },
+                    { id: 'PURCHASE_B2B', label: 'Purchase (B2B)' },
+                  ] as const)
             ).map((opt) => (
               <button
                 key={opt.id}
@@ -1223,6 +1306,34 @@ export function LedgerEntryView({
           )}
         </div>
 
+        {isGovtTds && category === 'PURCHASE_B2B' && (
+          <div className="bg-sky-50/70 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800/80 rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2.5 text-xs text-sky-950 dark:text-sky-100 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={effectiveFormTdsApplicable}
+                onChange={(e) => setTdsOverride(e.target.checked)}
+                className="rounded border-sky-400 text-sky-700 focus:ring-sky-600"
+              />
+              <span>
+                <strong className="font-semibold">
+                  Deduct 2% GST TDS u/s 51 (GSTR-7)
+                </strong>{' '}
+                <span className="text-sky-800 dark:text-sky-300">
+                  — Auto-enabled when taxable value &gt; ₹2,50,000; tick manually for part-bills under a ₹2.5L+ contract.
+                </span>
+              </span>
+            </label>
+            <div className="text-xs font-mono tabular-nums font-semibold text-sky-900 dark:text-sky-200">
+              {effectiveFormTdsApplicable
+                ? taxPreview.isInterState
+                  ? `2% IGST TDS: ${formatINR(formTdsPreview.total)}`
+                  : `2% TDS: ${formatINR(formTdsPreview.total)} (1% CGST ${formatINR(formTdsPreview.cgst)} + 1% SGST ${formatINR(formTdsPreview.sgst)})`
+                : 'No GST TDS (Below ₹2,50,000 / Exempt)'}
+            </div>
+          </div>
+        )}
+
         {formError && (
           <div className="text-xs font-medium text-red-700 dark:text-rose-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/80 rounded-md px-3.5 py-2.5">
             {formError}
@@ -1428,13 +1539,38 @@ export function LedgerEntryView({
                       ? 'text-emerald-700 dark:text-emerald-400'
                       : 'text-slate-900 dark:text-slate-100';
 
+                  const billTds =
+                    isGovtTds && inv.category === 'PURCHASE_B2B'
+                      ? computeBillGstTds(shop, inv)
+                      : null;
+
                   return (
                     <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                       <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
                         {inv.date}
                       </td>
                       <td className={`px-4 py-2.5 font-semibold whitespace-nowrap ${typeTone}`}>
-                        {typeLabel}
+                        <div>{isGovtTds && inv.category === 'PURCHASE_B2B' ? 'Contractor Bill' : typeLabel}</div>
+                        {billTds && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateInvoice(inv.id, {
+                                tdsApplicable: !billTds.tdsEligible,
+                              })
+                            }
+                            title="Click to toggle 2% GST TDS eligibility for GSTR-7"
+                            className={`mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border cursor-pointer ${
+                              billTds.tdsEligible
+                                ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {billTds.tdsEligible
+                              ? `2% TDS: ${formatINR(billTds.totalTds)}`
+                              : 'No TDS (< ₹2.5L)'}
+                          </button>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         <div>{inv.invoiceNo}</div>

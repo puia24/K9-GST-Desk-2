@@ -16,6 +16,9 @@ import {
   ShopClient,
 } from '../types/gst';
 import {
+  exportMonthlyGstr7Excel,
+  exportMonthlyGstr7Json,
+  exportMonthlyGstr7Pdf,
   exportMonthlyGstrCsv,
   exportMonthlyGstrExcel,
   exportMonthlyGstrPdf,
@@ -23,6 +26,7 @@ import {
   exportQuarterlyCmp08Pdf,
 } from '../utils/exports';
 import {
+  computeMonthlyGstr7,
   computeMonthlyReturns,
   computeQuarterlyCmp08,
   computeQuarterlyRegularReturns,
@@ -44,6 +48,10 @@ interface DashboardReturnsViewProps {
     shopId: string,
     month: string,
     patch: Partial<Omit<ClientMonthlyFeeRecord, 'id' | 'shopId' | 'month'>>
+  ) => void;
+  onUpdateInvoice?: (
+    id: string,
+    patch: Partial<Omit<GstInvoice, 'id' | 'createdAt'>>
   ) => void;
   onGoToEntry: () => void;
   onGoToClients: () => void;
@@ -97,6 +105,7 @@ export function DashboardReturnsView({
   selectedMonth,
   onChangeMonth,
   onUpsertFeeRecord,
+  onUpdateInvoice,
   onGoToEntry,
   onGoToClients,
   onPreviewInvoice,
@@ -242,6 +251,11 @@ export function DashboardReturnsView({
     if (!shop || shop.registrationType !== 'COMPOSITION') return null;
     return computeQuarterlyCmp08(shop, shopInvoices, cmpFyStart, cmpQuarter);
   }, [shop, shopInvoices, cmpFyStart, cmpQuarter]);
+
+  const gstr7Summary = useMemo(() => {
+    if (!shop || shop.registrationType !== 'GOVT_TDS') return null;
+    return computeMonthlyGstr7(shop, shopInvoices, selectedMonth);
+  }, [shop, shopInvoices, selectedMonth]);
 
   const quarterChallans = useMemo(() => {
     if (!cmp08Summary) return [];
@@ -772,6 +786,498 @@ export function DashboardReturnsView({
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                       {quarterChallans.map((c) => (
                         <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                          <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                            {c.date}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                            {c.challanNo}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(c.igst)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(c.cgst)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(c.sgst)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-teal-800 dark:text-teal-300">
+                            {formatINR(c.totalAmount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (shop.registrationType === 'GOVT_TDS' && gstr7Summary) {
+    const hasGstr7Activity =
+      gstr7Summary.allPurchases.length > 0 || monthChallans.length > 0;
+    const gstr7BalanceCashPayable = Math.max(
+      0,
+      round2(gstr7Summary.totalTds - monthChallanTotals.total)
+    );
+
+    return (
+      <div className="space-y-6">
+        {/* Top Toolbar */}
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Monthly GSTR-7 Return Summary
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+              <span className="font-medium text-slate-900 dark:text-slate-100">{shop.shopName}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono">{shop.gstin}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {shop.stateName} (Code {shop.stateCode})
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-sky-700 dark:text-sky-300">
+                Govt Dept / DDO (2% GST TDS · Due 10th)
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md px-3 py-1.5">
+              <label
+                htmlFor="gstr7-month-picker"
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap"
+              >
+                Return Period
+              </label>
+              <input
+                id="gstr7-month-picker"
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => e.target.value && onChangeMonth(e.target.value)}
+                className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 bg-transparent focus:outline-none cursor-pointer"
+              />
+            </div>
+
+            <FigureRoundOffControl id="gstr7-round-off-select" />
+
+            <button
+              type="button"
+              onClick={() => exportMonthlyGstr7Json(shop, gstr7Summary)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileDown className="w-3.5 h-3.5" />
+              Export JSON (GSTR-7)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => exportMonthlyGstr7Excel(shop, gstr7Summary)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Export Excel
+            </button>
+
+            <button
+              type="button"
+              onClick={() => exportMonthlyGstr7Pdf(shop, gstr7Summary)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export PDF
+            </button>
+
+            <button
+              type="button"
+              onClick={onGoToEntry}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Record Bill
+            </button>
+          </div>
+        </div>
+
+        {/* Direct GST Portal Filing & Credentials Bar */}
+        <GstPortalFilingBar
+          shop={shop}
+          periodKey={selectedMonth}
+          periodLabel={selectedMonth}
+          feeRecord={feeRecords.find(
+            (r) => r.shopId === shop.id && r.month === selectedMonth
+          )}
+          onUpdateFilingRecord={(patch) =>
+            onUpsertFeeRecord(shop.id, selectedMonth, patch)
+          }
+          onGoToClients={onGoToClients}
+        />
+
+        {/* 4-Column GSTR-7 Summary Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Total Contractor Purchases
+            </div>
+            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-slate-100">
+              {formatINR(gstr7Summary.totalPurchaseTaxable)}
+            </div>
+            <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-500 dark:text-slate-400">
+              {gstr7Summary.allPurchases.length}{' '}
+              {gstr7Summary.allPurchases.length === 1 ? 'Bill' : 'Bills'} · {formatINR(0)} ITC (TDS Deductor)
+            </div>
+          </div>
+
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              TDS-Eligible Contracts (&gt; ₹2.5L)
+            </div>
+            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight text-slate-900 dark:text-slate-100">
+              {formatINR(gstr7Summary.eligibleTaxable)}
+            </div>
+            <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
+              {gstr7Summary.eligibleCount} Eligible · {gstr7Summary.excludedCount} Excluded
+            </div>
+          </div>
+
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Total 2% GST TDS Payable
+            </div>
+            <div
+              className={`mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${
+                gstr7Summary.totalTds > 0
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {formatINR(gstr7Summary.totalTds)}
+            </div>
+            <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              CGST {formatINR(gstr7Summary.cgstTds)} · SGST {formatINR(gstr7Summary.sgstTds)} · IGST {formatINR(gstr7Summary.igstTds)}
+            </div>
+          </div>
+
+          <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Balance Cash Payable (Challan)
+            </div>
+            <div
+              className={`mt-1.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${
+                gstr7BalanceCashPayable > 0
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              }`}
+            >
+              {formatINR(gstr7BalanceCashPayable)}
+            </div>
+            <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              {gstr7Summary.isNilReturn ? (
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                  Nil GSTR-7 Return (Due 10th)
+                </span>
+              ) : (
+                <>PMT-06 Paid: {formatINR(monthChallanTotals.total)}</>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {!hasGstr7Activity ? (
+          <div className="k9-surface p-8 text-center">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              No Contractor / Purchase Bills recorded for {selectedMonth}
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-lg mx-auto">
+              Record or upload contractor and vendor purchase bills for {shop.shopName} to compute Section 51 2% GST TDS and generate GSTR-7 Table 3 automatically. If no bills exceed ₹2,50,000, file a Nil GSTR-7 return by the 10th.
+            </p>
+            <button
+              type="button"
+              onClick={onGoToEntry}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 transition-colors cursor-pointer"
+            >
+              Record First Contractor / Purchase Bill
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {gstr7Summary.isNilReturn && gstr7Summary.allPurchases.length > 0 && (
+              <div className="k9-surface px-5 py-3.5 border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 text-xs text-sky-950 dark:text-sky-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <span className="font-semibold">Nil GSTR-7 Return Eligible:</span>{' '}
+                  All {gstr7Summary.allPurchases.length} purchase{' '}
+                  {gstr7Summary.allPurchases.length === 1 ? 'bill' : 'bills'} in {selectedMonth} are below ₹2,50,000 (or marked exempt). If a bill is a part-payment under a contract exceeding ₹2,50,000, click its TDS button below to include 2% TDS.
+                </div>
+              </div>
+            )}
+
+            {/* Section 1: GSTR-7 Table 3 — Deductee-wise 2% TDS Summary */}
+            <section className="k9-surface overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    1. GSTR-7 Table 3 — Deductee-wise 2% GST TDS Summary
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Grouped by Contractor / Supplier GSTIN for {selectedMonth} (1% CGST + 1% SGST intra-state · 2% IGST inter-state)
+                  </p>
+                </div>
+                <span className="text-xs font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                  {gstr7Summary.deducteeRows.length}{' '}
+                  {gstr7Summary.deducteeRows.length === 1 ? 'Deductee' : 'Deductees'}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-4 py-2.5 text-left font-semibold">Contractor / Supplier</th>
+                      <th className="px-4 py-2.5 text-left font-semibold">GSTIN</th>
+                      <th className="px-4 py-2.5 text-left font-semibold">State</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">Bills</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">Taxable Value</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">IGST (2%)</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">CGST (1%)</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">SGST (1%)</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">Total 2% TDS</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {gstr7Summary.deducteeRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={9}
+                          className="px-4 py-6 text-center text-slate-500 dark:text-slate-400"
+                        >
+                          No TDS-eligible deductees for {selectedMonth}. File Nil GSTR-7 or mark eligible part-payment bills below.
+                        </td>
+                      </tr>
+                    ) : (
+                      <>
+                        {gstr7Summary.deducteeRows.map((row) => (
+                          <tr
+                            key={row.partyGstin}
+                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
+                          >
+                            <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">
+                              {row.partyName}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                              {row.partyGstin}
+                            </td>
+                            <td className="px-4 py-2.5 whitespace-nowrap text-slate-600 dark:text-slate-400">
+                              {row.partyStateCode}-{row.partyStateName}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {row.billCount}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {formatINR(row.taxableValue)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {formatINR(row.igstTds)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {formatINR(row.cgstTds)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                              {formatINR(row.sgstTds)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-amber-800 dark:text-amber-300">
+                              {formatINR(row.totalTds)}
+                            </td>
+                          </tr>
+                        ))}
+                        <tr className="bg-slate-50 dark:bg-slate-800/60 font-semibold">
+                          <td colSpan={3} className="px-4 py-2.5 text-slate-900 dark:text-slate-100">
+                            Total Table 3 ({gstr7Summary.deducteeRows.length} Deductees)
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {gstr7Summary.eligibleCount}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                            {formatINR(gstr7Summary.eligibleTaxable)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(gstr7Summary.igstTds)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(gstr7Summary.cgstTds)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(gstr7Summary.sgstTds)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-amber-800 dark:text-amber-300">
+                            {formatINR(gstr7Summary.totalTds)}
+                          </td>
+                        </tr>
+                      </>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* Section 2: Contractor & Purchase Bill Register */}
+            <section className="k9-surface overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    2. Contractor &amp; Purchase Bill Register — {selectedMonth}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Bills with taxable value &gt; ₹2,50,000 auto-apply 2% TDS; toggle any bill to override for part-payments or exemptions
+                  </p>
+                </div>
+                <span className="text-xs font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                  {gstr7Summary.billRows.length} Bills
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-4 py-2.5 text-left font-semibold">Date</th>
+                      <th className="px-4 py-2.5 text-left font-semibold">Bill No</th>
+                      <th className="px-4 py-2.5 text-left font-semibold">Contractor / Supplier</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">Taxable Value</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">Bill GST</th>
+                      <th className="px-4 py-2.5 text-left font-semibold">Section 51 TDS</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">2% TDS Split</th>
+                      <th className="px-4 py-2.5 text-right font-semibold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {gstr7Summary.billRows.map((b) => (
+                      <tr
+                        key={b.invoice.id}
+                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
+                      >
+                        <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                          {b.invoice.date}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                          {b.invoice.invoiceNo}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900 dark:text-slate-100">
+                            {b.invoice.partyName}
+                          </div>
+                          <div className="font-mono text-slate-500 dark:text-slate-400">
+                            {b.invoice.partyGstin || 'No GSTIN'} · {b.invoice.partyStateCode}-{b.invoice.partyStateName}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                          {formatINR(b.taxableValue)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                          {formatINR(b.invoice.totalTax)}
+                        </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          {onUpdateInvoice && b.isValidGstin ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateInvoice(b.invoice.id, {
+                                  tdsApplicable: !b.tdsEligible,
+                                })
+                              }
+                              title="Click to toggle 2% GST TDS deduction for this bill"
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border transition-colors cursor-pointer ${
+                                b.tdsEligible
+                                  ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/60'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {b.tdsEligible
+                                ? `2% TDS: ${formatINR(b.totalTds)}`
+                                : b.autoAboveThreshold
+                                  ? 'Exempted (Override)'
+                                  : 'No TDS (< ₹2.5L)'}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              {!b.isValidGstin
+                                ? 'No valid GSTIN'
+                                : b.tdsEligible
+                                  ? `2% TDS: ${formatINR(b.totalTds)}`
+                                  : 'No TDS (< ₹2.5L)'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {b.tdsEligible ? (
+                            b.igstTds > 0 ? (
+                              <span className="font-semibold text-amber-800 dark:text-amber-300">
+                                IGST {formatINR(b.igstTds)}
+                              </span>
+                            ) : (
+                              <span className="font-semibold text-amber-800 dark:text-amber-300">
+                                C {formatINR(b.cgstTds)} + S {formatINR(b.sgstTds)}
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-500">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onPreviewInvoice(b.invoice)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer whitespace-nowrap"
+                          >
+                            <Printer className="w-3 h-3" />
+                            Print
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* Section 3: Electronic Cash Ledger Credits (PMT-06 Challans) */}
+            {monthChallans.length > 0 && (
+              <section className="k9-surface overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      3. Electronic Cash Ledger Credits (PMT-06 Challans) — {selectedMonth}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      TDS challan deposits available against monthly GSTR-7 liability
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono font-semibold text-teal-800 dark:text-teal-300">
+                    Total Paid: {formatINR(monthChallanTotals.total)}
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                      <tr>
+                        <th className="px-4 py-2.5 text-left font-semibold">Date</th>
+                        <th className="px-4 py-2.5 text-left font-semibold">CPIN / Challan No</th>
+                        <th className="px-4 py-2.5 text-right font-semibold">IGST</th>
+                        <th className="px-4 py-2.5 text-right font-semibold">CGST</th>
+                        <th className="px-4 py-2.5 text-right font-semibold">SGST</th>
+                        <th className="px-4 py-2.5 text-right font-semibold">Total Paid</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {monthChallans.map((c) => (
+                        <tr
+                          key={c.id}
+                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
+                        >
                           <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
                             {c.date}
                           </td>

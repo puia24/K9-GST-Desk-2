@@ -655,6 +655,7 @@ export function ClientShopsView({
             >
               <option value="REGULAR">Regular GST</option>
               <option value="COMPOSITION">Composition Scheme (1%)</option>
+              <option value="GOVT_TDS">Govt Dept / DDO (GSTR-7 TDS · 2%)</option>
             </select>
           </div>
 
@@ -713,6 +714,13 @@ export function ClientShopsView({
               className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
           </div>
+
+          {registrationType === 'GOVT_TDS' && (
+            <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-sky-200 dark:border-sky-800/80 bg-sky-50/50 dark:bg-sky-950/35 px-4 py-3 text-xs text-sky-950 dark:text-sky-100 leading-relaxed">
+              <strong className="font-semibold">Govt Dept / DDO Mode (Section 51 CGST Act — GSTR-7):</strong>{' '}
+              Designed for departments/offices with only Contractor &amp; Purchase bills (no sales bills). Automatically computes <strong className="font-semibold">2% GST TDS</strong> (1% CGST + 1% SGST intra-state, or 2% IGST inter-state) on contracts over ₹2,50,000 and prepares monthly <strong className="font-semibold">GSTR-7</strong> (due 10th of next month).
+            </div>
+          )}
 
           {businessMode === 'PHARMACY' && (
             <div className="sm:col-span-2 lg:col-span-4 rounded-lg border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/40 dark:bg-emerald-950/35 p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
@@ -924,6 +932,8 @@ export function ClientShopsView({
                       <td className="px-4 py-3 whitespace-nowrap font-medium">
                         {shop.registrationType === 'COMPOSITION' ? (
                           <span className="text-amber-700 dark:text-amber-400">Composition (1%)</span>
+                        ) : shop.registrationType === 'GOVT_TDS' ? (
+                          <span className="text-sky-700 dark:text-sky-300">Govt Dept (GSTR-7)</span>
                         ) : (
                           <span className="text-slate-700 dark:text-slate-300">Regular GST</span>
                         )}

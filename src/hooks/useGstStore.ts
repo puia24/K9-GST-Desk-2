@@ -44,7 +44,11 @@ export function useGstStore() {
             ...s,
             monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
             registrationType:
-              s.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+              s.registrationType === 'COMPOSITION'
+                ? 'COMPOSITION'
+                : s.registrationType === 'GOVT_TDS'
+                  ? 'GOVT_TDS'
+                  : 'REGULAR',
             businessMode:
               s.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
           }));
@@ -341,7 +345,11 @@ export function useGstStore() {
       ...s,
       monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
       registrationType:
-        s.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+        s.registrationType === 'COMPOSITION'
+          ? 'COMPOSITION'
+          : s.registrationType === 'GOVT_TDS'
+            ? 'GOVT_TDS'
+            : 'REGULAR',
       businessMode:
         s.businessMode === 'ARMS_DEALER' ? 'ARMS_DEALER' : 'GENERAL',
     }));

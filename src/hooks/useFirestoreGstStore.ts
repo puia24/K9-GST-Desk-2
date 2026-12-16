@@ -36,6 +36,7 @@ import {
   GstChallanCredit,
   GstInvoice,
   GstRate,
+  GstRegistrationType,
   GstTaxConfig,
   HsnRateOverride,
   InvoiceLineItem,
@@ -247,6 +248,12 @@ function sanitizeTaxSlabs(slabs?: InvoiceTaxSlab[]): InvoiceTaxSlab[] {
   });
 }
 
+function normalizeRegistrationType(val: unknown): GstRegistrationType {
+  if (val === 'COMPOSITION') return 'COMPOSITION';
+  if (val === 'GOVT_TDS') return 'GOVT_TDS';
+  return 'REGULAR';
+}
+
 function normalizeStateCode(code: unknown): string {
   const digits = String(code ?? '15').replace(/\D/g, '').slice(0, 2);
   return digits.length === 2 ? digits : '15';
@@ -269,8 +276,7 @@ function buildShopPublicDoc(shop: ShopClient, isCreate: boolean) {
     stateName: cleanStr(shop.stateName, 80) || 'Mizoram',
     address: cleanStr(shop.address, 300),
     phone: cleanStr(shop.phone, 32),
-    registrationType:
-      shop.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+    registrationType: normalizeRegistrationType(shop.registrationType),
     businessMode:
       shop.businessMode === 'ARMS_DEALER'
         ? 'ARMS_DEALER'
@@ -374,6 +380,9 @@ function buildInvoiceFirestoreDoc(
   const cleanNotes = cleanStr(inv.notes, 500);
   if (cleanNotes) {
     base.notes = cleanNotes;
+  }
+  if (typeof inv.tdsApplicable === 'boolean') {
+    base.tdsApplicable = inv.tdsApplicable;
   }
 
   return base;
@@ -689,8 +698,7 @@ export function useFirestoreGstStore(
             address: String(data.address ?? ''),
             phone: String(data.phone ?? ''),
             monthlyFee: 1500,
-            registrationType:
-              data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+            registrationType: normalizeRegistrationType(data.registrationType),
             businessMode:
               data.businessMode === 'ARMS_DEALER'
                 ? 'ARMS_DEALER'
@@ -796,6 +804,10 @@ export function useFirestoreGstStore(
                 ? data.armsBuyerDetails
                 : undefined,
             notes: typeof data.notes === 'string' ? data.notes : undefined,
+            tdsApplicable:
+              typeof data.tdsApplicable === 'boolean'
+                ? data.tdsApplicable
+                : undefined,
             source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
             createdByUid:
               typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
@@ -1112,8 +1124,7 @@ export function useFirestoreGstStore(
               address: String(data.address ?? ''),
               phone: String(data.phone ?? ''),
               monthlyFee: 0,
-              registrationType:
-                data.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+              registrationType: normalizeRegistrationType(data.registrationType),
               businessMode:
                 data.businessMode === 'ARMS_DEALER'
                   ? 'ARMS_DEALER'
@@ -2627,8 +2638,7 @@ export function useFirestoreGstStore(
       ...s,
       id: cleanId(s.id, 64),
       monthlyFee: typeof s.monthlyFee === 'number' ? s.monthlyFee : 1500,
-      registrationType:
-        s.registrationType === 'COMPOSITION' ? 'COMPOSITION' : 'REGULAR',
+      registrationType: normalizeRegistrationType(s.registrationType),
     }));
 
     const ops: Array<{

@@ -223,6 +223,7 @@ export function HomeOverviewView({
   const summary = useMemo(() => {
     let regularCount = 0;
     let compositionCount = 0;
+    let govtTdsCount = 0;
     let armsCount = 0;
     let generalCount = 0;
 
@@ -239,6 +240,8 @@ export function HomeOverviewView({
     for (const shop of shops) {
       if (shop.registrationType === 'COMPOSITION') {
         compositionCount += 1;
+      } else if (shop.registrationType === 'GOVT_TDS') {
+        govtTdsCount += 1;
       } else {
         regularCount += 1;
       }
@@ -330,6 +333,7 @@ export function HomeOverviewView({
       totalClients: shops.length,
       regularCount,
       compositionCount,
+      govtTdsCount,
       armsCount,
       generalCount,
       stageFiledCount,
@@ -857,7 +861,7 @@ export function HomeOverviewView({
                   </span>
                   <span className="text-slate-500 dark:text-slate-400 tabular-nums">
                     {summary.regularCount} Regular · {summary.compositionCount}{' '}
-                    Composition
+                    Composition{summary.govtTdsCount > 0 ? ` · ${summary.govtTdsCount} Govt (GSTR-7)` : ''}
                   </span>
                 </div>
                 <div className="h-3 w-full rounded-md bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
@@ -881,6 +885,18 @@ export function HomeOverviewView({
                     }}
                     className="bg-[#008648] dark:bg-teal-400 transition-all"
                   />
+                  {summary.govtTdsCount > 0 && (
+                    <div
+                      style={{
+                        width: `${
+                          summary.totalClients > 0
+                            ? (summary.govtTdsCount / summary.totalClients) * 100
+                            : 0
+                        }%`,
+                      }}
+                      className="bg-sky-500 dark:bg-sky-400 transition-all"
+                    />
+                  )}
                 </div>
               </div>
 

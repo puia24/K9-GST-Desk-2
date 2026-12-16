@@ -647,7 +647,9 @@ export function ConsultantBillingView({
                               <span className="font-mono">{row.shop.gstin}</span> ·{' '}
                               {row.shop.registrationType === 'COMPOSITION'
                                 ? 'Composition (CMP-08)'
-                                : 'Regular GST'}{' '}
+                                : row.shop.registrationType === 'GOVT_TDS'
+                                  ? 'Govt Dept (GSTR-7)'
+                                  : 'Regular GST'}{' '}
                               · {row.monthInvoices} bills in {formatMonthLabel(selectedMonth)}
                             </div>
                           </td>

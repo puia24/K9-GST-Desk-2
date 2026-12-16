@@ -523,11 +523,13 @@ export function SmartUploadImportPanel({
             Smart File Upload (Excel / CSV / PDF / Image)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {importMode === 'SALES'
-              ? `Auto-tags Sales B2B (with valid 15-char GSTIN) vs Sales B2C (empty/N/A/Unregistered) and splits CGST+SGST (${shop.stateCode}-${shop.stateName}) vs IGST.`
-              : importMode === 'PURCHASE'
-                ? 'Drop GSTR-2B Excel/CSV exports, GST Challan PDFs (PMT-06), or Purchase Invoice photos to auto-import ITC and Cash Ledger credits.'
-                : 'Automatically detects Sales (B2B & B2C), Purchase ITC bills, and PMT-06 Cash Ledger challans from your uploaded files.'}
+            {shop.registrationType === 'GOVT_TDS' && importMode === 'PURCHASE'
+              ? 'Govt Dept (GSTR-7): Drop Contractor / Supplier bill PDFs, photos, or Excel sheets and PMT-06 challans to auto-compute 2% GST TDS.'
+              : importMode === 'SALES'
+                ? `Auto-tags Sales B2B (with valid 15-char GSTIN) vs Sales B2C (empty/N/A/Unregistered) and splits CGST+SGST (${shop.stateCode}-${shop.stateName}) vs IGST.`
+                : importMode === 'PURCHASE'
+                  ? 'Drop GSTR-2B Excel/CSV exports, GST Challan PDFs (PMT-06), or Purchase Invoice photos to auto-import ITC and Cash Ledger credits.'
+                  : 'Automatically detects Sales (B2B & B2C), Purchase ITC bills, and PMT-06 Cash Ledger challans from your uploaded files.'}
           </p>
         </div>
 
@@ -547,7 +549,9 @@ export function SmartUploadImportPanel({
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              Upload Purchase Bills (ITC)
+              {shop.registrationType === 'GOVT_TDS'
+                ? 'Upload Contractor / Purchase Bills (GSTR-7)'
+                : 'Upload Purchase Bills (ITC)'}
             </button>
             <button
               type="button"

@@ -61,6 +61,7 @@ export function GstPortalFilingBar({
 
   const activeStage = resolveStage(feeRecord);
   const isComposition = shop.registrationType === 'COMPOSITION';
+  const isGovtTds = shop.registrationType === 'GOVT_TDS';
 
   const stageOptions: {
     id: PortalFilingStage;
@@ -84,23 +85,41 @@ export function GstPortalFilingBar({
           activeClass: 'bg-emerald-700 text-white shadow-sm',
         },
       ]
-    : [
-        {
-          id: 'PENDING',
-          label: 'Pending',
-          activeClass: 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm',
-        },
-        {
-          id: 'GSTR1_FILED',
-          label: 'GSTR-1 Filed',
-          activeClass: 'bg-amber-50 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 shadow-sm',
-        },
-        {
-          id: 'GSTR3B_PAID_FILED',
-          label: 'GSTR-3B Paid & Filed',
-          activeClass: 'bg-emerald-700 text-white shadow-sm',
-        },
-      ];
+    : isGovtTds
+      ? [
+          {
+            id: 'PENDING',
+            label: 'Pending',
+            activeClass: 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm',
+          },
+          {
+            id: 'GSTR1_FILED',
+            label: 'TDS Challan Paid',
+            activeClass: 'bg-amber-50 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 shadow-sm',
+          },
+          {
+            id: 'GSTR3B_PAID_FILED',
+            label: 'GSTR-7 Filed',
+            activeClass: 'bg-emerald-700 text-white shadow-sm',
+          },
+        ]
+      : [
+          {
+            id: 'PENDING',
+            label: 'Pending',
+            activeClass: 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm',
+          },
+          {
+            id: 'GSTR1_FILED',
+            label: 'GSTR-1 Filed',
+            activeClass: 'bg-amber-50 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 shadow-sm',
+          },
+          {
+            id: 'GSTR3B_PAID_FILED',
+            label: 'GSTR-3B Paid & Filed',
+            activeClass: 'bg-emerald-700 text-white shadow-sm',
+          },
+        ];
 
   const copyValue = async (
     field: 'username' | 'password',

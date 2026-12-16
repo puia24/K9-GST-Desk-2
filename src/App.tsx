@@ -405,6 +405,7 @@ function AppShell() {
             onUpsertFeeRecord={(shopId, month, patch) =>
               void upsertFeeRecord(shopId, month, patch)
             }
+            onUpdateInvoice={(id, patch) => void updateInvoice(id, patch)}
             onGoToEntry={() => setActiveTab('ledger')}
             onGoToClients={() => setActiveTab('clients')}
             onPreviewInvoice={setPreviewInvoice}

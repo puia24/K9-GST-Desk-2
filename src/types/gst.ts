@@ -9,7 +9,7 @@ export const DEFAULT_GST_RATES: number[] = [0, 5, 12, 18, 28, 40];
 
 export type EntryCategory = 'SALES_B2B' | 'SALES_B2C' | 'PURCHASE_B2B';
 
-export type GstRegistrationType = 'REGULAR' | 'COMPOSITION';
+export type GstRegistrationType = 'REGULAR' | 'COMPOSITION' | 'GOVT_TDS';
 
 export type BusinessMode = 'GENERAL' | 'ARMS_DEALER' | 'PHARMACY';
 
@@ -66,6 +66,48 @@ export interface Cmp08Summary {
   sgstPayable: number;
   igstPayable: number;
   totalTaxPayable: number;
+}
+
+export interface Gstr7BillRow {
+  invoice: GstInvoice;
+  isValidGstin: boolean;
+  tdsEligible: boolean;
+  autoAboveThreshold: boolean;
+  taxableValue: number;
+  igstTds: number;
+  cgstTds: number;
+  sgstTds: number;
+  totalTds: number;
+}
+
+export interface Gstr7DeducteeRow {
+  partyGstin: string;
+  partyName: string;
+  partyStateCode: string;
+  partyStateName: string;
+  billCount: number;
+  taxableValue: number;
+  igstTds: number;
+  cgstTds: number;
+  sgstTds: number;
+  totalTds: number;
+}
+
+export interface Gstr7MonthlySummary {
+  month: string;
+  allPurchases: GstInvoice[];
+  billRows: Gstr7BillRow[];
+  eligibleCount: number;
+  excludedCount: number;
+  deducteeRows: Gstr7DeducteeRow[];
+  totalPurchaseTaxable: number;
+  totalPurchaseInvoiceAmount: number;
+  eligibleTaxable: number;
+  igstTds: number;
+  cgstTds: number;
+  sgstTds: number;
+  totalTds: number;
+  isNilReturn: boolean;
 }
 
 export interface FirmSettings {
@@ -214,6 +256,7 @@ export interface GstInvoice {
   lineItems?: InvoiceLineItem[];
   armsBuyerDetails?: ArmsBuyerDetails;
   notes?: string;
+  tdsApplicable?: boolean;
   source?: 'CONSULTANT' | 'CLIENT';
   createdByUid?: string;
   createdByEmail?: string;

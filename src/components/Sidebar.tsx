@@ -146,7 +146,9 @@ export function Sidebar({
             {activeShop.stateName} ({activeShop.stateCode}) ·{' '}
             {activeShop.registrationType === 'COMPOSITION'
               ? 'Composition (1%)'
-              : 'Regular GST'}
+              : activeShop.registrationType === 'GOVT_TDS'
+                ? 'Govt Dept (GSTR-7)'
+                : 'Regular GST'}
           </div>
         </div>
       )}

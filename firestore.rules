@@ -83,7 +83,7 @@ service cloud.firestore {
         && data.stateName is string && data.stateName.size() >= 2 && data.stateName.size() <= 80
         && data.address is string && data.address.size() <= 300
         && data.phone is string && data.phone.size() <= 32
-        && data.registrationType in ['REGULAR', 'COMPOSITION']
+        && data.registrationType in ['REGULAR', 'COMPOSITION', 'GOVT_TDS']
         && (!('businessMode' in data) || data.businessMode in ['GENERAL', 'ARMS_DEALER', 'PHARMACY'])
         && (!('armsLicenseNumber' in data) || (data.armsLicenseNumber is string && data.armsLicenseNumber.size() <= 120))
         && (!('ndalAlisDealerId' in data) || (data.ndalAlisDealerId is string && data.ndalAlisDealerId.size() <= 80))
@@ -162,7 +162,7 @@ service cloud.firestore {
           'partyStateCode', 'partyStateName', 'hsnCode', 'description',
           'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
           'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails', 'notes',
-          'source', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          'tdsApplicable', 'source', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
         ])
         && data.id == invoiceId
         && isValidId(data.id)
@@ -188,6 +188,7 @@ service cloud.firestore {
         && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 0
         && (!('armsBuyerDetails' in data) || isValidArmsBuyerDetails(data.armsBuyerDetails))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!('tdsApplicable' in data) || data.tdsApplicable is bool)
         && data.source in ['CONSULTANT', 'CLIENT']
         && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
         && data.createdByEmail is string && data.createdByEmail.size() <= 100
@@ -488,7 +489,7 @@ service cloud.firestore {
           'partyAddress', 'partyPhone',
           'partyStateCode', 'partyStateName', 'hsnCode', 'description',
           'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
-          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails', 'notes', 'updatedAt'
+          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails', 'notes', 'tdsApplicable', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(invoiceId);
     }

@@ -1,7 +1,11 @@
+import { validateGstin } from '../data/indianStates';
 import {
   Cmp08Quarter,
   Cmp08Summary,
   Gstr1B2cRow,
+  Gstr7BillRow,
+  Gstr7DeducteeRow,
+  Gstr7MonthlySummary,
   GstInvoice,
   GstRate,
   HsnSummaryRow,
@@ -614,4 +618,161 @@ export function computeQuarterlyCmp08(
     totalTaxPayable,
   };
 }
+
+export const GST_TDS_THRESHOLD = 250000;
+
+export function computeBillGstTds(
+  shop: ShopClient,
+  inv: GstInvoice
+): Gstr7BillRow {
+  const cleanGstin = inv.partyGstin.trim().toUpperCase();
+  const isValidGstin = validateGstin(cleanGstin).valid;
+  const taxableValue = round2(Math.max(0, inv.taxableValue || 0));
+  const autoAboveThreshold = taxableValue > GST_TDS_THRESHOLD;
+
+  const tdsEligible =
+    inv.category === 'PURCHASE_B2B' &&
+    isValidGstin &&
+    (inv.tdsApplicable === true ||
+      (inv.tdsApplicable !== false && autoAboveThreshold));
+
+  if (!tdsEligible) {
+    return {
+      invoice: inv,
+      isValidGstin,
+      tdsEligible: false,
+      autoAboveThreshold,
+      taxableValue,
+      igstTds: 0,
+      cgstTds: 0,
+      sgstTds: 0,
+      totalTds: 0,
+    };
+  }
+
+  const isInterStateSupply =
+    Boolean(inv.isInterState) || inv.partyStateCode !== shop.stateCode;
+
+  if (isInterStateSupply) {
+    const igstTds = round2(taxableValue * 0.02);
+    return {
+      invoice: inv,
+      isValidGstin,
+      tdsEligible: true,
+      autoAboveThreshold,
+      taxableValue,
+      igstTds,
+      cgstTds: 0,
+      sgstTds: 0,
+      totalTds: igstTds,
+    };
+  }
+
+  const cgstTds = round2(taxableValue * 0.01);
+  const sgstTds = round2(taxableValue * 0.01);
+  return {
+    invoice: inv,
+    isValidGstin,
+    tdsEligible: true,
+    autoAboveThreshold,
+    taxableValue,
+    igstTds: 0,
+    cgstTds,
+    sgstTds,
+    totalTds: round2(cgstTds + sgstTds),
+  };
+}
+
+export function computeMonthlyGstr7(
+  shop: ShopClient,
+  allShopInvoices: GstInvoice[],
+  month: string
+): Gstr7MonthlySummary {
+  const allPurchases = allShopInvoices
+    .filter(
+      (inv) => inv.date.startsWith(month) && inv.category === 'PURCHASE_B2B'
+    )
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) || a.invoiceNo.localeCompare(b.invoiceNo)
+    );
+
+  const billRows = allPurchases.map((inv) => computeBillGstTds(shop, inv));
+
+  let totalPurchaseTaxable = 0;
+  let totalPurchaseInvoiceAmount = 0;
+  let eligibleTaxable = 0;
+  let igstTds = 0;
+  let cgstTds = 0;
+  let sgstTds = 0;
+  let eligibleCount = 0;
+  let excludedCount = 0;
+
+  const deducteeMap = new Map<string, Gstr7DeducteeRow>();
+
+  for (const row of billRows) {
+    totalPurchaseTaxable = round2(totalPurchaseTaxable + row.taxableValue);
+    totalPurchaseInvoiceAmount = round2(
+      totalPurchaseInvoiceAmount + row.invoice.totalAmount
+    );
+
+    if (!row.tdsEligible) {
+      excludedCount += 1;
+      continue;
+    }
+
+    eligibleCount += 1;
+    eligibleTaxable = round2(eligibleTaxable + row.taxableValue);
+    igstTds = round2(igstTds + row.igstTds);
+    cgstTds = round2(cgstTds + row.cgstTds);
+    sgstTds = round2(sgstTds + row.sgstTds);
+
+    const gstinKey = row.invoice.partyGstin.trim().toUpperCase();
+    const existing = deducteeMap.get(gstinKey);
+    if (existing) {
+      existing.billCount += 1;
+      existing.taxableValue = round2(existing.taxableValue + row.taxableValue);
+      existing.igstTds = round2(existing.igstTds + row.igstTds);
+      existing.cgstTds = round2(existing.cgstTds + row.cgstTds);
+      existing.sgstTds = round2(existing.sgstTds + row.sgstTds);
+      existing.totalTds = round2(existing.totalTds + row.totalTds);
+    } else {
+      deducteeMap.set(gstinKey, {
+        partyGstin: gstinKey,
+        partyName: row.invoice.partyName,
+        partyStateCode: row.invoice.partyStateCode,
+        partyStateName: row.invoice.partyStateName,
+        billCount: 1,
+        taxableValue: row.taxableValue,
+        igstTds: row.igstTds,
+        cgstTds: row.cgstTds,
+        sgstTds: row.sgstTds,
+        totalTds: row.totalTds,
+      });
+    }
+  }
+
+  const totalTds = round2(igstTds + cgstTds + sgstTds);
+  const deducteeRows = Array.from(deducteeMap.values()).sort((a, b) =>
+    a.partyName.localeCompare(b.partyName)
+  );
+
+  return {
+    month,
+    allPurchases,
+    billRows,
+    eligibleCount,
+    excludedCount,
+    deducteeRows,
+    totalPurchaseTaxable,
+    totalPurchaseInvoiceAmount,
+    eligibleTaxable,
+    igstTds,
+    cgstTds,
+    sgstTds,
+    totalTds,
+    isNilReturn: eligibleCount === 0 || totalTds <= 0,
+  };
+}
+
 
