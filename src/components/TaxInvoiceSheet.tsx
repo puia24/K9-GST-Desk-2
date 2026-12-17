@@ -567,6 +567,23 @@ export function TaxInvoiceSheet({
             </div>
           )}
 
+          {isNote && invoice.noteReason && (
+            <div>
+              <div className="text-xs font-semibold text-slate-500">
+                Reason for {docType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'}
+              </div>
+              <div className="text-xs text-slate-800 font-medium mt-0.5">
+                {invoice.noteReason}
+              </div>
+            </div>
+          )}
+
+          {isRcm && !isCompositionSupply && (
+            <div className="rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-900">
+              Reverse Charge Mechanism (Sec 9(3)/9(4)): Tax on this supply is payable directly by the Recipient.
+            </div>
+          )}
+
           {invoice.notes ? (
             <div>
               <div className="text-xs font-semibold text-slate-500">

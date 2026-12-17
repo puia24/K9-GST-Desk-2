@@ -1792,6 +1792,26 @@ export function exportTaxInvoicePdf(
     textCursorY += isA5 ? 3.6 : 4.5;
   }
 
+  if (isNote && invoice.noteReason) {
+    doc.setFont('helvetica', 'bold');
+    doc.text('Reason for Note:', innerL, textCursorY);
+    textCursorY += isA5 ? 3.4 : 4.2;
+    doc.setFont('helvetica', 'normal');
+    const reasonLines = doc.splitTextToSize(invoice.noteReason, innerR - innerL);
+    doc.text(reasonLines, innerL, textCursorY);
+    textCursorY += reasonLines.length * (isA5 ? 3.2 : 4) + 1.5;
+  }
+
+  if (isRcm && !isCompositionSupply) {
+    doc.setFont('helvetica', 'bold');
+    doc.text(
+      'Reverse Charge Mechanism: Tax on this supply is payable by the Recipient.',
+      innerL,
+      textCursorY
+    );
+    textCursorY += isA5 ? 3.6 : 4.5;
+  }
+
   if (invoice.notes) {
     doc.setFont('helvetica', 'bold');
     doc.text('Terms & Notes:', innerL, textCursorY);
@@ -2049,311 +2069,6 @@ export function exportQuarterlyCmp08Pdf(
   doc.save(
     `CMP08_${safeFileSlug(shop.shopName)}_${cmp08.fiscalYearLabel.replace(/\s+/g, '_')}_${cmp08.quarter}.pdf`
   );
-}
-
-export function exportSampleWholesalerInvoicePdf() {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-  const pageW = doc.internal.pageSize.getWidth();
-
-  doc.setFillColor(11, 28, 54);
-  doc.rect(10, 10, pageW - 20, 22, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('M/S ZORAM PHARMA DISTRIBUTORS (WHOLESALE)', 15, 18);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(
-    'Chanmari West, Aizawl, Mizoram - 796007  |  Ph: +91 98620 44510  |  Email: billing@zorampharma.example',
-    15,
-    23.5
-  );
-  doc.text(
-    'GSTIN: 15AAACZ4410K1Z2   |   Drug Lic. No: MZ-AZL-20B/21B-1042   |   State: 15 - Mizoram',
-    15,
-    28.5
-  );
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.text('TAX INVOICE', pageW - 15, 18, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text('Original for Recipient', pageW - 15, 23.5, { align: 'right' });
-  doc.text('SAMPLE FORMAT (FOR REFERENCE)', pageW - 15, 28.5, { align: 'right' });
-
-  doc.setTextColor(15, 23, 42);
-  doc.setDrawColor(203, 213, 225);
-  doc.rect(10, 35, 175, 24);
-  doc.rect(188, 35, pageW - 198, 24);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('BILLED TO (RETAIL PHARMACY):', 13, 40);
-  doc.setFontSize(10);
-  doc.text('LALHMANGAIHA MEDICAL STORE (SAMPLE)', 13, 45.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text('Dawrpui Main Road, Aizawl, Mizoram - 796001  |  Ph: 94361-11223', 13, 50.5);
-  doc.text(
-    'Party GSTIN: 15BBBPL9021M1Z8   |   DL No: MZ-AZL-20/21-0788   |   POS: 15 - Mizoram',
-    13,
-    55.5
-  );
-
-  doc.setFont('helvetica', 'bold');
-  doc.text('Invoice No:', 192, 40.5);
-  doc.text('Invoice Date:', 192, 45.5);
-  doc.text('Terms / Due:', 192, 50.5);
-  doc.text('MR / Salesman:', 192, 55.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('ZPD/26-27/1842', 222, 40.5);
-  doc.text('12-12-2026', 222, 45.5);
-  doc.text('Credit - 15 Days', 222, 50.5);
-  doc.text('R. Lalnuntluanga', 222, 55.5);
-
-  const items = [
-    {
-      sno: '1',
-      hsn: '3004',
-      name: 'DOLO 650MG TABLET (MICRO LABS)',
-      pack: '1x15',
-      batch: 'DL2604A',
-      exp: '08/27',
-      qty: 20,
-      free: 2,
-      mrp: 34.0,
-      ptr: 24.5,
-      disc: 2,
-      gst: 5,
-    },
-    {
-      sno: '2',
-      hsn: '3004',
-      name: 'AUGMENTIN 625 DUO TAB (GSK)',
-      pack: '1x10',
-      batch: 'GS8841B',
-      exp: '11/27',
-      qty: 10,
-      free: 1,
-      mrp: 205.0,
-      ptr: 148.0,
-      disc: 0,
-      gst: 5,
-    },
-    {
-      sno: '3',
-      hsn: '3004',
-      name: 'PAN-D CAPSULE (ALKEM)',
-      pack: '1x15',
-      batch: 'AL2611C',
-      exp: '05/28',
-      qty: 15,
-      free: 0,
-      mrp: 210.0,
-      ptr: 152.0,
-      disc: 5,
-      gst: 5,
-    },
-    {
-      sno: '4',
-      hsn: '3004',
-      name: 'NORMAL SALINE IV FLUID 500ML',
-      pack: '500ml',
-      batch: 'NS2608X',
-      exp: '12/28',
-      qty: 40,
-      free: 4,
-      mrp: 58.0,
-      ptr: 36.0,
-      disc: 0,
-      gst: 5,
-    },
-    {
-      sno: '5',
-      hsn: '9018',
-      name: 'DISPOVAN 5ML SYRINGE W/ NEEDLE',
-      pack: '1x100',
-      batch: 'DV9042',
-      exp: '09/29',
-      qty: 5,
-      free: 0,
-      mrp: 550.0,
-      ptr: 360.0,
-      disc: 0,
-      gst: 12,
-    },
-    {
-      sno: '6',
-      hsn: '2106',
-      name: 'DEXORANGE SYRUP 200ML (FRANCO)',
-      pack: '200ml',
-      batch: 'DX4410',
-      exp: '03/27',
-      qty: 12,
-      free: 1,
-      mrp: 175.0,
-      ptr: 124.0,
-      disc: 2,
-      gst: 18,
-    },
-  ];
-
-  const rows = items.map((it) => {
-    const gross = it.qty * it.ptr;
-    const taxable = +(gross * (1 - it.disc / 100)).toFixed(2);
-    const tax = +(taxable * (it.gst / 100)).toFixed(2);
-    const net = +(taxable + tax).toFixed(2);
-    return { ...it, taxable, tax, net };
-  });
-
-  autoTable(doc, {
-    startY: 62,
-    margin: { left: 10, right: 10 },
-    theme: 'grid',
-    styles: {
-      fontSize: 7.8,
-      cellPadding: 1.8,
-      textColor: [15, 23, 42],
-      lineColor: [203, 213, 225],
-    },
-    headStyles: {
-      fillColor: [241, 245, 249],
-      textColor: [15, 23, 42],
-      fontStyle: 'bold',
-      halign: 'center',
-    },
-    columnStyles: {
-      0: { halign: 'center', cellWidth: 9 },
-      1: { halign: 'center', cellWidth: 14 },
-      2: { halign: 'left', cellWidth: 66 },
-      3: { halign: 'center', cellWidth: 14 },
-      4: { halign: 'center', cellWidth: 22 },
-      5: { halign: 'center', cellWidth: 14 },
-      6: { halign: 'right', cellWidth: 13 },
-      7: { halign: 'right', cellWidth: 12 },
-      8: { halign: 'right', cellWidth: 18 },
-      9: { halign: 'right', cellWidth: 18 },
-      10: { halign: 'right', cellWidth: 13 },
-      11: { halign: 'right', cellWidth: 23 },
-      12: { halign: 'center', cellWidth: 14 },
-      13: { halign: 'right', cellWidth: 27, fontStyle: 'bold' },
-    },
-    head: [
-      [
-        'S.No',
-        'HSN',
-        'Product / Medicine Name',
-        'Pack',
-        'Batch No.',
-        'Exp.',
-        'Qty',
-        'Free',
-        'MRP (Rs)',
-        'PTR/Rate',
-        'Disc%',
-        'Taxable',
-        'GST%',
-        'Net Amt',
-      ],
-    ],
-    body: rows.map((r) => [
-      r.sno,
-      r.hsn,
-      r.name,
-      r.pack,
-      r.batch,
-      r.exp,
-      String(r.qty),
-      String(r.free),
-      r.mrp.toFixed(2),
-      r.ptr.toFixed(2),
-      `${r.disc}%`,
-      r.taxable.toFixed(2),
-      `${r.gst}%`,
-      r.net.toFixed(2),
-    ]),
-  });
-
-  const afterItemsY =
-    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
-
-  const slabMap = new Map<number, { taxable: number; cgst: number; sgst: number }>();
-  for (const r of rows) {
-    const prev = slabMap.get(r.gst) ?? { taxable: 0, cgst: 0, sgst: 0 };
-    const halfTax = +(r.tax / 2).toFixed(2);
-    const otherHalf = +(r.tax - halfTax).toFixed(2);
-    slabMap.set(r.gst, {
-      taxable: +(prev.taxable + r.taxable).toFixed(2),
-      cgst: +(prev.cgst + halfTax).toFixed(2),
-      sgst: +(prev.sgst + otherHalf).toFixed(2),
-    });
-  }
-
-  const totalTaxable = rows.reduce((s, r) => s + r.taxable, 0);
-  const totalCgst = Array.from(slabMap.values()).reduce((s, v) => s + v.cgst, 0);
-  const totalSgst = Array.from(slabMap.values()).reduce((s, v) => s + v.sgst, 0);
-  const exactTotal = +(totalTaxable + totalCgst + totalSgst).toFixed(2);
-  const grandTotal = Math.round(exactTotal);
-  const roundOff = +(grandTotal - exactTotal).toFixed(2);
-
-  autoTable(doc, {
-    startY: afterItemsY,
-    margin: { left: 10, right: 130 },
-    theme: 'grid',
-    styles: {
-      fontSize: 7.8,
-      cellPadding: 1.8,
-      textColor: [15, 23, 42],
-      lineColor: [203, 213, 225],
-    },
-    headStyles: {
-      fillColor: [241, 245, 249],
-      textColor: [15, 23, 42],
-      fontStyle: 'bold',
-    },
-    head: [['GST Slab', 'Taxable Value', 'CGST', 'SGST', 'Total Tax']],
-    body: Array.from(slabMap.entries()).map(([rate, v]) => [
-      `${rate}% GST`,
-      v.taxable.toFixed(2),
-      v.cgst.toFixed(2),
-      v.sgst.toFixed(2),
-      (v.cgst + v.sgst).toFixed(2),
-    ]),
-  });
-
-  const summaryX = 175;
-  doc.setDrawColor(203, 213, 225);
-  doc.rect(summaryX, afterItemsY, pageW - 10 - summaryX, 42);
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Total Taxable Value:', summaryX + 4, afterItemsY + 7);
-  doc.text(`Rs. ${totalTaxable.toFixed(2)}`, pageW - 14, afterItemsY + 7, { align: 'right' });
-  doc.text('Total CGST:', summaryX + 4, afterItemsY + 13);
-  doc.text(`Rs. ${totalCgst.toFixed(2)}`, pageW - 14, afterItemsY + 13, { align: 'right' });
-  doc.text('Total SGST:', summaryX + 4, afterItemsY + 19);
-  doc.text(`Rs. ${totalSgst.toFixed(2)}`, pageW - 14, afterItemsY + 19, { align: 'right' });
-  doc.text('Round Off:', summaryX + 4, afterItemsY + 25);
-  doc.text(`${roundOff >= 0 ? '+' : ''}${roundOff.toFixed(2)}`, pageW - 14, afterItemsY + 25, {
-    align: 'right',
-  });
-
-  doc.line(summaryX, afterItemsY + 29, pageW - 10, afterItemsY + 29);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.text('GRAND TOTAL:', summaryX + 4, afterItemsY + 37);
-  doc.text(`Rs. ${grandTotal.toFixed(2)}`, pageW - 14, afterItemsY + 37, { align: 'right' });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    'Terms: Subject to Aizawl Jurisdiction. Check Batch No. & Expiry on delivery. Sample PDF for Pharma Wholesale format reference.',
-    10,
-    198
-  );
-
-  doc.save('Sample_Pharma_Wholesaler_Invoice.pdf');
 }
 
 export function exportMonthlyGstr7Json(

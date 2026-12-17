@@ -2101,6 +2101,24 @@ export function DashboardReturnsView({
                           </td>
                         </tr>
                       )}
+                      {(settlement.rcmCashPayable?.total ?? 0) > 0 && (
+                        <tr className="bg-amber-50/70 dark:bg-amber-950/35 font-medium text-amber-950 dark:text-amber-100">
+                          <td colSpan={5} className="px-4 py-2.5">
+                            Includes Table 3.1(d) Mandatory RCM Cash (100% Cash · Cannot use ITC)
+                            <span className="ml-2 text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                              (IGST {formatINR(settlement.rcmCashPayable.igst)} · CGST{' '}
+                              {formatINR(settlement.rcmCashPayable.cgst)} · SGST{' '}
+                              {formatINR(settlement.rcmCashPayable.sgst)})
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-amber-800 dark:text-amber-300">
+                            {formatINR(settlement.rcmCashPayable.total)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            Reg Cash: {formatINR(settlement.regularNetCashPayable?.total ?? 0)}
+                          </td>
+                        </tr>
+                      )}
                       {draftTdsTotal > 0 && (
                         <tr className="bg-sky-50/70 dark:bg-sky-950/35 font-medium text-sky-950 dark:text-sky-100">
                           <td colSpan={5} className="px-4 py-2.5">

@@ -14,6 +14,7 @@ import {
   query,
   QueryDocumentSnapshot,
   QuerySnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
   startAfter,
@@ -1733,20 +1734,18 @@ export function useFirestoreGstStore(
           'CLIENT',
           true
         );
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'invoices', item.invoice.id), docPayload);
-
-        if (
+        const hasLineItems =
           item.invoice.category !== 'PURCHASE_B2B' &&
           Array.isArray(item.invoice.lineItems) &&
-          item.invoice.lineItems.length > 0
-        ) {
-          const isCreditNote = item.invoice.documentType === 'CREDIT_NOTE';
+          item.invoice.lineItems.length > 0;
+        const isCreditNote = item.invoice.documentType === 'CREDIT_NOTE';
+        const deductions = new Map<string, { item: PharmacyStockItem; qty: number }>();
+
+        if (hasLineItems) {
           const shopItems = pharmacyStock.filter(
             (s) => s.shopId === item.invoice.shopId
           );
-          const deductions = new Map<string, { item: PharmacyStockItem; qty: number }>();
-          for (const li of item.invoice.lineItems) {
+          for (const li of item.invoice.lineItems!) {
             const qty = cleanNum(li.quantity);
             if (qty <= 0) continue;
             const matched = findMatchingStockItemForLine(shopItems, li);
@@ -1758,18 +1757,39 @@ export function useFirestoreGstStore(
               });
             }
           }
-          for (const { item: stk, qty } of deductions.values()) {
-            const delta = isCreditNote ? qty : -qty;
-            const nextQty = Math.max(0, round2(stk.stockQty + delta));
-            batch.update(doc(db, 'pharmacyStock', stk.id), {
-              stockQty: nextQty,
-              updatedByUid: uid,
-              updatedAt: serverTimestamp(),
-            });
-          }
         }
 
-        await batch.commit();
+        if (deductions.size > 0) {
+          const deductionEntries = Array.from(deductions.values());
+          await runTransaction(db, async (tx) => {
+            const stockRefs = deductionEntries.map(({ item: stk }) =>
+              doc(db, 'pharmacyStock', stk.id)
+            );
+            const stockSnaps = await Promise.all(
+              stockRefs.map((ref) => tx.get(ref))
+            );
+
+            tx.set(doc(db, 'invoices', item.invoice.id), docPayload);
+
+            stockSnaps.forEach((snap, idx) => {
+              if (!snap.exists()) return;
+              const { qty } = deductionEntries[idx];
+              const delta = isCreditNote ? qty : -qty;
+              const liveQty = cleanNum(snap.data()?.stockQty);
+              const nextQty = Math.min(
+                100000000,
+                Math.max(0, round2(liveQty + delta))
+              );
+              tx.update(stockRefs[idx], {
+                stockQty: nextQty,
+                updatedByUid: cleanStr(uid, 128),
+                updatedAt: serverTimestamp(),
+              });
+            });
+          });
+        } else {
+          await setDoc(doc(db, 'invoices', item.invoice.id), docPayload);
+        }
         syncedCount += 1;
       } catch (err) {
         if (isNetworkOrOfflineError(err)) {
@@ -2049,6 +2069,7 @@ export function useFirestoreGstStore(
           stockId: string;
           payload: Record<string, unknown>;
           stockQty: number;
+          addQty: number;
           rateInclGst: number;
           expiryDate: string;
           hsnSac: string;
@@ -2094,6 +2115,9 @@ export function useFirestoreGstStore(
         const nextQty = Math.min(100000000, round2(alreadyQueued.stockQty + addQty));
         alreadyQueued.stockQty = nextQty;
         alreadyQueued.payload.stockQty = nextQty;
+        if (alreadyQueued.kind === 'update') {
+          alreadyQueued.addQty = round2(alreadyQueued.addQty + addQty);
+        }
         if (cleanRate > 0) {
           alreadyQueued.payload.rateInclGst = cleanRate;
         }
@@ -2150,6 +2174,7 @@ export function useFirestoreGstStore(
           stockId: existingMatch.id,
           payload: updatePayload,
           stockQty: nextQty,
+          addQty,
           rateInclGst: nextRate,
           expiryDate: nextExpiry,
           hsnSac: nextHsn,
@@ -2208,17 +2233,52 @@ export function useFirestoreGstStore(
     }
 
     try {
-      for (let i = 0; i < operations.length; i += 400) {
-        const batch = writeBatch(db);
-        for (const op of operations.slice(i, i + 400)) {
-          const ref = doc(db, 'pharmacyStock', op.stockId);
-          if (op.kind === 'update') {
-            batch.update(ref, op.payload);
-          } else {
-            batch.set(ref, op.payload);
+      for (let i = 0; i < operations.length; i += 150) {
+        const chunk = operations.slice(i, i + 150);
+        const hasUpdates = chunk.some((op) => op.kind === 'update');
+        if (hasUpdates) {
+          await runTransaction(db, async (tx) => {
+            const updateOps = chunk.filter(
+              (op): op is Extract<PendingStockWrite, { kind: 'update' }> =>
+                op.kind === 'update'
+            );
+            const updateSnaps = await Promise.all(
+              updateOps.map((op) => tx.get(doc(db, 'pharmacyStock', op.stockId)))
+            );
+            const liveQtyById = new Map<string, number>();
+            updateOps.forEach((op, idx) => {
+              const snap = updateSnaps[idx];
+              if (snap.exists()) {
+                liveQtyById.set(op.stockId, cleanNum(snap.data()?.stockQty));
+              }
+            });
+
+            for (const op of chunk) {
+              const ref = doc(db, 'pharmacyStock', op.stockId);
+              if (op.kind === 'update') {
+                const liveQty = liveQtyById.get(op.stockId);
+                if (liveQty === undefined) continue;
+                const nextQty = Math.min(
+                  100000000,
+                  Math.max(0, round2(liveQty + op.addQty))
+                );
+                tx.update(ref, {
+                  ...op.payload,
+                  stockQty: nextQty,
+                  updatedAt: serverTimestamp(),
+                });
+              } else {
+                tx.set(ref, op.payload);
+              }
+            }
+          });
+        } else {
+          const batch = writeBatch(db);
+          for (const op of chunk) {
+            batch.set(doc(db, 'pharmacyStock', op.stockId), op.payload);
           }
+          await batch.commit();
         }
-        await batch.commit();
       }
       return { createdCount, restockedCount };
     } catch (err) {
@@ -2303,18 +2363,33 @@ export function useFirestoreGstStore(
 
     try {
       if (deductions.size > 0) {
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'invoices', id), docPayload);
-        for (const { item: stk, soldQty } of deductions.values()) {
-          const delta = isCreditNote ? soldQty : -soldQty;
-          const nextQty = Math.max(0, round2(stk.stockQty + delta));
-          batch.update(doc(db, 'pharmacyStock', stk.id), {
-            stockQty: nextQty,
-            updatedByUid: cleanStr(uid, 128),
-            updatedAt: serverTimestamp(),
+        const deductionEntries = Array.from(deductions.values());
+        await runTransaction(db, async (tx) => {
+          const stockRefs = deductionEntries.map(({ item: stk }) =>
+            doc(db, 'pharmacyStock', stk.id)
+          );
+          const stockSnaps = await Promise.all(
+            stockRefs.map((ref) => tx.get(ref))
+          );
+
+          tx.set(doc(db, 'invoices', id), docPayload);
+
+          stockSnaps.forEach((snap, idx) => {
+            if (!snap.exists()) return;
+            const { soldQty } = deductionEntries[idx];
+            const delta = isCreditNote ? soldQty : -soldQty;
+            const liveQty = cleanNum(snap.data()?.stockQty);
+            const nextQty = Math.min(
+              100000000,
+              Math.max(0, round2(liveQty + delta))
+            );
+            tx.update(stockRefs[idx], {
+              stockQty: nextQty,
+              updatedByUid: cleanStr(uid, 128),
+              updatedAt: serverTimestamp(),
+            });
           });
-        }
-        await batch.commit();
+        });
       } else {
         await setDoc(doc(db, 'invoices', id), docPayload);
       }

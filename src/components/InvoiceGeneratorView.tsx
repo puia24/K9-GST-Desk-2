@@ -55,10 +55,7 @@ import {
   PharmacyStockItem,
   ShopClient,
 } from '../types/gst';
-import {
-  exportSampleWholesalerInvoicePdf,
-  exportTaxInvoicePdf,
-} from '../utils/exports';
+import { exportTaxInvoicePdf } from '../utils/exports';
 import {
   calculateLineItemFromMrp,
   calculateTaxSplit,
@@ -2068,20 +2065,8 @@ export function InvoiceGeneratorView({
 
           {showStockManager && (
             <div className="p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-slate-600 dark:text-slate-400">
-                  Add medicine batches manually or upload a wholesaler purchase invoice (<strong className="text-slate-800 dark:text-slate-200">PDF, Photo, or Excel</strong>) to update stock automatically. Saving a sales invoice deducts sold quantities from the matching batch.
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => exportSampleWholesalerInvoicePdf()}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-                    Sample Wholesaler Bill (PDF)
-                  </button>
-                </div>
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                Add medicine batches manually or upload a wholesaler purchase invoice (<strong className="text-slate-800 dark:text-slate-200">PDF, Photo, or Excel</strong>) to update stock automatically. Saving a sales invoice deducts sold quantities from the matching batch.
               </div>
 
               {showPurchaseStockUpload && onBulkImportPharmacyStock && shop && (
@@ -2870,6 +2855,49 @@ export function InvoiceGeneratorView({
             />
           </div>
         </div>
+
+        {/* Original Invoice Reference & Reason for Credit / Debit Notes */}
+        {documentType !== 'INVOICE' && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-3.5 rounded-lg border border-rose-200/80 dark:border-rose-800/60 bg-rose-50/40 dark:bg-rose-950/20">
+            <div>
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice No. (GSTR-1 9B)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={originalInvoiceNo}
+                onChange={(e) => setOriginalInvoiceNo(e.target.value)}
+                placeholder={`e.g. ${activeShopPrefix}/${currentFyShort}/001`}
+                className="w-full px-3 py-2 text-[13px] font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice Date
+              </label>
+              <input
+                type="date"
+                value={originalInvoiceDate}
+                onChange={(e) => setOriginalInvoiceDate(e.target.value)}
+                className="w-full px-3 py-2 text-[13px] font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Reason for {documentType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'}
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={noteReason}
+                onChange={(e) => setNoteReason(e.target.value)}
+                placeholder="e.g. Sales Return / Rate Difference / Discount"
+                className="w-full px-3 py-2 text-[13px] bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Original Invoice Reference & Reason for Credit / Debit Notes */}
         {documentType !== 'INVOICE' && (

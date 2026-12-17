@@ -1167,6 +1167,48 @@ export function LedgerEntryView({
           </div>
         )}
 
+        {documentType !== 'INVOICE' && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-3.5 rounded-lg border border-rose-200/80 dark:border-rose-800/60 bg-rose-50/40 dark:bg-rose-950/20">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice No (GSTR-1 9B)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={originalInvoiceNo}
+                onChange={(e) => setOriginalInvoiceNo(e.target.value)}
+                placeholder="e.g. INV/26-27/012"
+                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice Date
+              </label>
+              <input
+                type="date"
+                value={originalInvoiceDate}
+                onChange={(e) => setOriginalInvoiceDate(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Reason for {documentType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'}
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={noteReason}
+                onChange={(e) => setNoteReason(e.target.value)}
+                placeholder="e.g. Sales Return / Price Difference / Post-Sale Discount"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+          </div>
+        )}
+
         {/* Multi-Rate Tax Slab Breakdown */}
         <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
           <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
