@@ -12,6 +12,7 @@ import { useFigureRounding } from '../hooks/useFigureRounding';
 import { GstInvoice, InvoiceLineItem, ShopClient } from '../types/gst';
 import {
   calculateTaxSplitByRegime,
+  getInvoiceDocumentType,
   getInvoiceRateBuckets,
   getInvoiceTaxSlabs,
   round2,
@@ -50,6 +51,9 @@ export function TaxInvoiceSheet({
         }));
 
   const isPurchase = invoice.category === 'PURCHASE_B2B';
+  const docType = getInvoiceDocumentType(invoice);
+  const isNote = docType !== 'INVOICE';
+  const isRcm = Boolean(invoice.isReverseCharge);
   const isCompositionSupply =
     shop.registrationType === 'COMPOSITION' && !isPurchase;
   const isArmsInvoice =
@@ -102,31 +106,43 @@ export function TaxInvoiceSheet({
       <div className="flex items-center justify-between border-b border-slate-900 pb-2.5 mb-3.5">
         <div>
           <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
-            {isPurchase
-              ? 'Inward Purchase Voucher (B2B)'
-              : isCompositionSupply
-                ? 'Original for Recipient · Section 10 Composition'
-                : isArmsInvoice
-                  ? 'Original for Recipient · Arms Rules, 2016 Compliant'
-                  : isPharmacyInvoice
-                    ? 'Original for Recipient · Pharmacy Tax Invoice'
-                    : 'Original for Recipient'}
+            {isNote
+              ? isPurchase
+                ? `Inward Purchase ${docType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'} (B2B)`
+                : `Original for Recipient · ${docType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'} (Sec 34)`
+              : isPurchase
+                ? 'Inward Purchase Voucher (B2B)'
+                : isCompositionSupply
+                  ? 'Original for Recipient · Section 10 Composition'
+                  : isArmsInvoice
+                    ? 'Original for Recipient · Arms Rules, 2016 Compliant'
+                    : isPharmacyInvoice
+                      ? 'Original for Recipient · Pharmacy Tax Invoice'
+                      : 'Original for Recipient'}
           </p>
           <h2
             className={`font-bold tracking-tight text-slate-900 ${
               isA5 ? 'text-lg' : 'text-xl'
             }`}
           >
-            {isPurchase
-              ? 'PURCHASE TAX RECORD'
-              : isCompositionSupply
-                ? 'BILL OF SUPPLY'
-                : 'TAX INVOICE'}
+            {docType === 'CREDIT_NOTE'
+              ? isPurchase
+                ? 'PURCHASE CREDIT NOTE'
+                : 'CREDIT NOTE'
+              : docType === 'DEBIT_NOTE'
+                ? isPurchase
+                  ? 'PURCHASE DEBIT NOTE'
+                  : 'DEBIT NOTE'
+                : isPurchase
+                  ? 'PURCHASE TAX RECORD'
+                  : isCompositionSupply
+                    ? 'BILL OF SUPPLY'
+                    : 'TAX INVOICE'}
           </h2>
         </div>
         <div className="text-right">
           <div className="text-[11px] text-slate-500">
-            {isCompositionSupply ? 'Bill Number' : 'Invoice Number'}
+            {isNote ? 'Note Number' : isCompositionSupply ? 'Bill Number' : 'Invoice Number'}
           </div>
           <div className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
             {invoice.invoiceNo}
@@ -134,6 +150,15 @@ export function TaxInvoiceSheet({
           <div className="text-[11px] text-slate-600 mt-0.5">
             Date: <span className="font-mono font-medium">{invoice.date}</span>
           </div>
+          {isNote && (invoice.originalInvoiceNo || invoice.originalInvoiceDate) && (
+            <div className="text-[11px] text-slate-700 mt-0.5">
+              Orig. Inv:{' '}
+              <span className="font-mono font-semibold">
+                {invoice.originalInvoiceNo || '—'}
+              </span>
+              {invoice.originalInvoiceDate ? ` (${invoice.originalInvoiceDate})` : ''}
+            </div>
+          )}
         </div>
       </div>
 
@@ -232,14 +257,21 @@ export function TaxInvoiceSheet({
               <span className="font-mono font-medium">{invoice.partyStateCode}</span>)
             </div>
             {!isCompositionSupply && (
-              <div>
-                Tax Regime:{' '}
-                <span className="font-medium">
-                  {invoice.isInterState
-                    ? 'Inter-State Supply (IGST)'
-                    : 'Intra-State Supply (CGST + SGST)'}
-                </span>
-              </div>
+              <>
+                <div>
+                  Tax Regime:{' '}
+                  <span className="font-medium">
+                    {invoice.isInterState
+                      ? 'Inter-State Supply (IGST)'
+                      : 'Intra-State Supply (CGST + SGST)'}
+                  </span>
+                </div>
+                {isRcm && (
+                  <div className="font-semibold text-slate-900">
+                    Reverse Charge (RCM): Yes · Tax Payable by Recipient
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -517,6 +549,23 @@ export function TaxInvoiceSheet({
               {amountToGrandTotalWords(totalBillValue)}
             </div>
           </div>
+
+          {isNote && invoice.noteReason && (
+            <div>
+              <div className="text-xs font-semibold text-slate-500">
+                Reason for {docType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'}
+              </div>
+              <div className="text-xs text-slate-800 font-medium mt-0.5">
+                {invoice.noteReason}
+              </div>
+            </div>
+          )}
+
+          {isRcm && !isCompositionSupply && (
+            <div className="rounded border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-900">
+              Reverse Charge Mechanism (Sec 9(3)/9(4)): Tax on this supply is payable directly by the Recipient.
+            </div>
+          )}
 
           {invoice.notes ? (
             <div>

@@ -21,6 +21,7 @@ import {
   GstInvoice,
   GstRate,
   GstTaxConfig,
+  InvoiceDocumentType,
   InvoiceTaxSlab,
   ShopClient,
 } from '../types/gst';
@@ -28,6 +29,8 @@ import {
   calculateTaxSplit,
   computeBillGstTds,
   formatInvoiceRatesSummary,
+  getInvoiceDocumentType,
+  getInvoiceSign,
   getInvoiceTaxSlabs,
   GST_TDS_THRESHOLD,
   round2,
@@ -57,6 +60,10 @@ interface LedgerEntryViewProps {
   onClearShopBills?: (shopId: string) => Promise<ClearBillDataResult>;
   onPreviewInvoice: (invoice: GstInvoice) => void;
   onGoToClients: () => void;
+  hasMoreInvoices?: boolean;
+  loadingMoreInvoices?: boolean;
+  onLoadMoreInvoices?: () => Promise<number>;
+  onLoadAllInvoices?: () => Promise<number>;
 }
 
 interface SlabDraftRow {
@@ -93,6 +100,10 @@ export function LedgerEntryView({
   onClearShopBills,
   onPreviewInvoice,
   onGoToClients,
+  hasMoreInvoices = false,
+  loadingMoreInvoices = false,
+  onLoadMoreInvoices,
+  onLoadAllInvoices,
 }: LedgerEntryViewProps) {
   const activeRates = useMemo(
     () =>
@@ -108,6 +119,11 @@ export function LedgerEntryView({
   const [category, setCategory] = useState<EntryCategory>(
     isGovtTds ? 'PURCHASE_B2B' : isComposition ? 'SALES_B2C' : 'SALES_B2B'
   );
+  const [documentType, setDocumentType] = useState<InvoiceDocumentType>('INVOICE');
+  const [originalInvoiceNo, setOriginalInvoiceNo] = useState('');
+  const [originalInvoiceDate, setOriginalInvoiceDate] = useState('');
+  const [noteReason, setNoteReason] = useState('');
+  const [isReverseCharge, setIsReverseCharge] = useState(false);
   const [tdsOverride, setTdsOverride] = useState<boolean | undefined>(undefined);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [date, setDate] = useState(`${selectedMonth}-15`);
@@ -359,6 +375,11 @@ export function LedgerEntryView({
     const nextIsCompSale = isComposition && resolvedCategory !== 'PURCHASE_B2B';
     setEditingId(null);
     setCategory(resolvedCategory);
+    setDocumentType('INVOICE');
+    setOriginalInvoiceNo('');
+    setOriginalInvoiceDate('');
+    setNoteReason('');
+    setIsReverseCharge(false);
     setTdsOverride(undefined);
     setInvoiceNo('');
     setDate(`${selectedMonth}-15`);
@@ -376,6 +397,11 @@ export function LedgerEntryView({
   const startEdit = (inv: GstInvoice) => {
     setEditingId(inv.id);
     setCategory(inv.category);
+    setDocumentType(getInvoiceDocumentType(inv));
+    setOriginalInvoiceNo(inv.originalInvoiceNo ?? '');
+    setOriginalInvoiceDate(inv.originalInvoiceDate ?? '');
+    setNoteReason(inv.noteReason ?? '');
+    setIsReverseCharge(Boolean(inv.isReverseCharge));
     setTdsOverride(inv.tdsApplicable);
     setInvoiceNo(inv.invoiceNo);
     setDate(inv.date);
@@ -414,44 +440,61 @@ export function LedgerEntryView({
 
     const cleanInvNo = invoiceNo.trim();
     if (!cleanInvNo) {
-      setFormError('Please enter an Invoice Number.');
+      setFormError(
+        documentType === 'CREDIT_NOTE'
+          ? 'Please enter a Credit Note Number.'
+          : documentType === 'DEBIT_NOTE'
+            ? 'Please enter a Debit Note Number.'
+            : 'Please enter an Invoice Number.'
+      );
       return;
     }
     if (!date) {
-      setFormError('Please select an Invoice Date.');
+      setFormError('Please select a Document Date.');
+      return;
+    }
+    const cleanOrigDate = originalInvoiceDate.trim();
+    if (
+      documentType !== 'INVOICE' &&
+      cleanOrigDate &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(cleanOrigDate)
+    ) {
+      setFormError('Original Invoice Date must be a valid YYYY-MM-DD date.');
       return;
     }
 
-    if (!editingId) {
-      const upperInvNo = cleanInvNo.toUpperCase();
-      if (category === 'PURCHASE_B2B') {
-        const cleanSupplierGstin = partyGstin.trim().toUpperCase();
-        const dupPurchase = invoices.find(
-          (inv) =>
-            inv.shopId === shop.id &&
-            inv.category === 'PURCHASE_B2B' &&
-            inv.invoiceNo.trim().toUpperCase() === upperInvNo &&
-            inv.partyGstin.trim().toUpperCase() === cleanSupplierGstin
+    const upperInvNo = cleanInvNo.toUpperCase();
+    if (category === 'PURCHASE_B2B') {
+      const cleanSupplierGstin = partyGstin.trim().toUpperCase();
+      const dupPurchase = invoices.find(
+        (inv) =>
+          inv.id !== editingId &&
+          inv.shopId === shop.id &&
+          inv.category === 'PURCHASE_B2B' &&
+          getInvoiceDocumentType(inv) === documentType &&
+          inv.invoiceNo.trim().toUpperCase() === upperInvNo &&
+          inv.partyGstin.trim().toUpperCase() === cleanSupplierGstin
+      );
+      if (dupPurchase) {
+        setFormError(
+          `Duplicate Purchase ${documentType === 'INVOICE' ? 'Invoice' : documentType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'} "${cleanInvNo}" from supplier ${cleanSupplierGstin || dupPurchase.partyName} is already saved.`
         );
-        if (dupPurchase) {
-          setFormError(
-            `Duplicate Purchase Invoice "${cleanInvNo}" from supplier ${cleanSupplierGstin || dupPurchase.partyName} is already saved.`
-          );
-          return;
-        }
-      } else {
-        const dupSales = invoices.find(
-          (inv) =>
-            inv.shopId === shop.id &&
-            inv.category !== 'PURCHASE_B2B' &&
-            inv.invoiceNo.trim().toUpperCase() === upperInvNo
+        return;
+      }
+    } else {
+      const dupSales = invoices.find(
+        (inv) =>
+          inv.id !== editingId &&
+          inv.shopId === shop.id &&
+          inv.category !== 'PURCHASE_B2B' &&
+          getInvoiceDocumentType(inv) === documentType &&
+          inv.invoiceNo.trim().toUpperCase() === upperInvNo
+      );
+      if (dupSales) {
+        setFormError(
+          `Duplicate Sales ${documentType === 'INVOICE' ? 'Invoice No' : documentType === 'CREDIT_NOTE' ? 'Credit Note No' : 'Debit Note No'} "${cleanInvNo}" is already saved for ${shop.shopName}. Please use a new number.`
         );
-        if (dupSales) {
-          setFormError(
-            `Duplicate Sales Invoice No "${cleanInvNo}" is already saved for ${shop.shopName}. Please use a new Invoice Number.`
-          );
-          return;
-        }
+        return;
       }
     }
 
@@ -500,9 +543,22 @@ export function LedgerEntryView({
       description: s.description || finalDescription,
     }));
 
+    const cleanOrigNo = originalInvoiceNo.trim();
+    const cleanNoteReason = noteReason.trim();
     const payload: Omit<GstInvoice, 'id' | 'createdAt'> = {
       shopId: shop.id,
       category,
+      documentType,
+      ...(documentType !== 'INVOICE' && cleanOrigNo
+        ? { originalInvoiceNo: cleanOrigNo }
+        : {}),
+      ...(documentType !== 'INVOICE' && /^\d{4}-\d{2}-\d{2}$/.test(cleanOrigDate)
+        ? { originalInvoiceDate: cleanOrigDate }
+        : {}),
+      ...(documentType !== 'INVOICE' && cleanNoteReason
+        ? { noteReason: cleanNoteReason }
+        : {}),
+      isReverseCharge: !isCompositionSale && isReverseCharge,
       invoiceNo: cleanInvNo,
       date,
       partyName:
@@ -529,13 +585,20 @@ export function LedgerEntryView({
           : {}),
     };
 
+    const docLabel =
+      documentType === 'CREDIT_NOTE'
+        ? 'Credit Note'
+        : documentType === 'DEBIT_NOTE'
+          ? 'Debit Note'
+          : 'invoice';
+
     if (editingId) {
       onUpdateInvoice(editingId, payload);
-      setFormSuccess(`Updated invoice ${cleanInvNo}.`);
+      setFormSuccess(`Updated ${docLabel} ${cleanInvNo}.`);
       resetForm(category);
     } else {
       onAddInvoice(payload);
-      setFormSuccess(`Saved invoice ${cleanInvNo} to ${shop.shopName} ledger.`);
+      setFormSuccess(`Saved ${docLabel} ${cleanInvNo} to ${shop.shopName} ledger.`);
       // Keep selected month synced if user entered an invoice in a different month
       const entryMonth = date.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(entryMonth) && entryMonth !== selectedMonth) {
@@ -603,18 +666,19 @@ export function LedgerEntryView({
     let govtTdsPayable = 0;
     for (const inv of invoices) {
       if (inv.shopId !== shop.id || !inv.date.startsWith(selectedMonth)) continue;
+      const sign = getInvoiceSign(inv);
       if (inv.category === 'PURCHASE_B2B') {
-        purchaseItc = round2(purchaseItc + inv.totalTax);
+        purchaseItc = round2(purchaseItc + sign * inv.totalTax);
         if (isGovtTds) {
           govtTdsPurchasesTaxable = round2(
-            govtTdsPurchasesTaxable + inv.taxableValue
+            govtTdsPurchasesTaxable + sign * inv.taxableValue
           );
           govtTdsPayable = round2(
-            govtTdsPayable + computeBillGstTds(shop, inv).totalTds
+            govtTdsPayable + sign * computeBillGstTds(shop, inv).totalTds
           );
         }
-      } else {
-        outputTax = round2(outputTax + inv.totalTax);
+      } else if (!inv.isReverseCharge) {
+        outputTax = round2(outputTax + sign * inv.totalTax);
       }
     }
     let cashCredit = 0;
@@ -869,6 +933,9 @@ export function LedgerEntryView({
                 onClick={() => {
                   setCategory(opt.id);
                   if (opt.id === 'SALES_B2C') setPartyGstin('');
+                  if (isComposition && opt.id !== 'PURCHASE_B2B') {
+                    setIsReverseCharge(false);
+                  }
                   setFormError('');
                 }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -883,17 +950,82 @@ export function LedgerEntryView({
           </div>
         </div>
 
+        {/* Document Type (Tax Invoice / Credit Note / Debit Note) & RCM Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Document Type:
+            </span>
+            <div className="inline-flex items-center gap-1 p-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md">
+              {(
+                [
+                  { id: 'INVOICE', label: 'Tax Invoice' },
+                  { id: 'CREDIT_NOTE', label: 'Credit Note (9B)' },
+                  { id: 'DEBIT_NOTE', label: 'Debit Note (9B)' },
+                ] as const
+              ).map((docOpt) => (
+                <button
+                  key={docOpt.id}
+                  type="button"
+                  onClick={() => {
+                    setDocumentType(docOpt.id);
+                    setFormError('');
+                  }}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                    documentType === docOpt.id
+                      ? docOpt.id === 'CREDIT_NOTE'
+                        ? 'bg-rose-700 text-white'
+                        : docOpt.id === 'DEBIT_NOTE'
+                          ? 'bg-sky-700 text-white'
+                          : 'bg-slate-900 dark:bg-teal-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {docOpt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!isCompositionSale && (
+            <label className="inline-flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isReverseCharge}
+                onChange={(e) => setIsReverseCharge(e.target.checked)}
+                className="rounded border-slate-400 text-amber-700 focus:ring-amber-600"
+              />
+              <span className="font-semibold">Reverse Charge (RCM)</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {category === 'PURCHASE_B2B'
+                  ? '— Cash tax in 3.1(d) + ITC in 4(A)(3)'
+                  : '— Recipient pays tax (GSTR-1 Y)'}
+              </span>
+            </label>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Invoice No *
+              {documentType === 'CREDIT_NOTE'
+                ? 'Credit Note No *'
+                : documentType === 'DEBIT_NOTE'
+                  ? 'Debit Note No *'
+                  : 'Invoice No *'}
             </label>
             <input
               type="text"
               value={invoiceNo}
               onChange={(e) => setInvoiceNo(e.target.value)}
               placeholder={
-                category === 'PURCHASE_B2B' ? 'e.g. SUP/26-27/104' : 'e.g. INV/26-27/105'
+                documentType === 'CREDIT_NOTE'
+                  ? 'e.g. CN/26-27/001'
+                  : documentType === 'DEBIT_NOTE'
+                    ? 'e.g. DN/26-27/001'
+                    : category === 'PURCHASE_B2B'
+                      ? 'e.g. SUP/26-27/104'
+                      : 'e.g. INV/26-27/105'
               }
               className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
@@ -992,6 +1124,48 @@ export function LedgerEntryView({
             />
           </div>
         </div>
+
+        {documentType !== 'INVOICE' && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-3.5 rounded-lg border border-rose-200/80 dark:border-rose-800/60 bg-rose-50/40 dark:bg-rose-950/20">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice No (GSTR-1 9B)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={originalInvoiceNo}
+                onChange={(e) => setOriginalInvoiceNo(e.target.value)}
+                placeholder="e.g. INV/26-27/012"
+                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice Date
+              </label>
+              <input
+                type="date"
+                value={originalInvoiceDate}
+                onChange={(e) => setOriginalInvoiceDate(e.target.value)}
+                className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Reason for {documentType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'}
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={noteReason}
+                onChange={(e) => setNoteReason(e.target.value)}
+                placeholder="e.g. Sales Return / Price Difference / Post-Sale Discount"
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Multi-Rate Tax Slab Breakdown */}
         <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
@@ -1296,8 +1470,21 @@ export function LedgerEntryView({
                   </span>
                 </div>
                 <div className="pl-3 border-l border-slate-300 dark:border-slate-700">
-                  <span className="text-slate-500 dark:text-slate-400">Grand Invoice Total: </span>
-                  <span className="text-sm font-bold text-teal-800 dark:text-teal-300">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {documentType === 'CREDIT_NOTE'
+                      ? 'Credit Note Total (-): '
+                      : documentType === 'DEBIT_NOTE'
+                        ? 'Debit Note Total (+): '
+                        : 'Grand Invoice Total: '}
+                  </span>
+                  <span
+                    className={`text-sm font-bold ${
+                      documentType === 'CREDIT_NOTE'
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : 'text-teal-800 dark:text-teal-300'
+                    }`}
+                  >
+                    {documentType === 'CREDIT_NOTE' ? '-' : ''}
                     {formatINR(taxPreview.totalAmount)}
                   </span>
                 </div>
@@ -1544,13 +1731,35 @@ export function LedgerEntryView({
                       ? computeBillGstTds(shop, inv)
                       : null;
 
+                  const docType = getInvoiceDocumentType(inv);
+                  const sign = getInvoiceSign(inv);
+                  const signPrefix = sign < 0 ? '-' : '';
+                  const amtTone = sign < 0 ? 'text-rose-700 dark:text-rose-400' : '';
+
                   return (
                     <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                       <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
                         {inv.date}
                       </td>
                       <td className={`px-4 py-2.5 font-semibold whitespace-nowrap ${typeTone}`}>
-                        <div>{isGovtTds && inv.category === 'PURCHASE_B2B' ? 'Contractor Bill' : typeLabel}</div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span>{isGovtTds && inv.category === 'PURCHASE_B2B' ? 'Contractor Bill' : typeLabel}</span>
+                          {docType === 'CREDIT_NOTE' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                              CR NOTE
+                            </span>
+                          )}
+                          {docType === 'DEBIT_NOTE' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                              DR NOTE
+                            </span>
+                          )}
+                          {inv.isReverseCharge && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                              RCM
+                            </span>
+                          )}
+                        </div>
                         {billTds && (
                           <button
                             type="button"
@@ -1567,13 +1776,19 @@ export function LedgerEntryView({
                             }`}
                           >
                             {billTds.tdsEligible
-                              ? `2% TDS: ${formatINR(billTds.totalTds)}`
+                              ? `2% TDS: ${signPrefix}${formatINR(billTds.totalTds)}`
                               : 'No TDS (< ₹2.5L)'}
                           </button>
                         )}
                       </td>
                       <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         <div>{inv.invoiceNo}</div>
+                        {inv.originalInvoiceNo && (
+                          <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                            Orig: {inv.originalInvoiceNo}
+                            {inv.originalInvoiceDate ? ` (${inv.originalInvoiceDate})` : ''}
+                          </div>
+                        )}
                         {inv.source === 'CLIENT' && (
                           <div className="text-[10px] font-sans font-medium text-teal-700 dark:text-teal-400">
                             Via Client{inv.createdByEmail ? ` · ${inv.createdByEmail}` : ''}
@@ -1589,23 +1804,23 @@ export function LedgerEntryView({
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         {inv.partyStateCode}-{inv.partyStateName}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                        {formatINR(inv.taxableValue)}
+                      <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${amtTone}`}>
+                        {signPrefix}{formatINR(inv.taxableValue)}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatInvoiceRatesSummary(inv)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                        {formatINR(inv.cgst)}
+                      <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${amtTone}`}>
+                        {signPrefix}{formatINR(inv.cgst)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                        {formatINR(inv.sgst)}
+                      <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${amtTone}`}>
+                        {signPrefix}{formatINR(inv.sgst)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums">
-                        {formatINR(inv.igst)}
+                      <td className={`px-4 py-2.5 text-right font-mono tabular-nums ${amtTone}`}>
+                        {signPrefix}{formatINR(inv.igst)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-                        {formatINR(inv.totalAmount)}
+                      <td className={`px-4 py-2.5 text-right font-mono tabular-nums font-semibold ${sign < 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                        {signPrefix}{formatINR(inv.totalAmount)}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
@@ -1642,6 +1857,35 @@ export function LedgerEntryView({
             </tbody>
           </table>
         </div>
+        {hasMoreInvoices && (onLoadMoreInvoices || onLoadAllInvoices) && (
+          <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-amber-50/60 dark:bg-amber-950/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+            <span className="text-amber-950 dark:text-amber-100">
+              Showing latest {invoices.length} cloud invoices. Earlier bills are available in cloud history.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {onLoadMoreInvoices && (
+                <button
+                  type="button"
+                  disabled={loadingMoreInvoices}
+                  onClick={() => void onLoadMoreInvoices()}
+                  className="px-3 py-1.5 font-medium text-amber-900 dark:text-amber-100 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-100/70 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  {loadingMoreInvoices ? 'Loading...' : 'Load Older (+500)'}
+                </button>
+              )}
+              {onLoadAllInvoices && (
+                <button
+                  type="button"
+                  disabled={loadingMoreInvoices}
+                  onClick={() => void onLoadAllInvoices()}
+                  className="px-3 py-1.5 font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-md disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  Load All History
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Electronic Cash Ledger (PMT-06 Challan Credits) */}

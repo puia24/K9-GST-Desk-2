@@ -16,6 +16,7 @@ import {
   ShopClient,
 } from '../types/gst';
 import {
+  exportMonthlyGstr1Json,
   exportMonthlyGstr7Excel,
   exportMonthlyGstr7Json,
   exportMonthlyGstr7Pdf,
@@ -31,7 +32,9 @@ import {
   computeQuarterlyCmp08,
   computeQuarterlyRegularReturns,
   getFiscalQuarterFromMonth,
+  getInvoiceDocumentType,
   getInvoiceRateBuckets,
+  getInvoiceSign,
   round2,
 } from '../utils/gstCalculations';
 import { FigureRoundOffControl } from './FigureRoundOffControl';
@@ -56,6 +59,10 @@ interface DashboardReturnsViewProps {
   onGoToEntry: () => void;
   onGoToClients: () => void;
   onPreviewInvoice: (invoice: GstInvoice) => void;
+  hasMoreInvoices?: boolean;
+  loadingMoreInvoices?: boolean;
+  onLoadMoreInvoices?: () => Promise<number>;
+  onLoadAllInvoices?: () => Promise<number>;
 }
 
 const QUARTER_OPTIONS: { id: Cmp08Quarter; label: string; monthsLabel: string }[] = [
@@ -109,6 +116,10 @@ export function DashboardReturnsView({
   onGoToEntry,
   onGoToClients,
   onPreviewInvoice,
+  hasMoreInvoices = false,
+  loadingMoreInvoices = false,
+  onLoadMoreInvoices,
+  onLoadAllInvoices,
 }: DashboardReturnsViewProps) {
   const [returnTab, setReturnTab] = useState<'gstr3b' | 'gstr1'>('gstr3b');
 
@@ -1486,6 +1497,18 @@ export function DashboardReturnsView({
           <button
             type="button"
             onClick={() =>
+              exportMonthlyGstr1Json(shop, activePeriodKey, summary)
+            }
+            title="Download GSTN GSTR-1 Offline Portal JSON (B2B, B2C & HSN)"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/50 border border-teal-300 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            Export JSON (GSTR-1)
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
               exportMonthlyGstrCsv(
                 shop,
                 activePeriodKey,
@@ -1568,6 +1591,37 @@ export function DashboardReturnsView({
         onGoToClients={onGoToClients}
       />
 
+      {hasMoreInvoices && (onLoadMoreInvoices || onLoadAllInvoices) && (
+        <div className="k9-surface px-4 py-3 border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/35 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs">
+          <div className="text-amber-950 dark:text-amber-100">
+            <span className="font-semibold">Older cloud bills available:</span>{' '}
+            Showing the latest {invoices.length} invoices synced live. Load older history if this return period has earlier bills.
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onLoadMoreInvoices && (
+              <button
+                type="button"
+                disabled={loadingMoreInvoices}
+                onClick={() => void onLoadMoreInvoices()}
+                className="px-3 py-1.5 font-medium text-amber-900 dark:text-amber-100 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-100/70 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                {loadingMoreInvoices ? 'Loading...' : 'Load Older (+500)'}
+              </button>
+            )}
+            {onLoadAllInvoices && (
+              <button
+                type="button"
+                disabled={loadingMoreInvoices}
+                onClick={() => void onLoadAllInvoices()}
+                className="px-3 py-1.5 font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-md disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                Load All History
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 4-Column Tax Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
@@ -1584,6 +1638,16 @@ export function DashboardReturnsView({
             CGST {formatINR(gstr3b.table31a.cgst)} · SGST {formatINR(gstr3b.table31a.sgst)} · IGST{' '}
             {formatINR(gstr3b.table31a.igst)}
           </div>
+          {gstr3b.table31d.totalTax > 0 && (
+            <div className="mt-1 text-xs font-mono tabular-nums text-amber-700 dark:text-amber-300">
+              + RCM 3.1(d) Cash Tax: {formatINR(gstr3b.table31d.totalTax)}
+            </div>
+          )}
+          {gstr3b.outwardRcm.taxableValue > 0 && (
+            <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              Outward RCM: {formatINR(gstr3b.outwardRcm.taxableValue)} (buyer pays)
+            </div>
+          )}
         </div>
 
         <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
@@ -1600,6 +1664,11 @@ export function DashboardReturnsView({
             CGST {formatINR(gstr3b.table4Itc.cgst)} · SGST {formatINR(gstr3b.table4Itc.sgst)} · IGST{' '}
             {formatINR(gstr3b.table4Itc.igst)}
           </div>
+          {gstr3b.table4ItcRcm.totalTax > 0 && (
+            <div className="mt-1 text-xs font-mono tabular-nums text-teal-700 dark:text-teal-300">
+              4(A)(3) RCM ITC: {formatINR(gstr3b.table4ItcRcm.totalTax)}
+            </div>
+          )}
         </div>
 
         <div className="k9-surface p-5 transition-colors hover:border-slate-300 dark:hover:border-slate-600">
@@ -1625,6 +1694,11 @@ export function DashboardReturnsView({
             {formatINR(netCashAfterTds.cgst)} · SGST{' '}
             {formatINR(netCashAfterTds.sgst)}
           </div>
+          {(settlement.rcmCashPayable?.total ?? 0) > 0 && (
+            <div className="mt-1 text-xs font-mono tabular-nums text-amber-800 dark:text-amber-300">
+              Mandatory RCM Cash 3.1(d): {formatINR(settlement.rcmCashPayable.total)}
+            </div>
+          )}
           {draftTdsTotal > 0 && (
             <div className="mt-1 text-xs font-mono tabular-nums text-sky-800 dark:text-sky-300">
               GST TDS (2%): -{formatINR(draftTdsTotal)} (Gross{' '}
@@ -1740,7 +1814,7 @@ export function DashboardReturnsView({
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                       <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                         <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
-                          3.1(a) Outward Taxable Supplies (B2B + B2C Sales)
+                          3.1(a) Outward Taxable Supplies (Forward Charge Sales)
                         </td>
                         <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
                           {formatINR(gstr3b.table31a.taxableValue)}
@@ -1758,26 +1832,135 @@ export function DashboardReturnsView({
                           {formatINR(gstr3b.table31a.totalTax)}
                         </td>
                       </tr>
-                      <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
-                        <td className="px-4 py-3 font-medium text-emerald-800 dark:text-emerald-300">
-                          4(A)(5) Eligible Input Tax Credit (All Other ITC from B2B Purchases)
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                          {formatINR(gstr3b.table4Itc.taxableValue)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {formatINR(gstr3b.table4Itc.igst)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {formatINR(gstr3b.table4Itc.cgst)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {formatINR(gstr3b.table4Itc.sgst)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
-                          {formatINR(gstr3b.table4Itc.totalTax)}
-                        </td>
-                      </tr>
+                      {(gstr3b.table31d.taxableValue > 0 || gstr3b.table31d.totalTax > 0) && (
+                        <tr className="bg-amber-50/50 dark:bg-amber-950/25 hover:bg-amber-50/80 dark:hover:bg-amber-950/40">
+                          <td className="px-4 py-3 font-medium text-amber-900 dark:text-amber-200">
+                            3.1(d) Inward Supplies Liable to Reverse Charge (RCM · Cash Only)
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                            {formatINR(gstr3b.table31d.taxableValue)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-amber-800 dark:text-amber-300">
+                            {formatINR(gstr3b.table31d.igst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-amber-800 dark:text-amber-300">
+                            {formatINR(gstr3b.table31d.cgst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-amber-800 dark:text-amber-300">
+                            {formatINR(gstr3b.table31d.sgst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-amber-800 dark:text-amber-300">
+                            {formatINR(gstr3b.table31d.totalTax)}
+                          </td>
+                        </tr>
+                      )}
+                      {gstr3b.outwardRcm.taxableValue > 0 && (
+                        <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                          <td className="px-4 py-3 font-medium text-slate-600 dark:text-slate-300">
+                            Outward Sales under RCM (Tax Payable by Buyer · Excluded from 3.1(a))
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                            {formatINR(gstr3b.outwardRcm.taxableValue)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            {formatINR(gstr3b.outwardRcm.igst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            {formatINR(gstr3b.outwardRcm.cgst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            {formatINR(gstr3b.outwardRcm.sgst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            {formatINR(gstr3b.outwardRcm.totalTax)}
+                          </td>
+                        </tr>
+                      )}
+                      {gstr3b.table4ItcRcm.totalTax > 0 ? (
+                        <>
+                          <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                            <td className="px-4 py-3 font-medium text-teal-800 dark:text-teal-300">
+                              4(A)(3) Inward Supplies Liable to Reverse Charge ITC (Available After Cash Payment)
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                              {formatINR(gstr3b.table4ItcRcm.taxableValue)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400">
+                              {formatINR(gstr3b.table4ItcRcm.igst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400">
+                              {formatINR(gstr3b.table4ItcRcm.cgst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400">
+                              {formatINR(gstr3b.table4ItcRcm.sgst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-teal-700 dark:text-teal-400">
+                              {formatINR(gstr3b.table4ItcRcm.totalTax)}
+                            </td>
+                          </tr>
+                          <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                            <td className="px-4 py-3 font-medium text-emerald-800 dark:text-emerald-300">
+                              4(A)(5) All Other Eligible ITC (Regular B2B Purchases)
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                              {formatINR(gstr3b.table4ItcOther.taxableValue)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4ItcOther.igst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4ItcOther.cgst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4ItcOther.sgst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4ItcOther.totalTax)}
+                            </td>
+                          </tr>
+                          <tr className="bg-slate-50 dark:bg-slate-800/60 font-semibold">
+                            <td className="px-4 py-3 text-emerald-900 dark:text-emerald-200">
+                              4(A) Total Eligible ITC Claimable
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                              {formatINR(gstr3b.table4Itc.taxableValue)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4Itc.igst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4Itc.cgst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4Itc.sgst)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                              {formatINR(gstr3b.table4Itc.totalTax)}
+                            </td>
+                          </tr>
+                        </>
+                      ) : (
+                        <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                          <td className="px-4 py-3 font-medium text-emerald-800 dark:text-emerald-300">
+                            4(A)(5) Eligible Input Tax Credit (All Other ITC from B2B Purchases)
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                            {formatINR(gstr3b.table4Itc.taxableValue)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {formatINR(gstr3b.table4Itc.igst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {formatINR(gstr3b.table4Itc.cgst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                            {formatINR(gstr3b.table4Itc.sgst)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                            {formatINR(gstr3b.table4Itc.totalTax)}
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1900,6 +2083,24 @@ export function DashboardReturnsView({
                           {formatINR(settlement.excessItcCarriedForward.total)}
                         </td>
                       </tr>
+                      {(settlement.rcmCashPayable?.total ?? 0) > 0 && (
+                        <tr className="bg-amber-50/70 dark:bg-amber-950/35 font-medium text-amber-950 dark:text-amber-100">
+                          <td colSpan={5} className="px-4 py-2.5">
+                            Includes Table 3.1(d) Mandatory RCM Cash (100% Cash · Cannot use ITC)
+                            <span className="ml-2 text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                              (IGST {formatINR(settlement.rcmCashPayable.igst)} · CGST{' '}
+                              {formatINR(settlement.rcmCashPayable.cgst)} · SGST{' '}
+                              {formatINR(settlement.rcmCashPayable.sgst)})
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-amber-800 dark:text-amber-300">
+                            {formatINR(settlement.rcmCashPayable.total)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            Reg Cash: {formatINR(settlement.regularNetCashPayable?.total ?? 0)}
+                          </td>
+                        </tr>
+                      )}
                       {draftTdsTotal > 0 && (
                         <tr className="bg-sky-50/70 dark:bg-sky-950/35 font-medium text-sky-950 dark:text-sky-100">
                           <td colSpan={5} className="px-4 py-2.5">
@@ -2252,11 +2453,11 @@ export function DashboardReturnsView({
                       GSTR-1 Table 4A/4B — B2B Outward Supplies (Registered Buyers)
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Invoice-wise outward supplies to GST-registered parties
+                      Regular B2B tax invoices issued to GST-registered parties (Credit/Debit notes in Table 9B below)
                     </p>
                   </div>
                   <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
-                    {salesB2B.length} Invoices
+                    {gstr1.b2bInvoices.length} Invoices
                   </span>
                 </div>
                 <div className="overflow-x-auto">
@@ -2277,15 +2478,15 @@ export function DashboardReturnsView({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {salesB2B.length === 0 ? (
+                      {gstr1.b2bInvoices.length === 0 ? (
                         <tr>
                           <td colSpan={11} className="px-4 py-6 text-center text-slate-500 dark:text-slate-400">
-                            No B2B Sales invoices recorded in {activePeriodLabel}.
+                            No regular B2B Sales invoices recorded in {activePeriodLabel}.
                           </td>
                         </tr>
                       ) : (
                         <>
-                          {salesB2B.map((inv) => {
+                          {gstr1.b2bInvoices.map((inv) => {
                             const rateBuckets = getInvoiceRateBuckets(inv);
                             return rateBuckets.map((slab, slabIdx) => (
                               <tr
@@ -2304,7 +2505,12 @@ export function DashboardReturnsView({
                                       rowSpan={rateBuckets.length}
                                       className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap align-top"
                                     >
-                                      {inv.invoiceNo}
+                                      <div>{inv.invoiceNo}</div>
+                                      {inv.isReverseCharge && (
+                                        <span className="mt-1 inline-block px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                          RCM (Buyer Pays)
+                                        </span>
+                                      )}
                                     </td>
                                     <td
                                       rowSpan={rateBuckets.length}
@@ -2368,7 +2574,7 @@ export function DashboardReturnsView({
                           })}
                           <tr className="bg-slate-50 dark:bg-slate-800/60 font-semibold">
                             <td colSpan={5} className="px-4 py-2.5 text-slate-900 dark:text-slate-100">
-                              Total B2B Outward Supplies
+                              Total B2B Outward Supplies (Table 4A)
                             </td>
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                               {formatINR(gstr1.b2bTotals.taxableValue)}
@@ -2393,6 +2599,183 @@ export function DashboardReturnsView({
                   </table>
                 </div>
               </section>
+
+              {/* GSTR-1 Table 9B Credit / Debit Notes (CDNR & CDNUR) */}
+              {(gstr1.cdnrNotes.length > 0 || gstr1.cdnurNotes.length > 0) && (
+                <section className="k9-surface overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <div>
+                      <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        GSTR-1 Table 9B — Credit &amp; Debit Notes (CDNR / CDNUR)
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        B2B registered notes (CDNR) &amp; Inter-State B2CL &gt; ₹2.5L notes (CDNUR). Credit Notes reduce outward tax; Debit Notes add outward tax.
+                      </p>
+                    </div>
+                    <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
+                      {gstr1.cdnrNotes.length + gstr1.cdnurNotes.length} Notes
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                        <tr>
+                          <th className="px-4 py-2.5 text-left font-semibold">Date</th>
+                          <th className="px-4 py-2.5 text-left font-semibold">Note No / Type</th>
+                          <th className="px-4 py-2.5 text-left font-semibold">Receiver &amp; Orig. Inv</th>
+                          <th className="px-4 py-2.5 text-left font-semibold">POS</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Rate</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Taxable</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">IGST</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">CGST</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">SGST</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Note Total</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">View</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {[...gstr1.cdnrNotes, ...gstr1.cdnurNotes].map((inv) => {
+                          const sign = getInvoiceSign(inv);
+                          const docType = getInvoiceDocumentType(inv);
+                          const isCr = docType === 'CREDIT_NOTE';
+                          const tableTag = inv.partyGstin ? 'CDNR' : 'CDNUR';
+                          const rateBuckets = getInvoiceRateBuckets(inv);
+                          return rateBuckets.map((slab, slabIdx) => (
+                            <tr
+                              key={`${inv.id}-${slab.gstRate}`}
+                              className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
+                            >
+                              {slabIdx === 0 && (
+                                <>
+                                  <td
+                                    rowSpan={rateBuckets.length}
+                                    className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap align-top"
+                                  >
+                                    {inv.date}
+                                  </td>
+                                  <td
+                                    rowSpan={rateBuckets.length}
+                                    className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap align-top"
+                                  >
+                                    <div>{inv.invoiceNo}</div>
+                                    <div className="mt-1 flex flex-wrap gap-1">
+                                      <span
+                                        className={`px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded border ${
+                                          isCr
+                                            ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                            : 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                                        }`}
+                                      >
+                                        {isCr ? 'CR NOTE' : 'DR NOTE'} · {tableTag}
+                                      </span>
+                                      {inv.isReverseCharge && (
+                                        <span className="px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                          RCM
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td
+                                    rowSpan={rateBuckets.length}
+                                    className="px-4 py-2.5 align-top"
+                                  >
+                                    <div className="font-medium text-slate-900 dark:text-slate-100">
+                                      {inv.partyName}
+                                    </div>
+                                    <div className="font-mono text-slate-500 dark:text-slate-400">
+                                      {inv.partyGstin || 'Unregistered (B2CL)'}
+                                    </div>
+                                    {inv.originalInvoiceNo && (
+                                      <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 mt-0.5">
+                                        Orig: {inv.originalInvoiceNo}
+                                        {inv.originalInvoiceDate ? ` (${inv.originalInvoiceDate})` : ''}
+                                      </div>
+                                    )}
+                                    {inv.noteReason && (
+                                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                        {inv.noteReason}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td
+                                    rowSpan={rateBuckets.length}
+                                    className="px-4 py-2.5 whitespace-nowrap align-top"
+                                  >
+                                    {inv.partyStateCode}-{inv.partyStateName}
+                                  </td>
+                                </>
+                              )}
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                                {slab.gstRate}%
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                                {formatINR(sign * slab.taxableValue)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                                {formatINR(sign * slab.igst)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                                {formatINR(sign * slab.cgst)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                                {formatINR(sign * slab.sgst)}
+                              </td>
+                              {slabIdx === 0 && (
+                                <>
+                                  <td
+                                    rowSpan={rateBuckets.length}
+                                    className={`px-4 py-2.5 text-right font-mono tabular-nums font-semibold align-top ${
+                                      isCr
+                                        ? 'text-rose-700 dark:text-rose-300'
+                                        : 'text-sky-700 dark:text-sky-300'
+                                    }`}
+                                  >
+                                    {formatINR(sign * inv.totalAmount)}
+                                  </td>
+                                  <td
+                                    rowSpan={rateBuckets.length}
+                                    className="px-4 py-2.5 text-right align-top"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => onPreviewInvoice(inv)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer whitespace-nowrap"
+                                    >
+                                      <Printer className="w-3 h-3" />
+                                      Print
+                                    </button>
+                                  </td>
+                                </>
+                              )}
+                            </tr>
+                          ));
+                        })}
+                        <tr className="bg-slate-50 dark:bg-slate-800/60 font-semibold">
+                          <td colSpan={5} className="px-4 py-2.5 text-slate-900 dark:text-slate-100">
+                            Net Effect of Credit / Debit Notes (Table 9B)
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(round2(gstr1.cdnrTotals.taxableValue + gstr1.cdnurTotals.taxableValue))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(round2(gstr1.cdnrTotals.igst + gstr1.cdnurTotals.igst))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(round2(gstr1.cdnrTotals.cgst + gstr1.cdnurTotals.cgst))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(round2(gstr1.cdnrTotals.sgst + gstr1.cdnurTotals.sgst))}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                            {formatINR(round2(gstr1.cdnrTotals.totalAmount + gstr1.cdnurTotals.totalAmount))}
+                          </td>
+                          <td />
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
 
               {/* GSTR-1 Table 7 B2C */}
               <section className="k9-surface overflow-hidden">
@@ -2497,10 +2880,25 @@ export function DashboardReturnsView({
               {/* GSTR-1 Table 12 HSN Summary */}
               {gstr1.hsnRows.length > 0 && (
                 <section className="k9-surface overflow-hidden">
-                  <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      GSTR-1 Table 12 — HSN-Wise Summary of Outward Supplies
-                    </h2>
+                  <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        GSTR-1 Table 12 — HSN-Wise Summary of Outward Supplies
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Includes GSTN UQC unit codes &amp; total quantities for GST portal filing
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportMonthlyGstr1Json(shop, activePeriodKey, summary)
+                      }
+                      className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/50 border border-teal-300 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/60 cursor-pointer whitespace-nowrap"
+                    >
+                      <FileDown className="w-3.5 h-3.5" />
+                      Download GSTR-1 JSON
+                    </button>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -2508,6 +2906,8 @@ export function DashboardReturnsView({
                         <tr>
                           <th className="px-4 py-2.5 text-left font-semibold">HSN / SAC</th>
                           <th className="px-4 py-2.5 text-left font-semibold">Description</th>
+                          <th className="px-4 py-2.5 text-center font-semibold">UQC</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Total Qty</th>
                           <th className="px-4 py-2.5 text-right font-semibold">Rate</th>
                           <th className="px-4 py-2.5 text-right font-semibold">Taxable</th>
                           <th className="px-4 py-2.5 text-right font-semibold">IGST</th>
@@ -2518,11 +2918,17 @@ export function DashboardReturnsView({
                       </thead>
                       <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {gstr1.hsnRows.map((row) => (
-                          <tr key={`${row.hsnCode}-${row.gstRate}`}>
+                          <tr key={`${row.hsnCode}-${row.uqc}-${row.gstRate}`}>
                             <td className="px-4 py-2.5 font-mono font-medium text-slate-900 dark:text-slate-100">
                               {row.hsnCode}
                             </td>
                             <td className="px-4 py-2.5 text-slate-700 dark:text-slate-300">{row.description}</td>
+                            <td className="px-4 py-2.5 text-center font-mono text-slate-600 dark:text-slate-400">
+                              {row.uqc}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                              {row.totalQty}
+                            </td>
                             <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                               {row.gstRate}%
                             </td>
@@ -2543,6 +2949,30 @@ export function DashboardReturnsView({
                             </td>
                           </tr>
                         ))}
+                        <tr className="bg-slate-50 dark:bg-slate-800/60 font-semibold">
+                          <td colSpan={3} className="px-4 py-2.5 text-slate-900 dark:text-slate-100">
+                            Total HSN Outward Supplies
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                            {round2(gstr1.hsnRows.reduce((s, r) => s + r.totalQty, 0))}
+                          </td>
+                          <td />
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(gstr1.overallOutwardTotals.taxableValue)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(gstr1.overallOutwardTotals.igst)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(gstr1.overallOutwardTotals.cgst)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums">
+                            {formatINR(gstr1.overallOutwardTotals.sgst)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                            {formatINR(gstr1.overallOutwardTotals.totalAmount)}
+                          </td>
+                        </tr>
                       </tbody>
                     </table>
                   </div>

@@ -157,7 +157,9 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'shopId', 'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
+          'id', 'shopId', 'category', 'documentType', 'originalInvoiceNo', 'originalInvoiceDate',
+          'noteReason', 'isReverseCharge',
+          'invoiceNo', 'date', 'partyName', 'partyGstin',
           'partyAddress', 'partyPhone',
           'partyStateCode', 'partyStateName', 'hsnCode', 'description',
           'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
@@ -168,6 +170,11 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.shopId)
         && data.category in ['SALES_B2B', 'SALES_B2C', 'PURCHASE_B2B']
+        && (!('documentType' in data) || data.documentType in ['INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE'])
+        && (!('originalInvoiceNo' in data) || (data.originalInvoiceNo is string && data.originalInvoiceNo.size() >= 1 && data.originalInvoiceNo.size() <= 80))
+        && (!('originalInvoiceDate' in data) || (data.originalInvoiceDate is string && data.originalInvoiceDate.size() == 10 && data.originalInvoiceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('noteReason' in data) || (data.noteReason is string && data.noteReason.size() <= 160))
+        && (!('isReverseCharge' in data) || data.isReverseCharge is bool)
         && data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 80
         && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 160
@@ -450,6 +457,13 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(requestId);
     }
 
+    function isClientOwnedEditableInvoice() {
+      return hasShopGrant(existing().shopId)
+        && existing().source == 'CLIENT'
+        && existing().createdByUid == request.auth.uid
+        && request.time < existing().createdAt + duration.value(24, 'h');
+    }
+
     match /invoices/{invoiceId} {
       allow get: if isSignedIn() && isVerified() && isValidId(invoiceId) && (
         isAdmin() ||
@@ -474,8 +488,7 @@ service cloud.firestore {
             && incoming().category in ['SALES_B2B', 'SALES_B2C']
           )
         );
-      allow update: if isAdmin()
-        && isValidId(invoiceId)
+      allow update: if isValidId(invoiceId)
         && isValidInvoice(incoming(), invoiceId)
         && incoming().id == existing().id
         && incoming().shopId == existing().shopId
@@ -484,14 +497,35 @@ service cloud.firestore {
         && incoming().createdByUid == existing().createdByUid
         && incoming().createdByEmail == existing().createdByEmail
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'category', 'invoiceNo', 'date', 'partyName', 'partyGstin',
-          'partyAddress', 'partyPhone',
-          'partyStateCode', 'partyStateName', 'hsnCode', 'description',
-          'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
-          'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails', 'notes', 'tdsApplicable', 'updatedAt'
-        ]);
-      allow delete: if isAdmin() && isValidId(invoiceId);
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'category', 'documentType', 'originalInvoiceNo', 'originalInvoiceDate',
+              'noteReason', 'isReverseCharge',
+              'invoiceNo', 'date', 'partyName', 'partyGstin',
+              'partyAddress', 'partyPhone',
+              'partyStateCode', 'partyStateName', 'hsnCode', 'description',
+              'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
+              'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails',
+              'notes', 'tdsApplicable', 'updatedAt'
+            ])
+          ) || (
+            isClientOwnedEditableInvoice()
+            && incoming().category in ['SALES_B2B', 'SALES_B2C']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'category', 'documentType', 'originalInvoiceNo', 'originalInvoiceDate',
+              'noteReason', 'isReverseCharge',
+              'invoiceNo', 'date', 'partyName', 'partyGstin',
+              'partyAddress', 'partyPhone',
+              'partyStateCode', 'partyStateName', 'hsnCode', 'description',
+              'taxableValue', 'gstRate', 'isInterState', 'cgst', 'sgst', 'igst',
+              'totalTax', 'totalAmount', 'taxSlabs', 'lineItems', 'armsBuyerDetails',
+              'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(invoiceId) && (isAdmin() || isClientOwnedEditableInvoice());
     }
 
     match /challans/{challanId} {

@@ -71,6 +71,10 @@ function AppShell() {
     syncingOffline,
     pendingOfflineCount,
     syncOfflineInvoicesNow,
+    hasMoreInvoices,
+    loadingMoreInvoices,
+    loadMoreInvoices,
+    loadAllInvoices,
     addShop,
     updateShop,
     deleteShop,
@@ -110,6 +114,9 @@ function AppShell() {
     challans,
     firmSettings,
     feeRecords,
+    pharmacyStock,
+    shopGrants,
+    gstTaxConfig,
     activeShopId,
     selectedMonth,
   });
@@ -281,6 +288,9 @@ function AppShell() {
             pharmacyStock={pharmacyStock}
             gstTaxConfig={gstTaxConfig}
             onSaveToSalesLedger={addInvoice}
+            onUpdateInvoice={updateInvoice}
+            onDeleteInvoice={deleteInvoice}
+            currentUserUid={user.uid}
             onUpsertPharmacyStock={upsertPharmacyStockItem}
             onDeletePharmacyStock={deletePharmacyStockItem}
             onBulkImportPharmacyStock={bulkImportPharmacyStock}
@@ -410,6 +420,10 @@ function AppShell() {
             onGoToEntry={() => setActiveTab('ledger')}
             onGoToClients={() => setActiveTab('clients')}
             onPreviewInvoice={setPreviewInvoice}
+            hasMoreInvoices={hasMoreInvoices}
+            loadingMoreInvoices={loadingMoreInvoices}
+            onLoadMoreInvoices={() => loadMoreInvoices(1)}
+            onLoadAllInvoices={loadAllInvoices}
           />
         )}
 
@@ -437,6 +451,10 @@ function AppShell() {
             }
             onPreviewInvoice={setPreviewInvoice}
             onGoToClients={() => setActiveTab('clients')}
+            hasMoreInvoices={hasMoreInvoices}
+            loadingMoreInvoices={loadingMoreInvoices}
+            onLoadMoreInvoices={() => loadMoreInvoices(1)}
+            onLoadAllInvoices={loadAllInvoices}
           />
         )}
 
@@ -448,6 +466,9 @@ function AppShell() {
             pharmacyStock={pharmacyStock}
             gstTaxConfig={gstTaxConfig}
             onSaveToSalesLedger={addInvoice}
+            onUpdateInvoice={updateInvoice}
+            onDeleteInvoice={deleteInvoice}
+            currentUserUid={user.uid}
             onUpdateShop={(id, patch) => void updateShop(id, patch)}
             onUpsertPharmacyStock={upsertPharmacyStockItem}
             onDeletePharmacyStock={deletePharmacyStockItem}
@@ -481,7 +502,7 @@ function AppShell() {
             onUpdateGstTaxConfig={updateGstTaxConfig}
             onApplyHsnRateToExistingStock={applyHsnRateToExistingStock}
             backup={backup}
-            onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
+            onRestoreBackup={(payload) => restoreBackupPayload(payload)}
           />
         )}
 

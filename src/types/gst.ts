@@ -9,6 +9,8 @@ export const DEFAULT_GST_RATES: number[] = [0, 5, 12, 18, 28, 40];
 
 export type EntryCategory = 'SALES_B2B' | 'SALES_B2C' | 'PURCHASE_B2B';
 
+export type InvoiceDocumentType = 'INVOICE' | 'CREDIT_NOTE' | 'DEBIT_NOTE';
+
 export type GstRegistrationType = 'REGULAR' | 'COMPOSITION' | 'GOVT_TDS';
 
 export type BusinessMode = 'GENERAL' | 'ARMS_DEALER' | 'PHARMACY';
@@ -186,6 +188,8 @@ export interface InvoiceTaxSlab {
   gstRate: GstRate;
   hsnCode: string;
   description?: string;
+  quantity?: number;
+  unit?: string;
   taxableValue: number;
   cgst: number;
   sgst: number;
@@ -234,6 +238,11 @@ export interface GstInvoice {
   id: string;
   shopId: string;
   category: EntryCategory;
+  documentType?: InvoiceDocumentType;
+  originalInvoiceNo?: string;
+  originalInvoiceDate?: string; // YYYY-MM-DD
+  noteReason?: string;
+  isReverseCharge?: boolean;
   invoiceNo: string;
   date: string; // YYYY-MM-DD
   partyName: string;
@@ -341,6 +350,8 @@ export interface Gstr1B2cRow {
 export interface HsnSummaryRow {
   hsnCode: string;
   description: string;
+  uqc: string;
+  totalQty: number;
   gstRate: GstRate;
   taxableValue: number;
   igst: number;
@@ -378,6 +389,18 @@ export interface Rule88aSettlement {
     sgst: number;
     total: number;
   };
+  regularNetCashPayable: {
+    igst: number;
+    cgst: number;
+    sgst: number;
+    total: number;
+  };
+  rcmCashPayable: {
+    igst: number;
+    cgst: number;
+    sgst: number;
+    total: number;
+  };
   excessItcCarriedForward: {
     igst: number;
     cgst: number;
@@ -392,16 +415,23 @@ export interface MonthlyReturnsSummary {
   salesB2C: GstInvoice[];
   purchasesB2B: GstInvoice[];
   gstr1: {
+    b2bInvoices: GstInvoice[];
     b2bTotals: TaxBucket;
     b2cLarge: GstInvoice[];
     b2cLargeTotals: TaxBucket;
     b2cOthersRows: Gstr1B2cRow[];
     b2cTotals: TaxBucket;
+    cdnrNotes: GstInvoice[];
+    cdnrTotals: TaxBucket;
+    cdnurNotes: GstInvoice[];
+    cdnurTotals: TaxBucket;
     hsnRows: HsnSummaryRow[];
     overallOutwardTotals: TaxBucket;
   };
   gstr3b: {
     table31a: TaxBucket;
+    table31d: TaxBucket;
+    outwardRcm: TaxBucket;
     table32Rows: {
       stateCode: string;
       stateName: string;
@@ -409,6 +439,8 @@ export interface MonthlyReturnsSummary {
       igst: number;
     }[];
     table4Itc: TaxBucket;
+    table4ItcRcm: TaxBucket;
+    table4ItcOther: TaxBucket;
     settlement: Rule88aSettlement;
   };
 }
@@ -422,6 +454,9 @@ export interface TaxDeskBackupPayload {
   challans: GstChallanCredit[];
   firmSettings: FirmSettings;
   feeRecords: ClientMonthlyFeeRecord[];
+  pharmacyStock?: PharmacyStockItem[];
+  shopGrants?: ShopClientGrant[];
+  gstTaxConfig?: GstTaxConfig;
   activeShopId: string;
   selectedMonth: string;
 }

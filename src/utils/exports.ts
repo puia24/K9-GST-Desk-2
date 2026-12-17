@@ -23,7 +23,9 @@ import {
 } from '../types/gst';
 import {
   calculateTaxSplitByRegime,
+  getInvoiceDocumentType,
   getInvoiceRateBuckets,
+  getInvoiceSign,
   getInvoiceTaxSlabs,
   round2,
 } from './gstCalculations';
@@ -107,7 +109,7 @@ export function exportMonthlyGstrCsv(
   lines.push('Particulars,Taxable Value,IGST,CGST,SGST,Total Tax');
   lines.push(
     [
-      '3.1(a) Outward Taxable Supplies (Sales)',
+      '3.1(a) Outward Taxable Supplies (Forward Charge Sales)',
       exportCsvAmount(gstr3b.table31a.taxableValue),
       exportCsvAmount(gstr3b.table31a.igst),
       exportCsvAmount(gstr3b.table31a.cgst),
@@ -115,9 +117,55 @@ export function exportMonthlyGstrCsv(
       exportCsvAmount(gstr3b.table31a.totalTax),
     ].join(',')
   );
+  if (gstr3b.table31d.taxableValue > 0 || gstr3b.table31d.totalTax > 0) {
+    lines.push(
+      [
+        '3.1(d) Inward Supplies Liable to Reverse Charge (RCM - Cash Only)',
+        exportCsvAmount(gstr3b.table31d.taxableValue),
+        exportCsvAmount(gstr3b.table31d.igst),
+        exportCsvAmount(gstr3b.table31d.cgst),
+        exportCsvAmount(gstr3b.table31d.sgst),
+        exportCsvAmount(gstr3b.table31d.totalTax),
+      ].join(',')
+    );
+  }
+  if (gstr3b.outwardRcm.taxableValue > 0 || gstr3b.outwardRcm.totalTax > 0) {
+    lines.push(
+      [
+        'Info: Outward Sales Under RCM (Tax Payable by Recipient - Excluded from 3.1(a))',
+        exportCsvAmount(gstr3b.outwardRcm.taxableValue),
+        exportCsvAmount(gstr3b.outwardRcm.igst),
+        exportCsvAmount(gstr3b.outwardRcm.cgst),
+        exportCsvAmount(gstr3b.outwardRcm.sgst),
+        exportCsvAmount(gstr3b.outwardRcm.totalTax),
+      ].join(',')
+    );
+  }
+  if (gstr3b.table4ItcRcm.totalTax > 0) {
+    lines.push(
+      [
+        '4(A)(3) Inward Supplies Liable to Reverse Charge ITC (Available After Cash Payment)',
+        exportCsvAmount(gstr3b.table4ItcRcm.taxableValue),
+        exportCsvAmount(gstr3b.table4ItcRcm.igst),
+        exportCsvAmount(gstr3b.table4ItcRcm.cgst),
+        exportCsvAmount(gstr3b.table4ItcRcm.sgst),
+        exportCsvAmount(gstr3b.table4ItcRcm.totalTax),
+      ].join(',')
+    );
+    lines.push(
+      [
+        '4(A)(5) All Other Eligible ITC (Regular B2B Purchases)',
+        exportCsvAmount(gstr3b.table4ItcOther.taxableValue),
+        exportCsvAmount(gstr3b.table4ItcOther.igst),
+        exportCsvAmount(gstr3b.table4ItcOther.cgst),
+        exportCsvAmount(gstr3b.table4ItcOther.sgst),
+        exportCsvAmount(gstr3b.table4ItcOther.totalTax),
+      ].join(',')
+    );
+  }
   lines.push(
     [
-      '4(A)(5) Eligible ITC (Purchases)',
+      '4(A) Total Eligible ITC (Purchases)',
       exportCsvAmount(gstr3b.table4Itc.taxableValue),
       exportCsvAmount(gstr3b.table4Itc.igst),
       exportCsvAmount(gstr3b.table4Itc.cgst),
@@ -127,7 +175,7 @@ export function exportMonthlyGstrCsv(
   );
   lines.push('');
 
-  lines.push('GSTR-3B: TABLE 6.1 PAYMENT OF TAX (RULE 88A OFFSET)');
+  lines.push('GSTR-3B: TABLE 6.1 PAYMENT OF TAX (RULE 88A OFFSET + RCM CASH)');
   lines.push('Tax Head,Total Tax Payable,Paid Through ITC,Net Cash Payable,Excess ITC C/F');
   lines.push(
     `IGST,${exportCsvAmount(settlement.outputIgst)},${exportCsvAmount(settlement.totalPaidThroughItc.igst)},${exportCsvAmount(settlement.netCashPayable.igst)},${exportCsvAmount(settlement.excessItcCarriedForward.igst)}`
@@ -141,6 +189,11 @@ export function exportMonthlyGstrCsv(
   lines.push(
     `TOTAL,${exportCsvAmount(settlement.outputTotal)},${exportCsvAmount(settlement.totalPaidThroughItc.total)},${exportCsvAmount(settlement.netCashPayable.total)},${exportCsvAmount(settlement.excessItcCarriedForward.total)}`
   );
+  if ((settlement.rcmCashPayable?.total ?? 0) > 0) {
+    lines.push(
+      `Includes Table 3.1(d) Mandatory RCM Cash (IGST ${exportCsvAmount(settlement.rcmCashPayable.igst)} / CGST ${exportCsvAmount(settlement.rcmCashPayable.cgst)} / SGST ${exportCsvAmount(settlement.rcmCashPayable.sgst)}),${exportCsvAmount(settlement.rcmCashPayable.total)},${exportCsvAmount(0)},${exportCsvAmount(settlement.rcmCashPayable.total)},${exportCsvAmount(0)}`
+    );
+  }
   if (tdsSummary.tdsTotal > 0) {
     lines.push(
       `Less: GST TDS Credit (2%) [CGST ${exportCsvAmount(tdsSummary.tdsCgst)} + SGST ${exportCsvAmount(tdsSummary.tdsSgst)}],${exportCsvAmount(0)},${exportCsvAmount(0)},-${exportCsvAmount(tdsSummary.tdsTotal)},${exportCsvAmount(0)}`
@@ -153,15 +206,16 @@ export function exportMonthlyGstrCsv(
 
   lines.push('GSTR-1: B2B OUTWARD INVOICES (TABLE 4A)');
   lines.push(
-    'Invoice Date,Invoice No,Receiver Name,Receiver GSTIN,Place of Supply,Rate %,Taxable Value,IGST,CGST,SGST,Invoice Value'
+    'Invoice Date,Invoice No,RCM,Receiver Name,Receiver GSTIN,Place of Supply,Rate %,Taxable Value,IGST,CGST,SGST,Invoice Value'
   );
-  for (const inv of summary.salesB2B) {
+  for (const inv of gstr1.b2bInvoices) {
     const rateBuckets = getInvoiceRateBuckets(inv);
     rateBuckets.forEach((slab, idx) => {
       lines.push(
         [
           inv.date,
           csvCell(inv.invoiceNo),
+          inv.isReverseCharge ? 'Y' : 'N',
           csvCell(inv.partyName),
           csvCell(inv.partyGstin),
           csvCell(`${inv.partyStateCode}-${inv.partyStateName}`),
@@ -176,6 +230,42 @@ export function exportMonthlyGstrCsv(
     });
   }
   lines.push('');
+
+  if (gstr1.cdnrNotes.length > 0 || gstr1.cdnurNotes.length > 0) {
+    lines.push('GSTR-1: CREDIT / DEBIT NOTES (TABLE 9B - CDNR & CDNUR)');
+    lines.push(
+      'Note Type,Table,Note Date,Note No,Orig Inv No,Orig Inv Date,Receiver Name,Receiver GSTIN,Reason,Place of Supply,Rate %,Signed Taxable Value,Signed IGST,Signed CGST,Signed SGST,Signed Note Value'
+    );
+    for (const inv of [...gstr1.cdnrNotes, ...gstr1.cdnurNotes]) {
+      const sign = getInvoiceSign(inv);
+      const docType = getInvoiceDocumentType(inv);
+      const tableCode = inv.partyGstin ? 'CDNR' : 'CDNUR';
+      const rateBuckets = getInvoiceRateBuckets(inv);
+      rateBuckets.forEach((slab, idx) => {
+        lines.push(
+          [
+            docType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note',
+            tableCode,
+            inv.date,
+            csvCell(inv.invoiceNo),
+            csvCell(inv.originalInvoiceNo ?? ''),
+            csvCell(inv.originalInvoiceDate ?? ''),
+            csvCell(inv.partyName),
+            csvCell(inv.partyGstin || 'Unregistered'),
+            csvCell(inv.noteReason ?? ''),
+            csvCell(`${inv.partyStateCode}-${inv.partyStateName}`),
+            `${slab.gstRate}%`,
+            exportCsvAmount(sign * slab.taxableValue),
+            exportCsvAmount(sign * slab.igst),
+            exportCsvAmount(sign * slab.cgst),
+            exportCsvAmount(sign * slab.sgst),
+            idx === 0 ? exportCsvAmount(sign * inv.totalAmount) : '',
+          ].join(',')
+        );
+      });
+    }
+    lines.push('');
+  }
 
   lines.push('GSTR-1: B2C SUMMARY BY STATE & RATE (TABLE 7)');
   lines.push(
@@ -200,27 +290,51 @@ export function exportMonthlyGstrCsv(
 
   lines.push('PURCHASE ITC REGISTER (B2B INWARD)');
   lines.push(
-    'Invoice Date,Invoice No,Supplier Name,Supplier GSTIN,Origin State,Rate %,Taxable Value,IGST,CGST,SGST,Invoice Value'
+    'Invoice Date,Invoice No,Doc Type,RCM,Supplier Name,Supplier GSTIN,Origin State,Rate %,Taxable Value,IGST,CGST,SGST,Invoice Value'
   );
   for (const inv of summary.purchasesB2B) {
+    const sign = getInvoiceSign(inv);
+    const docType = getInvoiceDocumentType(inv);
     const rateBuckets = getInvoiceRateBuckets(inv);
     rateBuckets.forEach((slab, idx) => {
       lines.push(
         [
           inv.date,
           csvCell(inv.invoiceNo),
+          docType === 'CREDIT_NOTE' ? 'Credit Note' : docType === 'DEBIT_NOTE' ? 'Debit Note' : 'Invoice',
+          inv.isReverseCharge ? 'RCM' : 'N',
           csvCell(inv.partyName),
           csvCell(inv.partyGstin),
           csvCell(`${inv.partyStateCode}-${inv.partyStateName}`),
           `${slab.gstRate}%`,
-          exportCsvAmount(slab.taxableValue),
-          exportCsvAmount(slab.igst),
-          exportCsvAmount(slab.cgst),
-          exportCsvAmount(slab.sgst),
-          idx === 0 ? exportCsvAmount(inv.totalAmount) : '',
+          exportCsvAmount(sign * slab.taxableValue),
+          exportCsvAmount(sign * slab.igst),
+          exportCsvAmount(sign * slab.cgst),
+          exportCsvAmount(sign * slab.sgst),
+          idx === 0 ? exportCsvAmount(sign * inv.totalAmount) : '',
         ].join(',')
       );
     });
+  }
+  lines.push('');
+
+  lines.push('GSTR-1: HSN-WISE SUMMARY OF OUTWARD SUPPLIES (TABLE 12)');
+  lines.push('HSN/SAC,Description,UQC,Total Quantity,GST Rate %,Taxable Value,IGST,CGST,SGST,Total Value');
+  for (const row of gstr1.hsnRows) {
+    lines.push(
+      [
+        csvCell(row.hsnCode),
+        csvCell(row.description),
+        csvCell(row.uqc),
+        String(row.totalQty),
+        `${row.gstRate}%`,
+        exportCsvAmount(row.taxableValue),
+        exportCsvAmount(row.igst),
+        exportCsvAmount(row.cgst),
+        exportCsvAmount(row.sgst),
+        exportCsvAmount(row.totalAmount),
+      ].join(',')
+    );
   }
 
   const bom = '\uFEFF';
@@ -258,15 +372,59 @@ export function exportMonthlyGstrExcel(
     ['TABLE 3.1 & TABLE 4 - TAXABLE SUPPLIES & ELIGIBLE ITC'],
     ['Section', 'Taxable Value (INR)', 'IGST (INR)', 'CGST (INR)', 'SGST (INR)', 'Total Tax (INR)'],
     [
-      '3.1(a) Outward Taxable Supplies (Sales)',
+      '3.1(a) Outward Taxable Supplies (Forward Charge Sales)',
       exportAmount(gstr3b.table31a.taxableValue),
       exportAmount(gstr3b.table31a.igst),
       exportAmount(gstr3b.table31a.cgst),
       exportAmount(gstr3b.table31a.sgst),
       exportAmount(gstr3b.table31a.totalTax),
     ],
+    ...(gstr3b.table31d.taxableValue > 0 || gstr3b.table31d.totalTax > 0
+      ? [
+          [
+            '3.1(d) Inward Supplies Liable to Reverse Charge (RCM · Cash Only)',
+            exportAmount(gstr3b.table31d.taxableValue),
+            exportAmount(gstr3b.table31d.igst),
+            exportAmount(gstr3b.table31d.cgst),
+            exportAmount(gstr3b.table31d.sgst),
+            exportAmount(gstr3b.table31d.totalTax),
+          ],
+        ]
+      : []),
+    ...(gstr3b.outwardRcm.taxableValue > 0
+      ? [
+          [
+            'Info: Outward RCM Sales (Tax Paid by Buyer)',
+            exportAmount(gstr3b.outwardRcm.taxableValue),
+            exportAmount(gstr3b.outwardRcm.igst),
+            exportAmount(gstr3b.outwardRcm.cgst),
+            exportAmount(gstr3b.outwardRcm.sgst),
+            exportAmount(gstr3b.outwardRcm.totalTax),
+          ],
+        ]
+      : []),
+    ...(gstr3b.table4ItcRcm.totalTax > 0
+      ? [
+          [
+            '4(A)(3) Inward RCM Eligible ITC',
+            exportAmount(gstr3b.table4ItcRcm.taxableValue),
+            exportAmount(gstr3b.table4ItcRcm.igst),
+            exportAmount(gstr3b.table4ItcRcm.cgst),
+            exportAmount(gstr3b.table4ItcRcm.sgst),
+            exportAmount(gstr3b.table4ItcRcm.totalTax),
+          ],
+          [
+            '4(A)(5) All Other Eligible ITC (Regular Purchases)',
+            exportAmount(gstr3b.table4ItcOther.taxableValue),
+            exportAmount(gstr3b.table4ItcOther.igst),
+            exportAmount(gstr3b.table4ItcOther.cgst),
+            exportAmount(gstr3b.table4ItcOther.sgst),
+            exportAmount(gstr3b.table4ItcOther.totalTax),
+          ],
+        ]
+      : []),
     [
-      '4(A)(5) All Other Eligible ITC (Purchases)',
+      '4(A) Total Eligible ITC (Purchases)',
       exportAmount(gstr3b.table4Itc.taxableValue),
       exportAmount(gstr3b.table4Itc.igst),
       exportAmount(gstr3b.table4Itc.cgst),
@@ -274,7 +432,7 @@ export function exportMonthlyGstrExcel(
       exportAmount(gstr3b.table4Itc.totalTax),
     ],
     [],
-    ['TABLE 6.1 - PAYMENT OF TAX (RULE 88A OFFSET)'],
+    ['TABLE 6.1 - PAYMENT OF TAX (RULE 88A OFFSET + RCM CASH)'],
     ['Tax Head', 'Output Tax Payable', 'Paid via ITC', 'Net Cash Payable', 'Excess ITC Carried Forward'],
     [
       'IGST',
@@ -304,6 +462,17 @@ export function exportMonthlyGstrExcel(
       exportAmount(settlement.netCashPayable.total),
       exportAmount(settlement.excessItcCarriedForward.total),
     ],
+    ...((settlement.rcmCashPayable?.total ?? 0) > 0
+      ? [
+          [
+            `Mandatory RCM Cash 3.1(d) (IGST ${exportCsvAmount(settlement.rcmCashPayable.igst)} / CGST ${exportCsvAmount(settlement.rcmCashPayable.cgst)} / SGST ${exportCsvAmount(settlement.rcmCashPayable.sgst)})`,
+            exportAmount(settlement.rcmCashPayable.total),
+            0,
+            exportAmount(settlement.rcmCashPayable.total),
+            0,
+          ],
+        ]
+      : []),
     ...(tdsSummary.tdsTotal > 0
       ? [
           [
@@ -326,11 +495,12 @@ export function exportMonthlyGstrExcel(
   const ws3b = XLSX.utils.aoa_to_sheet(gstr3bRows);
   XLSX.utils.book_append_sheet(wb, ws3b, 'GSTR-3B Summary');
 
-  // Sheet 2: GSTR-1 B2B
+  // Sheet 2: GSTR-1 B2B (Regular Invoices)
   const b2bSheetData = [
     [
       'Invoice Date',
       'Invoice No',
+      'RCM',
       'Receiver Name',
       'Receiver GSTIN',
       'Place of Supply',
@@ -343,10 +513,11 @@ export function exportMonthlyGstrExcel(
       'Total Tax',
       'Invoice Value',
     ],
-    ...summary.salesB2B.flatMap((inv) =>
+    ...gstr1.b2bInvoices.flatMap((inv) =>
       getInvoiceRateBuckets(inv).map((slab, idx) => [
         inv.date,
         inv.invoiceNo,
+        inv.isReverseCharge ? 'Y' : 'N',
         inv.partyName,
         inv.partyGstin,
         `${inv.partyStateCode}-${inv.partyStateName}`,
@@ -361,7 +532,8 @@ export function exportMonthlyGstrExcel(
       ])
     ),
     [
-      'TOTAL',
+      'TOTAL B2B',
+      '',
       '',
       '',
       '',
@@ -378,6 +550,57 @@ export function exportMonthlyGstrExcel(
   ];
   const wsB2b = XLSX.utils.aoa_to_sheet(b2bSheetData);
   XLSX.utils.book_append_sheet(wb, wsB2b, 'GSTR-1 B2B');
+
+  // Sheet: GSTR-1 Table 9B CDNR / CDNUR Notes
+  if (gstr1.cdnrNotes.length > 0 || gstr1.cdnurNotes.length > 0) {
+    const notesSheetData = [
+      [
+        'Note Type',
+        'Table',
+        'Note Date',
+        'Note No',
+        'Orig Inv No',
+        'Orig Inv Date',
+        'Receiver Name',
+        'Receiver GSTIN',
+        'Reason',
+        'Place of Supply',
+        'GST Rate %',
+        'Signed Taxable Value',
+        'Signed IGST',
+        'Signed CGST',
+        'Signed SGST',
+        'Signed Total Tax',
+        'Signed Note Value',
+      ],
+      ...[...gstr1.cdnrNotes, ...gstr1.cdnurNotes].flatMap((inv) => {
+        const sign = getInvoiceSign(inv);
+        const docType = getInvoiceDocumentType(inv);
+        const tableCode = inv.partyGstin ? 'CDNR' : 'CDNUR';
+        return getInvoiceRateBuckets(inv).map((slab, idx) => [
+          docType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note',
+          tableCode,
+          inv.date,
+          inv.invoiceNo,
+          inv.originalInvoiceNo ?? '',
+          inv.originalInvoiceDate ?? '',
+          inv.partyName,
+          inv.partyGstin || 'Unregistered',
+          inv.noteReason ?? '',
+          `${inv.partyStateCode}-${inv.partyStateName}`,
+          slab.gstRate,
+          exportAmount(sign * slab.taxableValue),
+          exportAmount(sign * slab.igst),
+          exportAmount(sign * slab.cgst),
+          exportAmount(sign * slab.sgst),
+          exportAmount(sign * slab.totalTax),
+          idx === 0 ? exportAmount(sign * inv.totalAmount) : '',
+        ]);
+      }),
+    ];
+    const wsNotes = XLSX.utils.aoa_to_sheet(notesSheetData);
+    XLSX.utils.book_append_sheet(wb, wsNotes, 'GSTR-1 Notes 9B');
+  }
 
   // Sheet 3: GSTR-1 B2C
   const b2cSheetData = [
@@ -426,6 +649,8 @@ export function exportMonthlyGstrExcel(
     [
       'Invoice Date',
       'Invoice No',
+      'Doc Type',
+      'RCM',
       'Supplier Name',
       'Supplier GSTIN',
       'Origin State',
@@ -438,25 +663,31 @@ export function exportMonthlyGstrExcel(
       'Total ITC',
       'Invoice Value',
     ],
-    ...summary.purchasesB2B.flatMap((inv) =>
-      getInvoiceRateBuckets(inv).map((slab, idx) => [
+    ...summary.purchasesB2B.flatMap((inv) => {
+      const sign = getInvoiceSign(inv);
+      const docType = getInvoiceDocumentType(inv);
+      return getInvoiceRateBuckets(inv).map((slab, idx) => [
         inv.date,
         inv.invoiceNo,
+        docType === 'CREDIT_NOTE' ? 'Credit Note' : docType === 'DEBIT_NOTE' ? 'Debit Note' : 'Invoice',
+        inv.isReverseCharge ? 'RCM' : 'N',
         inv.partyName,
         inv.partyGstin,
         `${inv.partyStateCode}-${inv.partyStateName}`,
         slab.hsnCode,
         slab.gstRate,
-        exportAmount(slab.taxableValue),
-        exportAmount(slab.igst),
-        exportAmount(slab.cgst),
-        exportAmount(slab.sgst),
-        exportAmount(slab.totalTax),
-        idx === 0 ? exportAmount(inv.totalAmount) : '',
-      ])
-    ),
+        exportAmount(sign * slab.taxableValue),
+        exportAmount(sign * slab.igst),
+        exportAmount(sign * slab.cgst),
+        exportAmount(sign * slab.sgst),
+        exportAmount(sign * slab.totalTax),
+        idx === 0 ? exportAmount(sign * inv.totalAmount) : '',
+      ]);
+    }),
     [
       'TOTAL ITC',
+      '',
+      '',
       '',
       '',
       '',
@@ -473,6 +704,51 @@ export function exportMonthlyGstrExcel(
   ];
   const wsPur = XLSX.utils.aoa_to_sheet(purchaseSheetData);
   XLSX.utils.book_append_sheet(wb, wsPur, 'Purchase ITC');
+
+  // Sheet 5: GSTR-1 HSN Summary (Table 12)
+  const hsnSheetData = [
+    [
+      'HSN / SAC',
+      'Description',
+      'UQC',
+      'Total Quantity',
+      'GST Rate %',
+      'Taxable Value',
+      'IGST',
+      'CGST',
+      'SGST',
+      'Total Tax',
+      'Total Value',
+    ],
+    ...gstr1.hsnRows.map((row) => [
+      row.hsnCode,
+      row.description,
+      row.uqc,
+      row.totalQty,
+      row.gstRate,
+      exportAmount(row.taxableValue),
+      exportAmount(row.igst),
+      exportAmount(row.cgst),
+      exportAmount(row.sgst),
+      exportAmount(row.totalTax),
+      exportAmount(row.totalAmount),
+    ]),
+    [
+      'TOTAL HSN',
+      '',
+      '',
+      gstr1.hsnRows.reduce((s, r) => round2(s + r.totalQty), 0),
+      '',
+      exportAmount(gstr1.overallOutwardTotals.taxableValue),
+      exportAmount(gstr1.overallOutwardTotals.igst),
+      exportAmount(gstr1.overallOutwardTotals.cgst),
+      exportAmount(gstr1.overallOutwardTotals.sgst),
+      exportAmount(gstr1.overallOutwardTotals.totalTax),
+      exportAmount(gstr1.overallOutwardTotals.totalAmount),
+    ],
+  ];
+  const wsHsn = XLSX.utils.aoa_to_sheet(hsnSheetData);
+  XLSX.utils.book_append_sheet(wb, wsHsn, 'GSTR-1 HSN Summary');
 
   XLSX.writeFile(wb, `GST_Return_${safeFileSlug(shop.shopName)}_${month}.xlsx`);
 }
@@ -534,15 +810,47 @@ export function exportMonthlyGstrPdf(
     head: [['Description', 'Taxable (Rs.)', 'IGST (Rs.)', 'CGST (Rs.)', 'SGST (Rs.)', 'Total Tax (Rs.)']],
     body: [
       [
-        '3.1(a) Outward Taxable Supplies (Sales)',
+        '3.1(a) Outward Taxable Supplies (Forward Charge)',
         formatNumberIN(gstr3b.table31a.taxableValue),
         formatNumberIN(gstr3b.table31a.igst),
         formatNumberIN(gstr3b.table31a.cgst),
         formatNumberIN(gstr3b.table31a.sgst),
         formatNumberIN(gstr3b.table31a.totalTax),
       ],
+      ...(gstr3b.table31d.taxableValue > 0 || gstr3b.table31d.totalTax > 0
+        ? [
+            [
+              '3.1(d) Inward Supplies Liable to RCM (Cash Only)',
+              formatNumberIN(gstr3b.table31d.taxableValue),
+              formatNumberIN(gstr3b.table31d.igst),
+              formatNumberIN(gstr3b.table31d.cgst),
+              formatNumberIN(gstr3b.table31d.sgst),
+              formatNumberIN(gstr3b.table31d.totalTax),
+            ],
+          ]
+        : []),
+      ...(gstr3b.table4ItcRcm.totalTax > 0
+        ? [
+            [
+              '4(A)(3) Eligible RCM ITC (Inward RCM)',
+              formatNumberIN(gstr3b.table4ItcRcm.taxableValue),
+              formatNumberIN(gstr3b.table4ItcRcm.igst),
+              formatNumberIN(gstr3b.table4ItcRcm.cgst),
+              formatNumberIN(gstr3b.table4ItcRcm.sgst),
+              formatNumberIN(gstr3b.table4ItcRcm.totalTax),
+            ],
+            [
+              '4(A)(5) All Other Eligible ITC (Purchases)',
+              formatNumberIN(gstr3b.table4ItcOther.taxableValue),
+              formatNumberIN(gstr3b.table4ItcOther.igst),
+              formatNumberIN(gstr3b.table4ItcOther.cgst),
+              formatNumberIN(gstr3b.table4ItcOther.sgst),
+              formatNumberIN(gstr3b.table4ItcOther.totalTax),
+            ],
+          ]
+        : []),
       [
-        '4(A)(5) Eligible ITC (B2B Purchases)',
+        '4(A) Total Eligible ITC (B2B Purchases)',
         formatNumberIN(gstr3b.table4Itc.taxableValue),
         formatNumberIN(gstr3b.table4Itc.igst),
         formatNumberIN(gstr3b.table4Itc.cgst),
@@ -556,7 +864,7 @@ export function exportMonthlyGstrPdf(
   const afterT1Y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('2. GSTR-3B Table 6.1: Net GST Payable (Rule 88A ITC Offset)', 14, afterT1Y);
+  doc.text('2. GSTR-3B Table 6.1: Net GST Payable (Rule 88A Offset + RCM Cash)', 14, afterT1Y);
 
   autoTable(doc, {
     startY: afterT1Y + 3,
@@ -599,6 +907,17 @@ export function exportMonthlyGstrPdf(
         formatNumberIN(settlement.netCashPayable.total),
         formatNumberIN(settlement.excessItcCarriedForward.total),
       ],
+      ...((settlement.rcmCashPayable?.total ?? 0) > 0
+        ? [
+            [
+              `Includes RCM Cash 3.1(d) [IGST ${formatNumberIN(settlement.rcmCashPayable.igst)}, CGST ${formatNumberIN(settlement.rcmCashPayable.cgst)}, SGST ${formatNumberIN(settlement.rcmCashPayable.sgst)}]`,
+              formatNumberIN(settlement.rcmCashPayable.total),
+              '0.00',
+              formatNumberIN(settlement.rcmCashPayable.total),
+              '0.00',
+            ],
+          ]
+        : []),
       ...(tdsSummary.tdsTotal > 0
         ? [
             [
@@ -641,12 +960,12 @@ export function exportMonthlyGstrPdf(
     },
     head: [['Date', 'Inv No', 'Buyer / GSTIN', 'POS', 'Rate', 'Taxable', 'IGST', 'CGST', 'SGST', 'Inv Total']],
     body:
-      summary.salesB2B.length > 0
+      gstr1.b2bInvoices.length > 0
         ? [
-            ...summary.salesB2B.flatMap((inv) =>
+            ...gstr1.b2bInvoices.flatMap((inv) =>
               getInvoiceRateBuckets(inv).map((slab, idx) => [
                 idx === 0 ? inv.date : '',
-                inv.invoiceNo,
+                idx === 0 && inv.isReverseCharge ? `${inv.invoiceNo}\n(RCM)` : inv.invoiceNo,
                 idx === 0 ? `${inv.partyName}\n${inv.partyGstin}` : '',
                 idx === 0 ? `${inv.partyStateCode}-${inv.partyStateName}` : '',
                 `${slab.gstRate}%`,
@@ -659,7 +978,7 @@ export function exportMonthlyGstrPdf(
             ),
             [
               'TOTAL',
-              `${summary.salesB2B.length} Inv`,
+              `${gstr1.b2bInvoices.length} Inv`,
               '',
               '',
               '',
@@ -670,8 +989,54 @@ export function exportMonthlyGstrPdf(
               formatNumberIN(gstr1.b2bTotals.totalAmount),
             ],
           ]
-        : [['No B2B Sales recorded for this period', '', '', '', '', '0.00', '0.00', '0.00', '0.00', '0.00']],
+        : [['No regular B2B Sales recorded for this period', '', '', '', '', '0.00', '0.00', '0.00', '0.00', '0.00']],
   });
+
+  // GSTR-1 Table 9B CDNR / CDNUR Notes
+  const allNotes = [...gstr1.cdnrNotes, ...gstr1.cdnurNotes];
+  if (allNotes.length > 0) {
+    const afterB2bY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('3B. GSTR-1 Table 9B: Credit / Debit Notes (CDNR & CDNUR)', 14, afterB2bY);
+
+    autoTable(doc, {
+      startY: afterB2bY + 3,
+      theme: 'grid',
+      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 7.8 },
+      bodyStyles: { fontSize: 7.5, textColor: [30, 41, 59] },
+      columnStyles: {
+        4: { halign: 'right' },
+        5: { halign: 'right' },
+        6: { halign: 'right' },
+        7: { halign: 'right' },
+        8: { halign: 'right' },
+        9: { halign: 'right' },
+      },
+      head: [['Date', 'Note / Type', 'Buyer / Orig Inv', 'POS', 'Rate', 'Taxable', 'IGST', 'CGST', 'SGST', 'Note Val']],
+      body: allNotes.flatMap((inv) => {
+        const sign = getInvoiceSign(inv);
+        const docType = getInvoiceDocumentType(inv);
+        const badge = docType === 'CREDIT_NOTE' ? 'CR Note' : 'DR Note';
+        return getInvoiceRateBuckets(inv).map((slab, idx) => [
+          idx === 0 ? inv.date : '',
+          idx === 0 ? `${inv.invoiceNo}\n(${badge})` : inv.invoiceNo,
+          idx === 0
+            ? `${inv.partyName}${inv.partyGstin ? `\n${inv.partyGstin}` : ''}${
+                inv.originalInvoiceNo ? `\nOrig: ${inv.originalInvoiceNo}` : ''
+              }`
+            : '',
+          idx === 0 ? `${inv.partyStateCode}-${inv.partyStateName}` : '',
+          `${slab.gstRate}%`,
+          formatNumberIN(sign * slab.taxableValue),
+          formatNumberIN(sign * slab.igst),
+          formatNumberIN(sign * slab.cgst),
+          formatNumberIN(sign * slab.sgst),
+          idx === 0 ? formatNumberIN(sign * inv.totalAmount) : '—',
+        ]);
+      }),
+    });
+  }
 
   // GSTR-1 B2C Summary
   const afterT3Y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
@@ -720,6 +1085,44 @@ export function exportMonthlyGstrPdf(
         : [['No B2C Sales recorded for this period', '', '', '0.00', '0.00', '0.00', '0.00', '0.00']],
   });
 
+  // GSTR-1 HSN Summary (Table 12)
+  if (gstr1.hsnRows.length > 0) {
+    const afterB2cY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('5. GSTR-1 Table 12: HSN-Wise Summary (with UQC & Quantity)', 14, afterB2cY);
+
+    autoTable(doc, {
+      startY: afterB2cY + 3,
+      theme: 'grid',
+      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8 },
+      bodyStyles: { fontSize: 8, textColor: [30, 41, 59] },
+      columnStyles: {
+        2: { halign: 'center' },
+        3: { halign: 'right' },
+        4: { halign: 'right' },
+        5: { halign: 'right' },
+        6: { halign: 'right' },
+        7: { halign: 'right' },
+        8: { halign: 'right' },
+        9: { halign: 'right' },
+      },
+      head: [['HSN', 'Description', 'UQC', 'Qty', 'Rate', 'Taxable', 'IGST', 'CGST', 'SGST', 'Total']],
+      body: gstr1.hsnRows.map((row) => [
+        row.hsnCode,
+        row.description.slice(0, 32),
+        row.uqc,
+        String(row.totalQty),
+        `${row.gstRate}%`,
+        formatNumberIN(row.taxableValue),
+        formatNumberIN(row.igst),
+        formatNumberIN(row.cgst),
+        formatNumberIN(row.sgst),
+        formatNumberIN(row.totalAmount),
+      ]),
+    });
+  }
+
   doc.save(`GST_Return_${safeFileSlug(shop.shopName)}_${month}.pdf`);
 }
 
@@ -743,6 +1146,9 @@ export function exportTaxInvoicePdf(
 
   const supplier = resolveSupplierDetails(shop);
   const isPurchase = invoice.category === 'PURCHASE_B2B';
+  const docType = getInvoiceDocumentType(invoice);
+  const isNote = docType !== 'INVOICE';
+  const isRcm = Boolean(invoice.isReverseCharge);
   const isCompositionSupply =
     shop.registrationType === 'COMPOSITION' && !isPurchase;
 
@@ -779,19 +1185,25 @@ export function exportTaxInvoicePdf(
   doc.setLineWidth(0.4);
   doc.rect(outerM, outerM, pageW - outerM * 2, pageH - outerM * 2);
 
+  const pdfTitle =
+    docType === 'CREDIT_NOTE'
+      ? isPurchase
+        ? 'PURCHASE CREDIT NOTE'
+        : 'CREDIT NOTE'
+      : docType === 'DEBIT_NOTE'
+        ? isPurchase
+          ? 'PURCHASE DEBIT NOTE'
+          : 'DEBIT NOTE'
+        : isCompositionSupply
+          ? 'BILL OF SUPPLY'
+          : isPurchase
+            ? 'PURCHASE TAX RECORD'
+            : 'TAX INVOICE';
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isA5 ? 11 : 13);
   doc.setTextColor(15, 23, 42);
-  doc.text(
-    isCompositionSupply
-      ? 'BILL OF SUPPLY'
-      : isPurchase
-        ? 'PURCHASE TAX RECORD'
-        : 'TAX INVOICE',
-    midX,
-    outerM + (isA5 ? 6 : 7),
-    { align: 'center' }
-  );
+  doc.text(pdfTitle, midX, outerM + (isA5 ? 6 : 7), { align: 'center' });
 
   let headerTopY = outerM + (isA5 ? 12 : 15);
   if (isCompositionSupply) {
@@ -877,11 +1289,23 @@ export function exportTaxInvoicePdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isA5 ? 7.2 : 8.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Bill / Inv No: ${invoice.invoiceNo}`, metaX, metaY);
+  doc.text(
+    `${isNote ? 'Note No' : 'Bill / Inv No'}: ${invoice.invoiceNo}`,
+    metaX,
+    metaY
+  );
   metaY += isA5 ? 4 : 5;
   doc.setFont('helvetica', 'normal');
   doc.text(`Date: ${invoice.date}`, metaX, metaY);
   metaY += isA5 ? 4 : 5;
+  if (isNote && (invoice.originalInvoiceNo || invoice.originalInvoiceDate)) {
+    const origText = `Orig. Inv: ${invoice.originalInvoiceNo || '—'}${
+      invoice.originalInvoiceDate ? ` (${invoice.originalInvoiceDate})` : ''
+    }`;
+    const origLines = doc.splitTextToSize(origText, innerR - metaX);
+    doc.text(origLines, metaX, metaY);
+    metaY += origLines.length * (isA5 ? 3.5 : 4.4);
+  }
   if (!isCompositionSupply) {
     doc.text(
       `Supply: ${invoice.isInterState ? 'Inter-State (IGST)' : 'Intra-State (CGST+SGST)'}`,
@@ -895,6 +1319,12 @@ export function exportTaxInvoicePdf(
       metaY
     );
     metaY += isA5 ? 4 : 5;
+    if (isRcm) {
+      doc.setFont('helvetica', 'bold');
+      doc.text('Reverse Charge: Yes (RCM)', metaX, metaY);
+      doc.setFont('helvetica', 'normal');
+      metaY += isA5 ? 4 : 5;
+    }
   } else {
     doc.text(
       `Place of Supply: ${invoice.partyStateName} (${invoice.partyStateCode})`,
@@ -1341,6 +1771,26 @@ export function exportTaxInvoicePdf(
   );
   doc.text(wordsLines, innerL, textCursorY);
   textCursorY += wordsLines.length * (isA5 ? 3.2 : 4) + 2;
+
+  if (isNote && invoice.noteReason) {
+    doc.setFont('helvetica', 'bold');
+    doc.text('Reason for Note:', innerL, textCursorY);
+    textCursorY += isA5 ? 3.4 : 4.2;
+    doc.setFont('helvetica', 'normal');
+    const reasonLines = doc.splitTextToSize(invoice.noteReason, innerR - innerL);
+    doc.text(reasonLines, innerL, textCursorY);
+    textCursorY += reasonLines.length * (isA5 ? 3.2 : 4) + 1.5;
+  }
+
+  if (isRcm && !isCompositionSupply) {
+    doc.setFont('helvetica', 'bold');
+    doc.text(
+      'Reverse Charge Mechanism: Tax on this supply is payable by the Recipient.',
+      innerL,
+      textCursorY
+    );
+    textCursorY += isA5 ? 3.6 : 4.5;
+  }
 
   if (invoice.notes) {
     doc.setFont('helvetica', 'bold');
@@ -2154,5 +2604,224 @@ export function exportMonthlyGstr7Pdf(
 
   doc.save(`GSTR7_${safeFileSlug(shop.shopName)}_${gstr7.month}.pdf`);
 }
+
+function resolveGstr1FilingPeriod(periodKey: string): string {
+  const qMatch = periodKey.match(/^(\d{4})-Q([1-4])$/);
+  if (qMatch) {
+    const fyStart = Number(qMatch[1]);
+    const q = Number(qMatch[2]);
+    if (q === 1) return `06${fyStart}`;
+    if (q === 2) return `09${fyStart}`;
+    if (q === 3) return `12${fyStart}`;
+    return `03${fyStart + 1}`;
+  }
+  const [yr = '2026', mo = '01'] = periodKey.split('-');
+  return `${mo.padStart(2, '0')}${yr}`;
+}
+
+function toGstPortalDate(isoDate: string): string {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoDate;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+export function exportMonthlyGstr1Json(
+  shop: ShopClient,
+  periodKey: string,
+  summary: MonthlyReturnsSummary
+) {
+  const fp = resolveGstr1FilingPeriod(periodKey);
+  const { gstr1 } = summary;
+
+  // Group Regular B2B invoices (Table 4A) by receiver GSTIN (ctin)
+  const b2bByCtin = new Map<string, GstInvoice[]>();
+  for (const inv of gstr1.b2bInvoices) {
+    const ctin = inv.partyGstin.trim().toUpperCase();
+    if (!ctin) continue;
+    const list = b2bByCtin.get(ctin) ?? [];
+    list.push(inv);
+    b2bByCtin.set(ctin, list);
+  }
+
+  const b2b = Array.from(b2bByCtin.entries()).map(([ctin, invs]) => ({
+    ctin,
+    inv: invs.map((inv) => ({
+      inum: inv.invoiceNo,
+      idt: toGstPortalDate(inv.date),
+      val: round2(inv.totalAmount),
+      pos: inv.partyStateCode.padStart(2, '0'),
+      rchrg: inv.isReverseCharge ? 'Y' : 'N',
+      inv_typ: 'R',
+      itms: getInvoiceRateBuckets(inv).map((slab, idx) => ({
+        num: idx + 1,
+        itm_det: inv.isInterState
+          ? {
+              rt: slab.gstRate,
+              txval: round2(slab.taxableValue),
+              iamt: round2(slab.igst),
+              csamt: 0,
+            }
+          : {
+              rt: slab.gstRate,
+              txval: round2(slab.taxableValue),
+              camt: round2(slab.cgst),
+              samt: round2(slab.sgst),
+              csamt: 0,
+            },
+      })),
+    })),
+  }));
+
+  // Group B2B Credit / Debit Notes (Table 9B CDNR) by receiver GSTIN (ctin)
+  const cdnrByCtin = new Map<string, GstInvoice[]>();
+  for (const inv of gstr1.cdnrNotes) {
+    const ctin = inv.partyGstin.trim().toUpperCase();
+    if (!ctin) continue;
+    const list = cdnrByCtin.get(ctin) ?? [];
+    list.push(inv);
+    cdnrByCtin.set(ctin, list);
+  }
+
+  const cdnr = Array.from(cdnrByCtin.entries()).map(([ctin, invs]) => ({
+    ctin,
+    nt: invs.map((inv) => ({
+      ntty: getInvoiceDocumentType(inv) === 'CREDIT_NOTE' ? 'C' : 'D',
+      nt_num: inv.invoiceNo,
+      nt_dt: toGstPortalDate(inv.date),
+      ...(inv.originalInvoiceNo ? { inum: inv.originalInvoiceNo } : {}),
+      ...(inv.originalInvoiceDate ? { idt: toGstPortalDate(inv.originalInvoiceDate) } : {}),
+      val: round2(inv.totalAmount),
+      pos: inv.partyStateCode.padStart(2, '0'),
+      rchrg: inv.isReverseCharge ? 'Y' : 'N',
+      inv_typ: 'R',
+      itms: getInvoiceRateBuckets(inv).map((slab, idx) => ({
+        num: idx + 1,
+        itm_det: inv.isInterState
+          ? {
+              rt: slab.gstRate,
+              txval: round2(slab.taxableValue),
+              iamt: round2(slab.igst),
+              csamt: 0,
+            }
+          : {
+              rt: slab.gstRate,
+              txval: round2(slab.taxableValue),
+              camt: round2(slab.cgst),
+              samt: round2(slab.sgst),
+              csamt: 0,
+            },
+      })),
+    })),
+  }));
+
+  // B2CL Credit / Debit Notes > 2.5L Inter-State (Table 9B CDNUR)
+  const cdnur = gstr1.cdnurNotes.map((inv) => ({
+    ntty: getInvoiceDocumentType(inv) === 'CREDIT_NOTE' ? 'C' : 'D',
+    nt_num: inv.invoiceNo,
+    nt_dt: toGstPortalDate(inv.date),
+    ...(inv.originalInvoiceNo ? { inum: inv.originalInvoiceNo } : {}),
+    ...(inv.originalInvoiceDate ? { idt: toGstPortalDate(inv.originalInvoiceDate) } : {}),
+    typ: 'B2CL',
+    pos: inv.partyStateCode.padStart(2, '0'),
+    val: round2(inv.totalAmount),
+    itms: getInvoiceRateBuckets(inv).map((slab, idx) => ({
+      num: idx + 1,
+      itm_det: {
+        rt: slab.gstRate,
+        txval: round2(slab.taxableValue),
+        iamt: round2(slab.igst),
+        csamt: 0,
+      },
+    })),
+  }));
+
+  // Group B2CL (> 2.5L inter-state B2C) by POS if present
+  const b2clByPos = new Map<string, GstInvoice[]>();
+  for (const inv of gstr1.b2cLarge) {
+    const pos = inv.partyStateCode.padStart(2, '0');
+    const list = b2clByPos.get(pos) ?? [];
+    list.push(inv);
+    b2clByPos.set(pos, list);
+  }
+  const b2cl = Array.from(b2clByPos.entries()).map(([pos, invs]) => ({
+    pos,
+    inv: invs.map((inv) => ({
+      inum: inv.invoiceNo,
+      idt: toGstPortalDate(inv.date),
+      val: round2(inv.totalAmount),
+      itms: getInvoiceRateBuckets(inv).map((slab, idx) => ({
+        num: idx + 1,
+        itm_det: {
+          rt: slab.gstRate,
+          txval: round2(slab.taxableValue),
+          iamt: round2(slab.igst),
+          csamt: 0,
+        },
+      })),
+    })),
+  }));
+
+  // B2CS Table 7
+  const b2cs = gstr1.b2cOthersRows.map((row) =>
+    row.supplyType === 'Inter-State'
+      ? {
+          sply_ty: 'INTER',
+          rt: row.gstRate,
+          typ: 'OE',
+          pos: row.stateCode.padStart(2, '0'),
+          txval: round2(row.taxableValue),
+          iamt: round2(row.igst),
+          csamt: 0,
+        }
+      : {
+          sply_ty: 'INTRA',
+          rt: row.gstRate,
+          typ: 'OE',
+          pos: row.stateCode.padStart(2, '0'),
+          txval: round2(row.taxableValue),
+          camt: round2(row.cgst),
+          samt: round2(row.sgst),
+          csamt: 0,
+        }
+  );
+
+  // Table 12 HSN Summary
+  const hsnData = gstr1.hsnRows.map((row, idx) => ({
+    num: idx + 1,
+    hsn_sc: row.hsnCode,
+    desc: (row.description || 'Goods/Services').slice(0, 30),
+    uqc: row.uqc || 'NOS',
+    qty: round2(row.totalQty),
+    rt: row.gstRate,
+    val: round2(row.totalAmount),
+    txval: round2(row.taxableValue),
+    iamt: round2(row.igst),
+    camt: round2(row.cgst),
+    samt: round2(row.sgst),
+    csamt: 0,
+  }));
+
+  const payload = {
+    gstin: shop.gstin,
+    fp,
+    version: 'GST3.0.4',
+    hash: 'hash',
+    ...(b2b.length > 0 ? { b2b } : {}),
+    ...(cdnr.length > 0 ? { cdnr } : {}),
+    ...(cdnur.length > 0 ? { cdnur } : {}),
+    ...(b2cl.length > 0 ? { b2cl } : {}),
+    ...(b2cs.length > 0 ? { b2cs } : {}),
+    ...(hsnData.length > 0 ? { hsn: { data: hsnData } } : {}),
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  triggerDownload(
+    blob,
+    `GSTR1_${safeFileSlug(shop.shopName)}_${periodKey}.json`
+  );
+}
+
 
 

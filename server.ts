@@ -5,6 +5,7 @@ import fs from 'fs';
 import http from 'node:http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { verifyFirebaseCaller } from './api/_auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -374,6 +375,12 @@ async function startServer() {
 
   app.post('/api/extract-gst-document', async (req, res) => {
     try {
+      const caller = await verifyFirebaseCaller(req);
+      if (!caller.ok) {
+        res.status(caller.status).json({ error: caller.error });
+        return;
+      }
+
       const body = req.body as ExtractRequestBody;
       const fileBase64 = typeof body.fileBase64 === 'string' ? body.fileBase64.trim() : '';
       const rawMime = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
@@ -636,6 +643,12 @@ async function startServer() {
 
   app.post('/api/extract-purchase-stock', async (req, res) => {
     try {
+      const caller = await verifyFirebaseCaller(req);
+      if (!caller.ok) {
+        res.status(caller.status).json({ error: caller.error });
+        return;
+      }
+
       const body = req.body as ExtractPurchaseStockRequestBody;
       const fileBase64 = typeof body.fileBase64 === 'string' ? body.fileBase64.trim() : '';
       const rawMime = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';

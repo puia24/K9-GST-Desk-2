@@ -4,7 +4,10 @@ import {
   FirmSettings,
   GstChallanCredit,
   GstInvoice,
+  GstTaxConfig,
+  PharmacyStockItem,
   ShopClient,
+  ShopClientGrant,
   TaxDeskBackupPayload,
 } from '../types/gst';
 
@@ -142,6 +145,12 @@ export function parseTaxDeskBackupText(rawText: string): TaxDeskBackupPayload {
             qrCodeDataUrl: '',
           },
     feeRecords: Array.isArray(obj.feeRecords) ? obj.feeRecords : [],
+    pharmacyStock: Array.isArray(obj.pharmacyStock) ? obj.pharmacyStock : [],
+    shopGrants: Array.isArray(obj.shopGrants) ? obj.shopGrants : [],
+    gstTaxConfig:
+      obj.gstTaxConfig && typeof obj.gstTaxConfig === 'object'
+        ? obj.gstTaxConfig
+        : undefined,
     activeShopId: typeof obj.activeShopId === 'string' ? obj.activeShopId : '',
     selectedMonth:
       typeof obj.selectedMonth === 'string' ? obj.selectedMonth : '',
@@ -162,6 +171,9 @@ interface UseLocalDriveBackupParams {
   challans: GstChallanCredit[];
   firmSettings: FirmSettings;
   feeRecords: ClientMonthlyFeeRecord[];
+  pharmacyStock?: PharmacyStockItem[];
+  shopGrants?: ShopClientGrant[];
+  gstTaxConfig?: GstTaxConfig;
   activeShopId: string;
   selectedMonth: string;
 }
@@ -172,6 +184,9 @@ export function useLocalDriveBackup({
   challans,
   firmSettings,
   feeRecords,
+  pharmacyStock = [],
+  shopGrants = [],
+  gstTaxConfig,
   activeShopId,
   selectedMonth,
 }: UseLocalDriveBackupParams) {
@@ -224,13 +239,16 @@ export function useLocalDriveBackup({
   const buildSerializedPayload = useCallback(() => {
     const payload: TaxDeskBackupPayload = {
       app: 'K9 GST Desk',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       shops,
       invoices,
       challans,
       firmSettings,
       feeRecords,
+      pharmacyStock,
+      shopGrants,
+      ...(gstTaxConfig ? { gstTaxConfig } : {}),
       activeShopId,
       selectedMonth,
     };
@@ -241,6 +259,9 @@ export function useLocalDriveBackup({
     challans,
     firmSettings,
     feeRecords,
+    pharmacyStock,
+    shopGrants,
+    gstTaxConfig,
     activeShopId,
     selectedMonth,
   ]);
@@ -466,6 +487,9 @@ export function useLocalDriveBackup({
     challans,
     firmSettings,
     feeRecords,
+    pharmacyStock,
+    shopGrants,
+    gstTaxConfig,
     activeShopId,
     selectedMonth,
     writeHandleContent,

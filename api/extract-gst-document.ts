@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { verifyFirebaseCaller } from './_auth.ts';
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown;
@@ -269,6 +270,12 @@ export default async function handler(
   }
 
   try {
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller.ok) {
+      sendJson(res, caller.status, { error: caller.error });
+      return;
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       sendJson(res, 500, {

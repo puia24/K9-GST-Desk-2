@@ -81,7 +81,7 @@ interface ClientShopsViewProps {
     shopId?: string;
   }) => Promise<{ updatedCount: number; skippedCount: number }>;
   backup: LocalBackupController;
-  onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
+  onRestoreBackup: (payload: TaxDeskBackupPayload) => Promise<void> | void;
 }
 
 export function ClientShopsView({
@@ -599,7 +599,11 @@ export function ClientShopsView({
               type="text"
               value={gstin}
               onChange={(e) => handleGstinInput(e.target.value)}
-              placeholder="e.g. 15AAACP4821M1Z7"
+              placeholder={
+                registrationType === 'GOVT_TDS'
+                  ? 'e.g. 15SHLD01234A1D1 (TAN-based DDO GSTIN)'
+                  : 'e.g. 15AAACP4821M1Z7'
+              }
               className="w-full px-3 py-2 text-sm font-mono uppercase bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
             />
             {gstinCheck && !gstinCheck.valid && (
@@ -607,7 +611,8 @@ export function ClientShopsView({
             )}
             {gstinCheck?.valid && (
               <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
-                Verified · {gstinCheck.stateCode} ({gstinCheck.stateName})
+                Verified{gstinCheck.gstinType === 'GOVT_TAN' ? ' (Govt TAN/DDO)' : ''} ·{' '}
+                {gstinCheck.stateCode} ({gstinCheck.stateName})
               </p>
             )}
           </div>
@@ -798,7 +803,7 @@ export function ClientShopsView({
                 autoComplete="new-password"
                 value={gstPortalPassword}
                 onChange={(e) => setGstPortalPassword(e.target.value)}
-                placeholder="Stored locally for quick portal login"
+                placeholder="Consultant Admin access only (optional)"
                 className="w-full pl-3 pr-10 py-2 text-sm font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700"
               />
               <button

@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { auth } from '../firebase';
 import {
   getStateByCode,
   INDIAN_STATES,
@@ -1041,6 +1042,14 @@ export async function extractDocumentWithGemini(
     error?: string;
   } = {};
 
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error(
+      'Please sign in with your Google account before scanning documents with AI.'
+    );
+  }
+  const idToken = await currentUser.getIdToken();
+
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) {
       await new Promise((resolve) => setTimeout(resolve, 1400));
@@ -1048,7 +1057,10 @@ export async function extractDocumentWithGemini(
 
     response = await fetch('/api/extract-gst-document', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: requestBody,
     });
 

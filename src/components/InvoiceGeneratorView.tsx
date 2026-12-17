@@ -2,19 +2,23 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Clock,
   CloudOff,
   Download,
   Edit3,
   FilePlus2,
   FileSpreadsheet,
+  Lock,
   Package,
   Plus,
   Printer,
   RefreshCw,
   Save,
+  Search,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -46,6 +50,7 @@ import {
   GstInvoice,
   GstRate,
   GstTaxConfig,
+  InvoiceDocumentType,
   InvoiceLineItem,
   PharmacyStockItem,
   ShopClient,
@@ -57,6 +62,9 @@ import {
 import {
   calculateLineItemFromMrp,
   calculateTaxSplit,
+  getClientEditWindowStatus,
+  getInvoiceDocumentType,
+  getInvoiceSign,
   round2,
 } from '../utils/gstCalculations';
 import {
@@ -88,6 +96,12 @@ interface InvoiceGeneratorViewProps {
   onSaveToSalesLedger: (
     invoice: Omit<GstInvoice, 'id' | 'createdAt'>
   ) => Promise<GstInvoice> | GstInvoice;
+  onUpdateInvoice?: (
+    id: string,
+    patch: Partial<Omit<GstInvoice, 'id' | 'createdAt'>>
+  ) => Promise<void> | void;
+  onDeleteInvoice?: (id: string) => Promise<void> | void;
+  currentUserUid?: string | null;
   onUpsertPharmacyStock?: (input: {
     id?: string;
     shopId: string;
@@ -441,6 +455,9 @@ export function InvoiceGeneratorView({
   gstTaxConfig = DEFAULT_GST_TAX_CONFIG,
   onUpdateShop,
   onSaveToSalesLedger,
+  onUpdateInvoice,
+  onDeleteInvoice,
+  currentUserUid = null,
   onUpsertPharmacyStock,
   onDeletePharmacyStock,
   onBulkImportPharmacyStock,
@@ -538,6 +555,57 @@ export function InvoiceGeneratorView({
     return fromSaved || autoShopPrefix;
   }, [customPrefix, shopInvoices, autoShopPrefix]);
 
+  const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
+  const [documentType, setDocumentType] = useState<InvoiceDocumentType>('INVOICE');
+  const [originalInvoiceNo, setOriginalInvoiceNo] = useState('');
+  const [originalInvoiceDate, setOriginalInvoiceDate] = useState('');
+  const [noteReason, setNoteReason] = useState('');
+  const [isReverseCharge, setIsReverseCharge] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
+  const [historySearch, setHistorySearch] = useState('');
+  const [showSavedHistory, setShowSavedHistory] = useState(true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!clientMode) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, [clientMode]);
+
+  const filteredSavedHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return shopInvoices;
+    return shopInvoices.filter(
+      (i) =>
+        i.invoiceNo.toLowerCase().includes(q) ||
+        i.partyName.toLowerCase().includes(q) ||
+        (i.partyGstin ?? '').toLowerCase().includes(q) ||
+        (i.originalInvoiceNo ?? '').toLowerCase().includes(q)
+    );
+  }, [shopInvoices, historySearch]);
+
+  const editingInvoiceRecord = useMemo(
+    () =>
+      editingInvoiceId
+        ? shopInvoices.find((i) => i.id === editingInvoiceId) ?? null
+        : null,
+    [shopInvoices, editingInvoiceId]
+  );
+
+  const activeDocPrefix =
+    documentType === 'CREDIT_NOTE'
+      ? `${activeShopPrefix}-CN`
+      : documentType === 'DEBIT_NOTE'
+        ? `${activeShopPrefix}-DN`
+        : activeShopPrefix;
+
+  const sameDocTypeInvoices = useMemo(
+    () =>
+      shopInvoices.filter((i) => getInvoiceDocumentType(i) === documentType),
+    [shopInvoices, documentType]
+  );
+
   const [date, setDate] = useState(today);
   const currentFyShort = useMemo(() => getIndianFyShort(date), [date]);
   const manualInvoiceNoRef = useRef(false);
@@ -545,33 +613,46 @@ export function InvoiceGeneratorView({
   const [justSavedInvoiceNo, setJustSavedInvoiceNo] = useState<string | null>(null);
 
   const [invoiceNo, setInvoiceNo] = useState(() =>
-    buildSuggestedInvoiceNo(activeShopPrefix, getIndianFyShort(today), shopInvoices)
+    buildSuggestedInvoiceNo(activeDocPrefix, getIndianFyShort(today), sameDocTypeInvoices)
   );
 
   useEffect(() => {
-    if (!manualInvoiceNoRef.current && !justSavedInvoiceNo) {
+    if (!manualInvoiceNoRef.current && !justSavedInvoiceNo && !editingInvoiceId) {
       setInvoiceNo(
-        buildSuggestedInvoiceNo(activeShopPrefix, currentFyShort, shopInvoices)
+        buildSuggestedInvoiceNo(activeDocPrefix, currentFyShort, sameDocTypeInvoices)
       );
     }
-  }, [shop?.id, activeShopPrefix, currentFyShort, shopInvoices, justSavedInvoiceNo]);
+  }, [
+    shop?.id,
+    activeDocPrefix,
+    currentFyShort,
+    sameDocTypeInvoices,
+    justSavedInvoiceNo,
+    editingInvoiceId,
+  ]);
 
   const normalizedInvoiceNo = invoiceNo.trim().toUpperCase();
   const existingDuplicateInvoice = useMemo(
     () =>
       normalizedInvoiceNo
         ? shopInvoices.find(
-            (i) => i.invoiceNo.trim().toUpperCase() === normalizedInvoiceNo
+            (i) =>
+              i.id !== editingInvoiceId &&
+              getInvoiceDocumentType(i) === documentType &&
+              i.invoiceNo.trim().toUpperCase() === normalizedInvoiceNo
           ) ?? null
         : null,
-    [shopInvoices, normalizedInvoiceNo]
+    [shopInvoices, normalizedInvoiceNo, editingInvoiceId, documentType]
   );
   const isDuplicateInvoiceNo = Boolean(
     normalizedInvoiceNo &&
-      (existingDuplicateInvoice || savedSessionNosRef.current.has(normalizedInvoiceNo))
+      (existingDuplicateInvoice ||
+        (!editingInvoiceId &&
+          savedSessionNosRef.current.has(`${documentType}__${normalizedInvoiceNo}`)))
   );
   const isJustSavedCurrent = Boolean(
-    justSavedInvoiceNo &&
+    !editingInvoiceId &&
+      justSavedInvoiceNo &&
       normalizedInvoiceNo &&
       justSavedInvoiceNo.trim().toUpperCase() === normalizedInvoiceNo
   );
@@ -653,17 +734,39 @@ export function InvoiceGeneratorView({
         // ignore
       }
     }
-    const effective = cleaned || detectStoredShopPrefix(shopInvoices) || autoShopPrefix;
+    const basePrefix = cleaned || detectStoredShopPrefix(shopInvoices) || autoShopPrefix;
+    const effective =
+      documentType === 'CREDIT_NOTE'
+        ? `${basePrefix}-CN`
+        : documentType === 'DEBIT_NOTE'
+          ? `${basePrefix}-DN`
+          : basePrefix;
     manualInvoiceNoRef.current = false;
-    setInvoiceNo(buildSuggestedInvoiceNo(effective, currentFyShort, shopInvoices));
+    setInvoiceNo(buildSuggestedInvoiceNo(effective, currentFyShort, sameDocTypeInvoices));
     setEditingPrefix(false);
   };
 
-  const loadExistingInvoice = (invId: string) => {
+  const loadExistingInvoice = (invId: string, mode: 'auto' | 'edit' | 'view' = 'auto') => {
     const found = shopInvoices.find((i) => i.id === invId);
     if (!found) return;
+
+    const editStatus = clientMode
+      ? getClientEditWindowStatus(found, currentUserUid, Date.now())
+      : { canModify: true, reason: 'WITHIN_WINDOW' as const, remainingLabel: 'Consultant Access' };
+    const shouldEdit =
+      Boolean(onUpdateInvoice) &&
+      (mode === 'edit' || (mode === 'auto' && (!clientMode || editStatus.canModify)));
+
+    setEditingInvoiceId(shouldEdit ? found.id : null);
+    setConfirmDeleteId(null);
     manualInvoiceNoRef.current = true;
     setJustSavedInvoiceNo(null);
+    const loadedDocType = getInvoiceDocumentType(found);
+    setDocumentType(loadedDocType);
+    setOriginalInvoiceNo(found.originalInvoiceNo ?? '');
+    setOriginalInvoiceDate(found.originalInvoiceDate ?? '');
+    setNoteReason(found.noteReason ?? '');
+    setIsReverseCharge(Boolean(found.isReverseCharge));
     setInvoiceNo(found.invoiceNo);
     setDate(found.date);
     setSupplyMode(found.category === 'SALES_B2C' ? 'SALES_B2C' : 'SALES_B2B');
@@ -714,7 +817,21 @@ export function InvoiceGeneratorView({
         },
       ]);
     }
-    setSavedMessage(`Loaded invoice ${found.invoiceNo} into editor.`);
+    setSavedStatus('idle');
+    if (shouldEdit) {
+      setSavedMessage(
+        clientMode
+          ? `Editing saved bill ${found.invoiceNo} (${editStatus.remainingLabel}). Make changes and click Update Saved Bill.`
+          : `Editing saved bill ${found.invoiceNo}. Make changes and click Update Saved Bill.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      setSavedMessage(
+        clientMode && !editStatus.canModify
+          ? `Loaded ${found.invoiceNo} for viewing/printing only (${editStatus.remainingLabel}).`
+          : `Loaded invoice ${found.invoiceNo} into editor.`
+      );
+    }
   };
 
   const updateItem = (
@@ -1372,9 +1489,21 @@ export function InvoiceGeneratorView({
   ]);
 
   const previewInvoice: GstInvoice = {
-    id: 'preview-draft',
+    id: editingInvoiceId ?? 'preview-draft',
     shopId: shop.id,
     category: effectiveCategory,
+    documentType,
+    ...(documentType !== 'INVOICE' && originalInvoiceNo.trim()
+      ? { originalInvoiceNo: originalInvoiceNo.trim() }
+      : {}),
+    ...(documentType !== 'INVOICE' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(originalInvoiceDate.trim())
+      ? { originalInvoiceDate: originalInvoiceDate.trim() }
+      : {}),
+    ...(documentType !== 'INVOICE' && noteReason.trim()
+      ? { noteReason: noteReason.trim() }
+      : {}),
+    isReverseCharge: !isComposition && isReverseCharge,
     invoiceNo: invoiceNo || 'DRAFT',
     date,
     partyName: buyerName.trim(),
@@ -1408,17 +1537,37 @@ export function InvoiceGeneratorView({
       : items,
     ...(armsBuyerDetailsPayload ? { armsBuyerDetails: armsBuyerDetailsPayload } : {}),
     notes,
-    createdAt: new Date().toISOString(),
+    createdAt: editingInvoiceRecord?.createdAt ?? new Date().toISOString(),
   };
 
-  const resetForNewInvoice = (justSavedNo?: string, customNotice?: string) => {
-    const nextNo = generateNextInvoiceNo(
-      justSavedNo ?? invoiceNo,
-      shopInvoices,
-      activeShopPrefix,
-      currentFyShort,
-      justSavedNo
+  const resetForNewInvoice = (
+    justSavedNo?: string,
+    customNotice?: string,
+    nextDocType: InvoiceDocumentType = 'INVOICE'
+  ) => {
+    const basePrefix =
+      nextDocType === 'CREDIT_NOTE'
+        ? `${activeShopPrefix}-CN`
+        : nextDocType === 'DEBIT_NOTE'
+          ? `${activeShopPrefix}-DN`
+          : activeShopPrefix;
+    const scopedExisting = shopInvoices.filter(
+      (i) => getInvoiceDocumentType(i) === nextDocType
     );
+    const nextNo = generateNextInvoiceNo(
+      nextDocType === documentType ? (justSavedNo ?? invoiceNo) : '',
+      scopedExisting,
+      basePrefix,
+      currentFyShort,
+      nextDocType === documentType ? justSavedNo : undefined
+    );
+    setEditingInvoiceId(null);
+    setConfirmDeleteId(null);
+    setDocumentType(nextDocType);
+    setOriginalInvoiceNo('');
+    setOriginalInvoiceDate('');
+    setNoteReason('');
+    setIsReverseCharge(false);
     manualInvoiceNoRef.current = false;
     setJustSavedInvoiceNo(null);
     setInvoiceNo(nextNo);
@@ -1450,13 +1599,28 @@ export function InvoiceGeneratorView({
     const cleanInvNo = invoiceNo.trim();
     if (!cleanInvNo) {
       setSavedStatus('error');
-      setSavedMessage('Please enter an Invoice Number before saving.');
+      setSavedMessage(
+        documentType === 'CREDIT_NOTE'
+          ? 'Please enter a Credit Note Number before saving.'
+          : documentType === 'DEBIT_NOTE'
+            ? 'Please enter a Debit Note Number before saving.'
+            : 'Please enter an Invoice Number before saving.'
+      );
+      return;
+    }
+    if (
+      documentType !== 'INVOICE' &&
+      originalInvoiceDate.trim() &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(originalInvoiceDate.trim())
+    ) {
+      setSavedStatus('error');
+      setSavedMessage('Original Invoice Date must be a valid YYYY-MM-DD date.');
       return;
     }
     if (isDuplicateInvoiceNo) {
       setSavedStatus('error');
       setSavedMessage(
-        `Invoice No "${cleanInvNo}" is already saved for ${shop.shopName}. Click "New Invoice" to create the next bill instead of saving a duplicate.`
+        `Number "${cleanInvNo}" is already saved for ${shop.shopName}. Click "New Invoice" to create the next document instead of saving a duplicate.`
       );
       return;
     }
@@ -1464,7 +1628,7 @@ export function InvoiceGeneratorView({
       const check = validateGstin(buyerGstin);
       if (!check.valid) {
         setSavedStatus('error');
-        setSavedMessage(`Cannot save B2B invoice: ${check.error}`);
+        setSavedMessage(`Cannot save B2B document: ${check.error}`);
         return;
       }
     }
@@ -1476,9 +1640,28 @@ export function InvoiceGeneratorView({
     const { id: _id, createdAt: _createdAt, ...payload } = previewInvoice;
     setSaving(true);
     try {
+      if (editingInvoiceId && onUpdateInvoice) {
+        await onUpdateInvoice(editingInvoiceId, payload);
+        const updatedNo = previewInvoice.invoiceNo.trim();
+        setEditingInvoiceId(null);
+        savedSessionNosRef.current.add(`${documentType}__${updatedNo.toUpperCase()}`);
+        const successMsg = `Updated ${updatedNo} successfully.`;
+        if (options?.startNewAfterSave) {
+          resetForNewInvoice(updatedNo, `${successMsg} Ready for new invoice.`);
+        } else {
+          manualInvoiceNoRef.current = true;
+          setJustSavedInvoiceNo(updatedNo);
+          setSavedStatus('success');
+          setSavedMessage(
+            `${successMsg} You can Download PDF / Print or click "New Invoice" for the next bill.`
+          );
+        }
+        return;
+      }
+
       const saved = await onSaveToSalesLedger(payload);
       const savedNo = previewInvoice.invoiceNo.trim();
-      savedSessionNosRef.current.add(savedNo.toUpperCase());
+      savedSessionNosRef.current.add(`${documentType}__${savedNo.toUpperCase()}`);
       let successMsg: string;
       if (saved?.pendingOfflineSync) {
         successMsg = `Saved ${savedNo} offline on this device. It will sync to the Consultant Portal automatically when back online.`;
@@ -1491,12 +1674,16 @@ export function InvoiceGeneratorView({
       if (options?.startNewAfterSave) {
         const nextNo = generateNextInvoiceNo(
           savedNo,
-          shopInvoices,
-          activeShopPrefix,
+          sameDocTypeInvoices,
+          activeDocPrefix,
           currentFyShort,
           savedNo
         );
-        resetForNewInvoice(savedNo, `${successMsg} Ready for new invoice (${nextNo}).`);
+        resetForNewInvoice(
+          savedNo,
+          `${successMsg} Ready for new document (${nextNo}).`,
+          documentType
+        );
       } else {
         manualInvoiceNoRef.current = true;
         setJustSavedInvoiceNo(savedNo);
@@ -1514,6 +1701,35 @@ export function InvoiceGeneratorView({
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteSavedInvoice = async (inv: GstInvoice) => {
+    if (!onDeleteInvoice) return;
+    setDeletingInvoiceId(inv.id);
+    setSavedMessage('');
+    setSavedStatus('idle');
+    try {
+      await onDeleteInvoice(inv.id);
+      savedSessionNosRef.current.delete(
+        `${getInvoiceDocumentType(inv)}__${inv.invoiceNo.trim().toUpperCase()}`
+      );
+      setConfirmDeleteId(null);
+      if (editingInvoiceId === inv.id) {
+        resetForNewInvoice(undefined, `Deleted ${inv.invoiceNo}. Ready for new invoice.`);
+      } else {
+        setSavedStatus('success');
+        setSavedMessage(`Deleted saved bill ${inv.invoiceNo}.`);
+      }
+    } catch (err) {
+      setSavedStatus('error');
+      setSavedMessage(
+        err instanceof Error
+          ? err.message
+          : 'Could not delete invoice. The 24-hour edit window may have expired.'
+      );
+    } finally {
+      setDeletingInvoiceId(null);
     }
   };
 
@@ -1560,20 +1776,37 @@ export function InvoiceGeneratorView({
         <div className="flex flex-wrap items-center gap-2 xl:justify-end">
           {shopInvoices.length > 0 && (
             <select
-              defaultValue=""
+              value=""
               onChange={(e) => e.target.value && loadExistingInvoice(e.target.value)}
               className="w-full sm:w-auto max-w-[230px] px-3 py-2 text-xs font-medium bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer"
             >
               <option value="" disabled>
                 Load Existing Sales Invoice...
               </option>
-              {shopInvoices.map((inv) => (
-                <option key={inv.id} value={inv.id}>
-                  {inv.invoiceNo} · {inv.partyName} ({formatINR(inv.totalAmount)})
-                  {inv.pendingOfflineSync ? ' [Offline]' : ''}
-                </option>
-              ))}
+              {shopInvoices.map((inv) => {
+                const dt = getInvoiceDocumentType(inv);
+                const prefix =
+                  dt === 'CREDIT_NOTE' ? '[CN] ' : dt === 'DEBIT_NOTE' ? '[DN] ' : '';
+                return (
+                  <option key={inv.id} value={inv.id}>
+                    {prefix}
+                    {inv.invoiceNo} · {inv.partyName} ({formatINR(inv.totalAmount)})
+                    {inv.pendingOfflineSync ? ' [Offline]' : ''}
+                  </option>
+                );
+              })}
             </select>
+          )}
+
+          {editingInvoiceId && (
+            <button
+              type="button"
+              onClick={() => resetForNewInvoice()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md hover:bg-rose-100 dark:hover:bg-rose-950/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              Cancel Edit
+            </button>
           )}
 
           <button
@@ -1591,7 +1824,7 @@ export function InvoiceGeneratorView({
             onClick={() => void handleSaveLedger()}
             title={
               isDuplicateInvoiceNo
-                ? 'This Invoice No is already saved. Click New Invoice to create another bill.'
+                ? 'This Document No is already saved. Click New Invoice to create another bill.'
                 : undefined
             }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-55 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -1599,17 +1832,19 @@ export function InvoiceGeneratorView({
             <Save className="w-3.5 h-3.5" />
             {saving
               ? 'Saving...'
-              : isJustSavedCurrent
-                ? clientMode
-                  ? 'Saved to Portal ✓'
-                  : 'Saved ✓'
-                : isDuplicateInvoiceNo
-                  ? 'Already Saved'
-                  : clientMode
-                    ? isOnline
-                      ? 'Save & Sync to Portal'
-                      : 'Save Offline (Sync Later)'
-                    : 'Save to Sales Ledger'}
+              : editingInvoiceId
+                ? 'Update Saved Bill'
+                : isJustSavedCurrent
+                  ? clientMode
+                    ? 'Saved to Portal ✓'
+                    : 'Saved ✓'
+                  : isDuplicateInvoiceNo
+                    ? 'Already Saved'
+                    : clientMode
+                      ? isOnline
+                        ? 'Save & Sync to Portal'
+                        : 'Save Offline (Sync Later)'
+                      : 'Save to Sales Ledger'}
           </button>
 
           <FigureRoundOffControl id="invoice-round-off-select" />
@@ -2184,11 +2419,19 @@ export function InvoiceGeneratorView({
       {/* Builder Controls */}
       <div className="no-print k9-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {isComposition
-              ? 'Bill of Supply Details & Line Items'
-              : 'Invoice Details & Line Items'}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {isComposition
+                ? 'Bill of Supply Details & Line Items'
+                : 'Invoice Details & Line Items'}
+            </h2>
+            {editingInvoiceId && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold rounded bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                <Edit3 className="w-3 h-3" />
+                Editing Saved Bill
+              </span>
+            )}
+          </div>
           {!isComposition && (
             <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
               <button
@@ -2217,6 +2460,64 @@ export function InvoiceGeneratorView({
                 B2C Retail Invoice
               </button>
             </div>
+          )}
+        </div>
+
+        {/* Document Type (Tax Invoice / Credit Note / Debit Note) & Reverse Charge (RCM) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Document Type:
+            </span>
+            <div className="inline-flex items-center gap-1 p-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md">
+              {(
+                [
+                  { id: 'INVOICE', label: isComposition ? 'Bill of Supply' : 'Tax Invoice' },
+                  { id: 'CREDIT_NOTE', label: 'Credit Note (9B)' },
+                  { id: 'DEBIT_NOTE', label: 'Debit Note (9B)' },
+                ] as const
+              ).map((docOpt) => (
+                <button
+                  key={docOpt.id}
+                  type="button"
+                  onClick={() => {
+                    setDocumentType(docOpt.id);
+                    if (!editingInvoiceId) {
+                      manualInvoiceNoRef.current = false;
+                      setJustSavedInvoiceNo(null);
+                    }
+                    setSavedStatus('idle');
+                    setSavedMessage('');
+                  }}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors cursor-pointer ${
+                    documentType === docOpt.id
+                      ? docOpt.id === 'CREDIT_NOTE'
+                        ? 'bg-rose-700 text-white'
+                        : docOpt.id === 'DEBIT_NOTE'
+                          ? 'bg-sky-700 text-white'
+                          : 'bg-slate-900 dark:bg-teal-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {docOpt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!isComposition && (
+            <label className="inline-flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isReverseCharge}
+                onChange={(e) => setIsReverseCharge(e.target.checked)}
+                className="rounded border-slate-400 text-amber-700 focus:ring-amber-600"
+              />
+              <span className="font-semibold">Reverse Charge (RCM)</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                (Recipient pays tax — GSTR-1 Y)
+              </span>
+            </label>
           )}
         </div>
 
@@ -2569,6 +2870,49 @@ export function InvoiceGeneratorView({
             />
           </div>
         </div>
+
+        {/* Original Invoice Reference & Reason for Credit / Debit Notes */}
+        {documentType !== 'INVOICE' && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-3.5 rounded-lg border border-rose-200/80 dark:border-rose-800/60 bg-rose-50/40 dark:bg-rose-950/20">
+            <div>
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice No. (GSTR-1 9B)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={originalInvoiceNo}
+                onChange={(e) => setOriginalInvoiceNo(e.target.value)}
+                placeholder={`e.g. ${activeShopPrefix}/${currentFyShort}/001`}
+                className="w-full px-3 py-2 text-[13px] font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Original Invoice Date
+              </label>
+              <input
+                type="date"
+                value={originalInvoiceDate}
+                onChange={(e) => setOriginalInvoiceDate(e.target.value)}
+                className="w-full px-3 py-2 text-[13px] font-mono bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Reason for {documentType === 'CREDIT_NOTE' ? 'Credit Note' : 'Debit Note'}
+              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={noteReason}
+                onChange={(e) => setNoteReason(e.target.value)}
+                placeholder="e.g. Sales Return / Rate Difference / Discount"
+                className="w-full px-3 py-2 text-[13px] bg-white dark:bg-slate-800/90 border border-slate-300 dark:border-slate-700 rounded-md"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Arms Compliance Section */}
         {isArmsDealer && (
@@ -3208,8 +3552,20 @@ export function InvoiceGeneratorView({
                     </span>
                   )}
                   <span>
-                    Grand Total{isRoundedGrandTotal ? ' (Rounded)' : ''}:{' '}
-                    <strong className="font-mono text-[15px] text-teal-800 dark:text-teal-300">
+                    {documentType === 'CREDIT_NOTE'
+                      ? 'Credit Note Total'
+                      : documentType === 'DEBIT_NOTE'
+                        ? 'Debit Note Total'
+                        : 'Grand Total'}
+                    {isRoundedGrandTotal ? ' (Rounded)' : ''}:{' '}
+                    <strong
+                      className={`font-mono text-[15px] ${
+                        documentType === 'CREDIT_NOTE'
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-teal-800 dark:text-teal-300'
+                      }`}
+                    >
+                      {documentType === 'CREDIT_NOTE' ? '-' : ''}
                       {formatGrandTotalINR(rawTotal)}
                     </strong>
                   </span>
@@ -3219,13 +3575,25 @@ export function InvoiceGeneratorView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {editingInvoiceId && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => resetForNewInvoice()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-md hover:bg-rose-100 dark:hover:bg-rose-950/60 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                Cancel Edit
+              </button>
+            )}
+
             <button
               type="button"
               disabled={saving || isDuplicateInvoiceNo}
               onClick={() => void handleSaveLedger()}
               title={
                 isDuplicateInvoiceNo
-                  ? 'This Invoice No is already saved. Click New Blank Invoice to create another bill.'
+                  ? 'This Document No is already saved. Click New Blank Invoice to create another bill.'
                   : undefined
               }
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-md hover:bg-teal-800 disabled:opacity-55 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer"
@@ -3233,17 +3601,19 @@ export function InvoiceGeneratorView({
               <Save className="w-3.5 h-3.5" />
               {saving
                 ? 'Saving...'
-                : isJustSavedCurrent
-                  ? clientMode
-                    ? 'Saved to Portal ✓'
-                    : 'Saved ✓'
-                  : isDuplicateInvoiceNo
-                    ? 'Already Saved'
-                    : clientMode
-                      ? isOnline
-                        ? 'Save & Sync to Portal'
-                        : 'Save Offline (Sync Later)'
-                      : 'Save to Sales Ledger'}
+                : editingInvoiceId
+                  ? 'Update Saved Bill'
+                  : isJustSavedCurrent
+                    ? clientMode
+                      ? 'Saved to Portal ✓'
+                      : 'Saved ✓'
+                    : isDuplicateInvoiceNo
+                      ? 'Already Saved'
+                      : clientMode
+                        ? isOnline
+                          ? 'Save & Sync to Portal'
+                          : 'Save Offline (Sync Later)'
+                        : 'Save to Sales Ledger'}
             </button>
 
             <button
@@ -3253,7 +3623,7 @@ export function InvoiceGeneratorView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 disabled:opacity-55 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
-              Save &amp; New Invoice
+              {editingInvoiceId ? 'Update & New Invoice' : 'Save & New Invoice'}
             </button>
 
             <button
@@ -3284,13 +3654,263 @@ export function InvoiceGeneratorView({
       </div>
 
       {/* Live Printable A4/A5 Preview */}
-      <div className="pb-10">
+      <div className="pb-4">
         <TaxInvoiceSheet
           shop={effectiveShop ?? shop}
           invoice={previewInvoice}
           paperSize={paperSize}
         />
       </div>
+
+      {/* Saved Bills & 24-Hour Edit Window */}
+      <section className="no-print k9-surface overflow-hidden mb-10">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Saved Bills &amp; {clientMode ? '24-Hour Edit Window' : 'Sales History'} ({shopInvoices.length})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {clientMode
+                ? 'You can edit or delete bills you created within 24 hours of saving. Older bills or consultant entries are locked for GST filing safety.'
+                : 'Load any saved sales invoice, Credit Note, or Debit Note to print, update, or delete.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {showSavedHistory && shopInvoices.length > 0 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search bill no, buyer..."
+                  className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSavedHistory((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              {showSavedHistory ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  Hide Saved Bills
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  Show Saved Bills
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {showSavedHistory && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="px-4 py-2.5 text-left font-semibold">Date</th>
+                  <th className="px-4 py-2.5 text-left font-semibold">Bill / Note No</th>
+                  <th className="px-4 py-2.5 text-left font-semibold">Buyer / Party</th>
+                  <th className="px-4 py-2.5 text-right font-semibold">Amount</th>
+                  {clientMode && (
+                    <th className="px-4 py-2.5 text-left font-semibold">Edit Window</th>
+                  )}
+                  <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredSavedHistory.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={clientMode ? 6 : 5}
+                      className="px-4 py-6 text-center text-slate-500 dark:text-slate-400"
+                    >
+                      {shopInvoices.length === 0
+                        ? 'No saved sales bills yet. Save an invoice above to see it here.'
+                        : 'No matching saved bills found.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredSavedHistory.slice(0, 50).map((inv) => {
+                    const dt = getInvoiceDocumentType(inv);
+                    const sign = getInvoiceSign(inv);
+                    const editWindow = clientMode
+                      ? getClientEditWindowStatus(inv, currentUserUid, nowMs)
+                      : {
+                          canModify: true,
+                          reason: 'WITHIN_WINDOW' as const,
+                          remainingMs: 0,
+                          remainingLabel: 'Consultant',
+                        };
+                    const canEdit = Boolean(onUpdateInvoice) && (!clientMode || editWindow.canModify);
+                    const canDelete = Boolean(onDeleteInvoice) && (!clientMode || editWindow.canModify);
+                    const isCurrentlyEditing = editingInvoiceId === inv.id;
+
+                    return (
+                      <tr
+                        key={inv.id}
+                        className={
+                          isCurrentlyEditing
+                            ? 'bg-teal-50/60 dark:bg-teal-950/30'
+                            : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                        }
+                      >
+                        <td className="px-4 py-2.5 font-mono tabular-nums whitespace-nowrap">
+                          {inv.date}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono font-medium whitespace-nowrap">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-slate-900 dark:text-slate-100">
+                              {inv.invoiceNo}
+                            </span>
+                            {dt === 'CREDIT_NOTE' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                CR NOTE
+                              </span>
+                            )}
+                            {dt === 'DEBIT_NOTE' && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                                DR NOTE
+                              </span>
+                            )}
+                            {inv.isReverseCharge && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                RCM
+                              </span>
+                            )}
+                            {inv.pendingOfflineSync && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                                Offline
+                              </span>
+                            )}
+                          </div>
+                          {inv.originalInvoiceNo && (
+                            <div className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                              Orig: {inv.originalInvoiceNo}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900 dark:text-slate-100">
+                            {inv.partyName || 'Walk-in Retail Customer'}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            {inv.category === 'SALES_B2B' && inv.partyGstin
+                              ? inv.partyGstin
+                              : 'B2C Retail'}
+                          </div>
+                        </td>
+                        <td
+                          className={`px-4 py-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                            sign < 0
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : 'text-slate-900 dark:text-slate-100'
+                          }`}
+                        >
+                          {sign < 0 ? '-' : ''}
+                          {formatGrandTotalINR(inv.totalAmount)}
+                        </td>
+                        {clientMode && (
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            {editWindow.canModify ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                <Clock className="w-3 h-3" />
+                                {editWindow.remainingLabel}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                                <Lock className="w-3 h-3" />
+                                {editWindow.remainingLabel}
+                              </span>
+                            )}
+                          </td>
+                        )}
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          {confirmDeleteId === inv.id ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingInvoiceId === inv.id}
+                                onClick={() => void handleDeleteSavedInvoice(inv)}
+                                className="px-2 py-1 text-[11px] font-semibold text-white bg-red-700 rounded hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+                              >
+                                {deletingInvoiceId === inv.id ? 'Deleting...' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingInvoiceId === inv.id}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  loadExistingInvoice(inv.id, 'view');
+                                  window.setTimeout(
+                                    () => exportTaxInvoicePdf(effectiveShop ?? shop, inv, paperSize),
+                                    50
+                                  );
+                                }}
+                                title="View & Download PDF"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                              >
+                                <Printer className="w-3 h-3" />
+                                PDF
+                              </button>
+                              {onUpdateInvoice && (
+                                <button
+                                  type="button"
+                                  disabled={!canEdit}
+                                  onClick={() => loadExistingInvoice(inv.id, 'edit')}
+                                  title={
+                                    canEdit
+                                      ? 'Edit this saved bill'
+                                      : editWindow.remainingLabel
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-teal-800 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  Edit
+                                </button>
+                              )}
+                              {onDeleteInvoice && (
+                                <button
+                                  type="button"
+                                  disabled={!canDelete}
+                                  onClick={() => setConfirmDeleteId(inv.id)}
+                                  title={
+                                    canDelete
+                                      ? 'Delete this saved bill'
+                                      : editWindow.remainingLabel
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded hover:bg-rose-100 dark:hover:bg-rose-900/50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

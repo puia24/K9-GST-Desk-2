@@ -9,6 +9,7 @@ import {
   GstInvoice,
   GstRate,
   HsnSummaryRow,
+  InvoiceDocumentType,
   InvoiceTaxSlab,
   MonthlyReturnsSummary,
   Rule88aSettlement,
@@ -16,8 +17,98 @@ import {
   TaxBucket,
 } from '../types/gst';
 
+export const CLIENT_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 export function round2(val: number): number {
   return Math.round((val + Number.EPSILON) * 100) / 100;
+}
+
+export function getInvoiceDocumentType(
+  inv?: Pick<GstInvoice, 'documentType'> | null
+): InvoiceDocumentType {
+  if (inv?.documentType === 'CREDIT_NOTE' || inv?.documentType === 'DEBIT_NOTE') {
+    return inv.documentType;
+  }
+  return 'INVOICE';
+}
+
+export function getInvoiceSign(
+  inv?: Pick<GstInvoice, 'documentType'> | null
+): 1 | -1 {
+  return getInvoiceDocumentType(inv) === 'CREDIT_NOTE' ? -1 : 1;
+}
+
+export function getClientEditWindowStatus(
+  inv: Pick<
+    GstInvoice,
+    'source' | 'createdByUid' | 'createdAt' | 'pendingOfflineSync'
+  >,
+  currentUid?: string | null,
+  nowMs: number = Date.now()
+): {
+  canModify: boolean;
+  reason:
+    | 'OFFLINE_PENDING'
+    | 'WITHIN_WINDOW'
+    | 'CONSULTANT_CREATED'
+    | 'OTHER_USER'
+    | 'EXPIRED';
+  remainingMs: number;
+  remainingLabel: string;
+} {
+  if (inv.pendingOfflineSync) {
+    return {
+      canModify: true,
+      reason: 'OFFLINE_PENDING',
+      remainingMs: CLIENT_EDIT_WINDOW_MS,
+      remainingLabel: 'Offline draft (editable before sync)',
+    };
+  }
+  if (inv.source !== 'CLIENT') {
+    return {
+      canModify: false,
+      reason: 'CONSULTANT_CREATED',
+      remainingMs: 0,
+      remainingLabel: 'Locked (Consultant entry)',
+    };
+  }
+  if (!currentUid || inv.createdByUid !== currentUid) {
+    return {
+      canModify: false,
+      reason: 'OTHER_USER',
+      remainingMs: 0,
+      remainingLabel: 'Locked (Created by another user)',
+    };
+  }
+  const createdMs = Date.parse(inv.createdAt);
+  if (!Number.isFinite(createdMs)) {
+    return {
+      canModify: false,
+      reason: 'EXPIRED',
+      remainingMs: 0,
+      remainingLabel: 'Edit window expired',
+    };
+  }
+  const remainingMs = createdMs + CLIENT_EDIT_WINDOW_MS - nowMs;
+  if (remainingMs <= 10000) {
+    return {
+      canModify: false,
+      reason: 'EXPIRED',
+      remainingMs: 0,
+      remainingLabel: '24h edit window closed',
+    };
+  }
+  const totalMinutes = Math.floor(remainingMs / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  const remainingLabel =
+    hours >= 1 ? `${hours}h ${mins}m left to edit` : `${Math.max(1, mins)}m left to edit`;
+  return {
+    canModify: true,
+    reason: 'WITHIN_WINDOW',
+    remainingMs,
+    remainingLabel,
+  };
 }
 
 export function calculateTaxSplitByRegime(
@@ -148,6 +239,38 @@ export function calculateLineItemFromMrp(
   };
 }
 
+export function mapUnitToGstUqc(unit?: string, hsnCode?: string): string {
+  const cleanHsn = (hsnCode ?? '').replace(/\D/g, '');
+  const u = (unit ?? '').trim().toLowerCase();
+  if (cleanHsn.startsWith('99') && (!u || u === 'nos' || u === 'service' || u === 'services')) {
+    return 'NA';
+  }
+  if (!u || u === 'nos' || u === 'no' || u === 'unit' || u === 'units') return 'NOS';
+  if (u === 'pc' || u === 'pcs' || u === 'piece' || u === 'pieces') return 'PCS';
+  if (u === 'box' || u === 'boxes') return 'BOX';
+  if (u === 'strip' || u === 'strips' || u === 'pack' || u === 'packs' || u === 'pkt' || u === 'sachet' || u === 'sachets') {
+    return 'PAC';
+  }
+  if (u === 'bottle' || u === 'bottles' || u === 'btl') return 'BTL';
+  if (u === 'tube' || u === 'tubes') return 'TUB';
+  if (u === 'vial' || u === 'vials' || u === 'amp' || u === 'ampoule' || u === 'jar' || u === 'jars') {
+    return 'NOS';
+  }
+  if (u === 'set' || u === 'sets') return 'SET';
+  if (u === 'pair' || u === 'pairs') return 'PRS';
+  if (u === 'kg' || u === 'kgs' || u === 'kilogram') return 'KGS';
+  if (u === 'gm' || u === 'gms' || u === 'g' || u === 'gram' || u === 'grams') return 'GMS';
+  if (u === 'ltr' || u === 'ltrs' || u === 'l' || u === 'litre' || u === 'litres') return 'LTR';
+  if (u === 'ml') return 'MLT';
+  if (u === 'mtr' || u === 'm' || u === 'meter' || u === 'meters') return 'MTR';
+  if (u === 'bag' || u === 'bags') return 'BAG';
+  if (u === 'roll' || u === 'rolls') return 'ROL';
+  if (u === 'sqft' || u === 'sq.ft') return 'SQF';
+  if (u === 'sqm' || u === 'sq.m') return 'SQM';
+  if (/^[a-z]{2,3}$/i.test(u)) return u.toUpperCase();
+  return 'OTH';
+}
+
 /**
  * Returns individual tax slab rows for an invoice.
  * Supports multi-slab ledger entries, line-item invoices, and legacy single-rate invoices.
@@ -159,6 +282,8 @@ export function getInvoiceTaxSlabs(inv: GstInvoice): InvoiceTaxSlab[] {
 
   if (inv.lineItems && inv.lineItems.length > 0) {
     return inv.lineItems.map((item) => {
+      const qty = Math.max(0, Number(item.quantity) || 0);
+      const unit = item.unit || 'Nos';
       if (item.mrp !== undefined && item.mrp > 0 && item.gstRate > 0) {
         const mrpCalc = calculateLineItemFromMrp(
           item.quantity,
@@ -173,6 +298,8 @@ export function getInvoiceTaxSlabs(inv: GstInvoice): InvoiceTaxSlab[] {
             gstRate: item.gstRate,
             hsnCode: item.hsnSac || inv.hsnCode || '9997',
             description: item.description,
+            quantity: qty,
+            unit,
             taxableValue: mrpCalc.taxable,
             cgst: mrpCalc.cgst,
             sgst: mrpCalc.sgst,
@@ -193,6 +320,8 @@ export function getInvoiceTaxSlabs(inv: GstInvoice): InvoiceTaxSlab[] {
         gstRate: item.gstRate,
         hsnCode: item.hsnSac || inv.hsnCode || '9997',
         description: item.description,
+        quantity: qty,
+        unit,
         taxableValue: round2(item.taxableValue),
         cgst: split.cgst,
         sgst: split.sgst,
@@ -209,6 +338,8 @@ export function getInvoiceTaxSlabs(inv: GstInvoice): InvoiceTaxSlab[] {
       gstRate: inv.gstRate,
       hsnCode: inv.hsnCode || '9997',
       description: inv.description,
+      quantity: 1,
+      unit: (inv.hsnCode || '').startsWith('99') ? 'NA' : 'Nos',
       taxableValue: round2(inv.taxableValue),
       cgst: round2(inv.cgst),
       sgst: round2(inv.sgst),
@@ -266,33 +397,38 @@ function emptyBucket(): TaxBucket {
 function sumInvoices(invoices: GstInvoice[]): TaxBucket {
   const acc = emptyBucket();
   for (const inv of invoices) {
-    acc.taxableValue = round2(acc.taxableValue + inv.taxableValue);
-    acc.igst = round2(acc.igst + inv.igst);
-    acc.cgst = round2(acc.cgst + inv.cgst);
-    acc.sgst = round2(acc.sgst + inv.sgst);
-    acc.totalTax = round2(acc.totalTax + inv.totalTax);
-    acc.totalAmount = round2(acc.totalAmount + inv.totalAmount);
+    const sign = getInvoiceSign(inv);
+    acc.taxableValue = round2(acc.taxableValue + sign * inv.taxableValue);
+    acc.igst = round2(acc.igst + sign * inv.igst);
+    acc.cgst = round2(acc.cgst + sign * inv.cgst);
+    acc.sgst = round2(acc.sgst + sign * inv.sgst);
+    acc.totalTax = round2(acc.totalTax + sign * inv.totalTax);
+    acc.totalAmount = round2(acc.totalAmount + sign * inv.totalAmount);
   }
   return acc;
 }
 
 /**
- * Computes Indian GST Rule 88A Input Tax Credit Set-off:
- * 1. IGST ITC must be exhausted first: against Output IGST -> Output CGST -> Output SGST.
- * 2. CGST ITC pays Output CGST, then remaining Output IGST (cannot pay Output SGST).
- * 3. SGST ITC pays Output SGST, then remaining Output IGST (cannot pay Output CGST).
+ * Computes Indian GST Rule 88A Input Tax Credit Set-off + Mandatory Cash for RCM (Table 3.1(d)):
+ * 1. Output tax (forward charge, 3.1(a)) can be paid via ITC per Rule 88A:
+ *    - IGST ITC -> Output IGST -> Output CGST -> Output SGST
+ *    - CGST ITC -> Output CGST -> Output IGST
+ *    - SGST ITC -> Output SGST -> Output IGST
+ * 2. Reverse Charge tax (3.1(d)) CANNOT be paid via ITC; it is added directly to netCashPayable.
  */
 export function computeRule88aSettlement(
   output: TaxBucket,
-  itc: TaxBucket
+  itc: TaxBucket,
+  rcmOutput?: TaxBucket
 ): Rule88aSettlement {
-  let remOutIgst = round2(output.igst);
-  let remOutCgst = round2(output.cgst);
-  let remOutSgst = round2(output.sgst);
+  // Credit Notes can net output below 0 on edge months; ITC only offsets positive output liability
+  let remOutIgst = round2(Math.max(0, output.igst));
+  let remOutCgst = round2(Math.max(0, output.cgst));
+  let remOutSgst = round2(Math.max(0, output.sgst));
 
-  let remItcIgst = round2(itc.igst);
-  let remItcCgst = round2(itc.cgst);
-  let remItcSgst = round2(itc.sgst);
+  let remItcIgst = round2(Math.max(0, itc.igst));
+  let remItcCgst = round2(Math.max(0, itc.cgst));
+  let remItcSgst = round2(Math.max(0, itc.sgst));
 
   // Step 1: IGST credit -> IGST
   const paidIgstWithIgst = round2(Math.min(remOutIgst, remItcIgst));
@@ -333,6 +469,16 @@ export function computeRule88aSettlement(
   const paidCgstTotal = round2(paidCgstWithIgst + paidCgstWithCgst);
   const paidSgstTotal = round2(paidSgstWithIgst + paidSgstWithSgst);
 
+  const rcmIgst = round2(Math.max(0, rcmOutput?.igst ?? 0));
+  const rcmCgst = round2(Math.max(0, rcmOutput?.cgst ?? 0));
+  const rcmSgst = round2(Math.max(0, rcmOutput?.sgst ?? 0));
+  const rcmTotal = round2(rcmIgst + rcmCgst + rcmSgst);
+
+  const totalCashIgst = round2(remOutIgst + rcmIgst);
+  const totalCashCgst = round2(remOutCgst + rcmCgst);
+  const totalCashSgst = round2(remOutSgst + rcmSgst);
+  const totalCashAll = round2(totalCashIgst + totalCashCgst + totalCashSgst);
+
   return {
     outputIgst: round2(output.igst),
     outputCgst: round2(output.cgst),
@@ -355,11 +501,23 @@ export function computeRule88aSettlement(
       sgst: paidSgstTotal,
       total: round2(paidIgstTotal + paidCgstTotal + paidSgstTotal),
     },
-    netCashPayable: {
+    regularNetCashPayable: {
       igst: remOutIgst,
       cgst: remOutCgst,
       sgst: remOutSgst,
       total: round2(remOutIgst + remOutCgst + remOutSgst),
+    },
+    rcmCashPayable: {
+      igst: rcmIgst,
+      cgst: rcmCgst,
+      sgst: rcmSgst,
+      total: rcmTotal,
+    },
+    netCashPayable: {
+      igst: totalCashIgst,
+      cgst: totalCashCgst,
+      sgst: totalCashSgst,
+      total: totalCashAll,
     },
     excessItcCarriedForward: {
       igst: remItcIgst,
@@ -385,18 +543,37 @@ export function computeReturnsForMonths(
   const salesB2C = monthInvoices.filter((i) => i.category === 'SALES_B2C');
   const purchasesB2B = monthInvoices.filter((i) => i.category === 'PURCHASE_B2B');
 
-  const b2bTotals = sumInvoices(salesB2B);
+  // Split Regular Invoices vs Credit/Debit Notes for GSTR-1 Tables 4A, 5, 7, 9B
+  const b2bInvoices = salesB2B.filter((i) => getInvoiceDocumentType(i) === 'INVOICE');
+  const cdnrNotes = salesB2B.filter((i) => getInvoiceDocumentType(i) !== 'INVOICE');
+  const b2bTotals = sumInvoices(b2bInvoices);
+  const cdnrTotals = sumInvoices(cdnrNotes);
 
-  // Table 5 B2CL: Inter-state B2C > 2,50,000
-  const b2cLarge = salesB2C.filter((i) => i.isInterState && i.totalAmount > 250000);
+  // Table 5 B2CL (Invoices only): Inter-state B2C > 2,50,000
+  const b2cLarge = salesB2C.filter(
+    (i) =>
+      getInvoiceDocumentType(i) === 'INVOICE' &&
+      i.isInterState &&
+      i.totalAmount > 250000
+  );
   const b2cLargeTotals = sumInvoices(b2cLarge);
 
-  // Table 7 B2CS: All remaining B2C grouped by State + GST Rate (slab-accurate for multi-rate invoices)
+  // Table 9B CDNUR: Inter-state B2C Credit/Debit Notes > 2,50,000
+  const cdnurNotes = salesB2C.filter(
+    (i) =>
+      getInvoiceDocumentType(i) !== 'INVOICE' &&
+      i.isInterState &&
+      i.totalAmount > 250000
+  );
+  const cdnurTotals = sumInvoices(cdnurNotes);
+
+  // Table 7 B2CS: All remaining B2C (including small B2C Credit/Debit Notes netted by state & rate)
   const b2cOthers = salesB2C.filter((i) => !(i.isInterState && i.totalAmount > 250000));
   const b2cMap = new Map<string, Gstr1B2cRow>();
   const b2cSeenInvoiceIds = new Map<string, Set<string>>();
 
   for (const inv of b2cOthers) {
+    const sign = getInvoiceSign(inv);
     const rateBuckets = getInvoiceRateBuckets(inv);
     for (const slab of rateBuckets) {
       const key = `${inv.partyStateCode}_${slab.gstRate}`;
@@ -415,21 +592,21 @@ export function computeReturnsForMonths(
           stateName: inv.partyStateName,
           supplyType: inv.isInterState ? 'Inter-State' : 'Intra-State',
           gstRate: slab.gstRate,
-          taxableValue: slab.taxableValue,
-          igst: slab.igst,
-          cgst: slab.cgst,
-          sgst: slab.sgst,
-          totalTax: slab.totalTax,
-          totalAmount: slab.totalAmount,
+          taxableValue: round2(sign * slab.taxableValue),
+          igst: round2(sign * slab.igst),
+          cgst: round2(sign * slab.cgst),
+          sgst: round2(sign * slab.sgst),
+          totalTax: round2(sign * slab.totalTax),
+          totalAmount: round2(sign * slab.totalAmount),
           invoiceCount: 1,
         });
       } else {
-        existing.taxableValue = round2(existing.taxableValue + slab.taxableValue);
-        existing.igst = round2(existing.igst + slab.igst);
-        existing.cgst = round2(existing.cgst + slab.cgst);
-        existing.sgst = round2(existing.sgst + slab.sgst);
-        existing.totalTax = round2(existing.totalTax + slab.totalTax);
-        existing.totalAmount = round2(existing.totalAmount + slab.totalAmount);
+        existing.taxableValue = round2(existing.taxableValue + sign * slab.taxableValue);
+        existing.igst = round2(existing.igst + sign * slab.igst);
+        existing.cgst = round2(existing.cgst + sign * slab.cgst);
+        existing.sgst = round2(existing.sgst + sign * slab.sgst);
+        existing.totalTax = round2(existing.totalTax + sign * slab.totalTax);
+        existing.totalAmount = round2(existing.totalAmount + sign * slab.totalAmount);
         if (isNewInvForBucket) {
           existing.invoiceCount += 1;
         }
@@ -445,33 +622,44 @@ export function computeReturnsForMonths(
   const allSales = [...salesB2B, ...salesB2C];
   const overallOutwardTotals = sumInvoices(allSales);
 
-  // Table 12 HSN Summary (slab-accurate for Sales)
+  // Table 12 HSN Summary (signed for CN/DN, slab-accurate + UQC & totalQty for Sales)
   const hsnMap = new Map<string, HsnSummaryRow>();
   for (const inv of allSales) {
+    const sign = getInvoiceSign(inv);
     const slabs = getInvoiceTaxSlabs(inv);
     for (const slab of slabs) {
       const code = (slab.hsnCode || inv.hsnCode || '9997').trim();
-      const key = `${code}_${slab.gstRate}`;
+      const uqc = mapUnitToGstUqc(slab.unit, code);
+      const qty =
+        typeof slab.quantity === 'number' && Number.isFinite(slab.quantity)
+          ? Math.max(0, slab.quantity)
+          : uqc === 'NA'
+            ? 0
+            : 1;
+      const key = `${code}_${uqc}_${slab.gstRate}`;
       const existing = hsnMap.get(key);
       if (!existing) {
         hsnMap.set(key, {
           hsnCode: code,
           description: slab.description || inv.description || 'General Goods / Services',
+          uqc,
+          totalQty: round2(sign * qty),
           gstRate: slab.gstRate,
-          taxableValue: slab.taxableValue,
-          igst: slab.igst,
-          cgst: slab.cgst,
-          sgst: slab.sgst,
-          totalTax: slab.totalTax,
-          totalAmount: slab.totalAmount,
+          taxableValue: round2(sign * slab.taxableValue),
+          igst: round2(sign * slab.igst),
+          cgst: round2(sign * slab.cgst),
+          sgst: round2(sign * slab.sgst),
+          totalTax: round2(sign * slab.totalTax),
+          totalAmount: round2(sign * slab.totalAmount),
         });
       } else {
-        existing.taxableValue = round2(existing.taxableValue + slab.taxableValue);
-        existing.igst = round2(existing.igst + slab.igst);
-        existing.cgst = round2(existing.cgst + slab.cgst);
-        existing.sgst = round2(existing.sgst + slab.sgst);
-        existing.totalTax = round2(existing.totalTax + slab.totalTax);
-        existing.totalAmount = round2(existing.totalAmount + slab.totalAmount);
+        existing.totalQty = round2(existing.totalQty + sign * qty);
+        existing.taxableValue = round2(existing.taxableValue + sign * slab.taxableValue);
+        existing.igst = round2(existing.igst + sign * slab.igst);
+        existing.cgst = round2(existing.cgst + sign * slab.cgst);
+        existing.sgst = round2(existing.sgst + sign * slab.sgst);
+        existing.totalTax = round2(existing.totalTax + sign * slab.totalTax);
+        existing.totalAmount = round2(existing.totalAmount + sign * slab.totalAmount);
       }
     }
   }
@@ -479,28 +667,42 @@ export function computeReturnsForMonths(
     (a, b) => a.hsnCode.localeCompare(b.hsnCode) || a.gstRate - b.gstRate
   );
 
-  // GSTR-3B Table 3.2: Inter-state B2C supplies grouped by Place of Supply
+  // GSTR-3B Table 3.2: Inter-state B2C supplies grouped by Place of Supply (signed)
   const t32Map = new Map<
     string,
     { stateCode: string; stateName: string; taxableValue: number; igst: number }
   >();
   for (const inv of salesB2C.filter((i) => i.isInterState)) {
+    const sign = getInvoiceSign(inv);
     const existing = t32Map.get(inv.partyStateCode);
     if (!existing) {
       t32Map.set(inv.partyStateCode, {
         stateCode: inv.partyStateCode,
         stateName: inv.partyStateName,
-        taxableValue: inv.taxableValue,
-        igst: inv.igst,
+        taxableValue: round2(sign * inv.taxableValue),
+        igst: round2(sign * inv.igst),
       });
     } else {
-      existing.taxableValue = round2(existing.taxableValue + inv.taxableValue);
-      existing.igst = round2(existing.igst + inv.igst);
+      existing.taxableValue = round2(existing.taxableValue + sign * inv.taxableValue);
+      existing.igst = round2(existing.igst + sign * inv.igst);
     }
   }
 
+  // Forward-charge sales (Table 3.1(a)) vs Outward supplies where buyer pays RCM
+  const regularSales = allSales.filter((i) => !i.isReverseCharge);
+  const outwardRcmSales = allSales.filter((i) => Boolean(i.isReverseCharge));
+  const table31a = sumInvoices(regularSales);
+  const outwardRcm = sumInvoices(outwardRcmSales);
+
+  // Inward Purchases under RCM (Table 3.1(d) tax payable in CASH + 4(A)(3) ITC eligible)
+  const rcmPurchases = purchasesB2B.filter((i) => Boolean(i.isReverseCharge));
+  const nonRcmPurchases = purchasesB2B.filter((i) => !i.isReverseCharge);
+  const table31d = sumInvoices(rcmPurchases);
+  const table4ItcRcm = table31d;
+  const table4ItcOther = sumInvoices(nonRcmPurchases);
   const table4Itc = sumInvoices(purchasesB2B);
-  const settlement = computeRule88aSettlement(overallOutwardTotals, table4Itc);
+
+  const settlement = computeRule88aSettlement(table31a, table4Itc, table31d);
 
   return {
     month: periodKey,
@@ -508,20 +710,29 @@ export function computeReturnsForMonths(
     salesB2C,
     purchasesB2B,
     gstr1: {
+      b2bInvoices,
       b2bTotals,
       b2cLarge,
       b2cLargeTotals,
       b2cOthersRows,
       b2cTotals,
+      cdnrNotes,
+      cdnrTotals,
+      cdnurNotes,
+      cdnurTotals,
       hsnRows,
       overallOutwardTotals,
     },
     gstr3b: {
-      table31a: overallOutwardTotals,
+      table31a,
+      table31d,
+      outwardRcm,
       table32Rows: Array.from(t32Map.values()).sort((a, b) =>
         a.stateCode.localeCompare(b.stateCode)
       ),
       table4Itc,
+      table4ItcRcm,
+      table4ItcOther,
       settlement,
     },
   };
@@ -687,7 +898,10 @@ export function computeQuarterlyCmp08(
   );
 
   const totalTurnover = round2(
-    salesInvoices.reduce((acc, inv) => acc + inv.taxableValue, 0)
+    salesInvoices.reduce(
+      (acc, inv) => acc + getInvoiceSign(inv) * inv.taxableValue,
+      0
+    )
   );
   const cgstPayable = round2(totalTurnover * 0.005); // 0.5% CGST
   const sgstPayable = round2(totalTurnover * 0.005); // 0.5% SGST
@@ -718,8 +932,10 @@ export function computeBillGstTds(
 ): Gstr7BillRow {
   const cleanGstin = inv.partyGstin.trim().toUpperCase();
   const isValidGstin = validateGstin(cleanGstin).valid;
-  const taxableValue = round2(Math.max(0, inv.taxableValue || 0));
-  const autoAboveThreshold = taxableValue > GST_TDS_THRESHOLD;
+  const sign = getInvoiceSign(inv);
+  const rawTaxableValue = round2(Math.max(0, inv.taxableValue || 0));
+  const taxableValue = round2(sign * rawTaxableValue);
+  const autoAboveThreshold = rawTaxableValue > GST_TDS_THRESHOLD;
 
   const tdsEligible =
     inv.category === 'PURCHASE_B2B' &&
@@ -802,9 +1018,10 @@ export function computeMonthlyGstr7(
   const deducteeMap = new Map<string, Gstr7DeducteeRow>();
 
   for (const row of billRows) {
+    const sign = getInvoiceSign(row.invoice);
     totalPurchaseTaxable = round2(totalPurchaseTaxable + row.taxableValue);
     totalPurchaseInvoiceAmount = round2(
-      totalPurchaseInvoiceAmount + row.invoice.totalAmount
+      totalPurchaseInvoiceAmount + sign * row.invoice.totalAmount
     );
 
     if (!row.tdsEligible) {

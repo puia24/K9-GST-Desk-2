@@ -36,7 +36,7 @@ export interface LocalBackupController {
 
 interface LocalBackupCardProps {
   backup: LocalBackupController;
-  onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
+  onRestoreBackup: (payload: TaxDeskBackupPayload) => Promise<void> | void;
   variant?: 'compact' | 'full';
   tone?: 'light' | 'dark';
 }
@@ -67,6 +67,7 @@ export function LocalBackupCard({
   } | null>(null);
   const [restoreMsg, setRestoreMsg] = useState('');
   const [restoreErr, setRestoreErr] = useState('');
+  const [restoring, setRestoring] = useState(false);
 
   const handleFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -87,13 +88,31 @@ export function LocalBackupCard({
     }
   };
 
-  const confirmRestore = () => {
-    if (!pendingRestore) return;
-    onRestoreBackup(pendingRestore.payload);
-    setRestoreMsg(
-      `Restored ${pendingRestore.payload.shops.length} shops and ${pendingRestore.payload.invoices.length} invoices from "${pendingRestore.fileName}".`
-    );
-    setPendingRestore(null);
+  const confirmRestore = async () => {
+    if (!pendingRestore || restoring) return;
+    setRestoring(true);
+    setRestoreErr('');
+    setRestoreMsg('');
+    try {
+      await onRestoreBackup(pendingRestore.payload);
+      const stockCount = pendingRestore.payload.pharmacyStock?.length ?? 0;
+      const grantCount = pendingRestore.payload.shopGrants?.length ?? 0;
+      const extras = [
+        stockCount > 0 ? `${stockCount} stock items` : '',
+        grantCount > 0 ? `${grantCount} client grants` : '',
+        pendingRestore.payload.gstTaxConfig ? 'GST tax config' : '',
+      ].filter(Boolean);
+      setRestoreMsg(
+        `Restored ${pendingRestore.payload.shops.length} shops, ${pendingRestore.payload.invoices.length} invoices${extras.length > 0 ? `, ${extras.join(', ')}` : ''} from "${pendingRestore.fileName}".`
+      );
+      setPendingRestore(null);
+    } catch (err: unknown) {
+      setRestoreErr(
+        err instanceof Error ? err.message : 'Could not restore backup to cloud.'
+      );
+    } finally {
+      setRestoring(false);
+    }
   };
 
   if (variant === 'compact') {
@@ -211,15 +230,17 @@ export function LocalBackupCard({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={confirmRestore}
-                className="px-2 py-1 text-[10px] font-semibold text-white bg-teal-600 rounded hover:bg-teal-700 cursor-pointer"
+                disabled={restoring}
+                onClick={() => void confirmRestore()}
+                className="px-2 py-1 text-[10px] font-semibold text-white bg-teal-600 rounded hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
               >
-                Confirm
+                {restoring ? 'Restoring...' : 'Confirm'}
               </button>
               <button
                 type="button"
+                disabled={restoring}
                 onClick={() => setPendingRestore(null)}
-                className="px-2 py-1 text-[10px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                className="px-2 py-1 text-[10px] font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -266,9 +287,8 @@ export function LocalBackupCard({
             Local Drive Backup &amp; Restore
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Save all Client Shops, Invoices, PMT-06 Challans, Portal Credentials,
-            Fee Records, and Firm/UPI Settings to any folder on your PC, Pendrive,
-            or Cloud Sync folder (.json).
+            Save all Client Shops, Invoices, PMT-06 Challans, Pharmacy Stock,
+            Client Access Grants, GST Rates/HSN Overrides, Fee Records, and Firm/UPI Settings (.json).
           </p>
         </div>
 
@@ -386,17 +406,19 @@ export function LocalBackupCard({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              disabled={restoring}
               onClick={() => setPendingRestore(null)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
-              onClick={confirmRestore}
-              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 cursor-pointer"
+              disabled={restoring}
+              onClick={() => void confirmRestore()}
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-600 rounded-md hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
             >
-              Yes, Restore Backup
+              {restoring ? 'Restoring to Cloud...' : 'Yes, Restore Backup'}
             </button>
           </div>
         </div>

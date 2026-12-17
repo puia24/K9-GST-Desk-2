@@ -2,17 +2,23 @@ import { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
+  DocumentData,
   getDoc,
   getDocs,
   limit,
   onSnapshot,
   orderBy,
+  Query,
   query,
+  QueryDocumentSnapshot,
   QuerySnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
+  UpdateData,
   updateDoc,
   where,
   writeBatch,
@@ -326,8 +332,14 @@ function buildInvoiceFirestoreDoc(
   uid: string,
   emailLower: string,
   source: 'CONSULTANT' | 'CLIENT',
-  isCreate: boolean
+  isCreate: boolean,
+  existingInv?: GstInvoice
 ) {
+  const docType =
+    inv.documentType === 'CREDIT_NOTE' || inv.documentType === 'DEBIT_NOTE'
+      ? inv.documentType
+      : 'INVOICE';
+
   const base: Record<string, unknown> = {
     id: cleanId(inv.id, 64),
     shopId: cleanId(inv.shopId, 64),
@@ -362,10 +374,53 @@ function buildInvoiceFirestoreDoc(
     updatedAt: serverTimestamp(),
   };
 
+  if (docType !== 'INVOICE') {
+    base.documentType = docType;
+  } else if (!isCreate && existingInv?.documentType && existingInv.documentType !== 'INVOICE') {
+    base.documentType = 'INVOICE';
+  }
+
+  const cleanOrigNo = cleanStr(inv.originalInvoiceNo, 80);
+  if (docType !== 'INVOICE' && cleanOrigNo) {
+    base.originalInvoiceNo = cleanOrigNo;
+  } else if (!isCreate && existingInv?.originalInvoiceNo) {
+    base.originalInvoiceNo = deleteField();
+  }
+
+  const rawOrigDate =
+    typeof inv.originalInvoiceDate === 'string' ? inv.originalInvoiceDate.trim() : '';
+  if (docType !== 'INVOICE' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawOrigDate)) {
+    base.originalInvoiceDate = rawOrigDate;
+  } else if (!isCreate && existingInv?.originalInvoiceDate) {
+    base.originalInvoiceDate = deleteField();
+  }
+
+  const cleanNoteReason = cleanStr(inv.noteReason, 160);
+  if (docType !== 'INVOICE' && cleanNoteReason) {
+    base.noteReason = cleanNoteReason;
+  } else if (!isCreate && existingInv?.noteReason) {
+    base.noteReason = deleteField();
+  }
+
+  if (inv.isReverseCharge === true) {
+    base.isReverseCharge = true;
+  } else if (!isCreate && existingInv?.isReverseCharge !== undefined) {
+    base.isReverseCharge = deleteField();
+  }
+
   const cleanAddress = cleanStr(inv.partyAddress, 300);
-  if (cleanAddress) base.partyAddress = cleanAddress;
+  if (cleanAddress) {
+    base.partyAddress = cleanAddress;
+  } else if (!isCreate && existingInv?.partyAddress) {
+    base.partyAddress = deleteField();
+  }
+
   const cleanPhone = cleanStr(inv.partyPhone, 32);
-  if (cleanPhone) base.partyPhone = cleanPhone;
+  if (cleanPhone) {
+    base.partyPhone = cleanPhone;
+  } else if (!isCreate && existingInv?.partyPhone) {
+    base.partyPhone = deleteField();
+  }
 
   if (Array.isArray(inv.taxSlabs)) {
     base.taxSlabs = sanitizeTaxSlabs(inv.taxSlabs);
@@ -376,16 +431,79 @@ function buildInvoiceFirestoreDoc(
   const cleanArms = sanitizeArmsBuyerDetails(inv.armsBuyerDetails);
   if (cleanArms) {
     base.armsBuyerDetails = cleanArms;
+  } else if (!isCreate && existingInv?.armsBuyerDetails) {
+    base.armsBuyerDetails = deleteField();
   }
+
   const cleanNotes = cleanStr(inv.notes, 500);
   if (cleanNotes) {
     base.notes = cleanNotes;
+  } else if (!isCreate && existingInv?.notes) {
+    base.notes = deleteField();
   }
+
   if (typeof inv.tdsApplicable === 'boolean') {
     base.tdsApplicable = inv.tdsApplicable;
   }
 
   return base;
+}
+
+function mapDocToInvoice(d: QueryDocumentSnapshot<DocumentData>): GstInvoice {
+  const data = d.data();
+  const docType =
+    data.documentType === 'CREDIT_NOTE' || data.documentType === 'DEBIT_NOTE'
+      ? data.documentType
+      : 'INVOICE';
+  return {
+    id: d.id,
+    shopId: String(data.shopId ?? ''),
+    category: data.category,
+    documentType: docType,
+    originalInvoiceNo:
+      typeof data.originalInvoiceNo === 'string' ? data.originalInvoiceNo : undefined,
+    originalInvoiceDate:
+      typeof data.originalInvoiceDate === 'string' ? data.originalInvoiceDate : undefined,
+    noteReason:
+      typeof data.noteReason === 'string' ? data.noteReason : undefined,
+    isReverseCharge:
+      typeof data.isReverseCharge === 'boolean' ? data.isReverseCharge : undefined,
+    invoiceNo: String(data.invoiceNo ?? ''),
+    date: String(data.date ?? ''),
+    partyName: String(data.partyName ?? ''),
+    partyGstin: String(data.partyGstin ?? ''),
+    partyAddress:
+      typeof data.partyAddress === 'string' ? data.partyAddress : undefined,
+    partyPhone:
+      typeof data.partyPhone === 'string' ? data.partyPhone : undefined,
+    partyStateCode: String(data.partyStateCode ?? '15'),
+    partyStateName: String(data.partyStateName ?? 'Mizoram'),
+    hsnCode: String(data.hsnCode ?? ''),
+    description: String(data.description ?? ''),
+    taxableValue: Number(data.taxableValue ?? 0),
+    gstRate: cleanGstRate(data.gstRate),
+    isInterState: Boolean(data.isInterState),
+    cgst: Number(data.cgst ?? 0),
+    sgst: Number(data.sgst ?? 0),
+    igst: Number(data.igst ?? 0),
+    totalTax: Number(data.totalTax ?? 0),
+    totalAmount: Number(data.totalAmount ?? 0),
+    taxSlabs: Array.isArray(data.taxSlabs) ? data.taxSlabs : undefined,
+    lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
+    armsBuyerDetails:
+      data.armsBuyerDetails && typeof data.armsBuyerDetails === 'object'
+        ? data.armsBuyerDetails
+        : undefined,
+    notes: typeof data.notes === 'string' ? data.notes : undefined,
+    tdsApplicable:
+      typeof data.tdsApplicable === 'boolean' ? data.tdsApplicable : undefined,
+    source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
+    createdByUid:
+      typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
+    createdByEmail:
+      typeof data.createdByEmail === 'string' ? data.createdByEmail : undefined,
+    createdAt: toIsoString(data.createdAt),
+  };
 }
 
 function isNetworkOrOfflineError(error: unknown): boolean {
@@ -460,6 +578,11 @@ export function useFirestoreGstStore(
   const [accessRequestSynced, setAccessRequestSynced] = useState<boolean>(false);
   const autoLoggedRequestUidRef = useRef<string | null>(null);
   const [cloudInvoices, setCloudInvoices] = useState<GstInvoice[]>([]);
+  const [olderCloudInvoices, setOlderCloudInvoices] = useState<GstInvoice[]>([]);
+  const [hasMoreInvoices, setHasMoreInvoices] = useState<boolean>(false);
+  const [loadingMoreInvoices, setLoadingMoreInvoices] = useState<boolean>(false);
+  const invoiceCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const paginatedBeyondLiveRef = useRef<boolean>(false);
   const [cloudPharmacyStock, setCloudPharmacyStock] = useState<PharmacyStockItem[]>([]);
   const [challans, setChallans] = useState<GstChallanCredit[]>([]);
   const [firmSettings, setFirmSettings] = useState<FirmSettings>(
@@ -768,57 +891,25 @@ export function useFirestoreGstStore(
       (err) => handleFirestoreError(err, OperationType.LIST, 'shopGrants')
     );
 
+    setOlderCloudInvoices([]);
+    setHasMoreInvoices(false);
+    invoiceCursorRef.current = null;
+    paginatedBeyondLiveRef.current = false;
+
     const unsubInvoices = onSnapshot(
       query(collection(db, 'invoices'), orderBy('createdAt', 'desc'), limit(500)),
       (snap) => {
-        const list: GstInvoice[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            shopId: String(data.shopId ?? ''),
-            category: data.category,
-            invoiceNo: String(data.invoiceNo ?? ''),
-            date: String(data.date ?? ''),
-            partyName: String(data.partyName ?? ''),
-            partyGstin: String(data.partyGstin ?? ''),
-            partyAddress:
-              typeof data.partyAddress === 'string' ? data.partyAddress : undefined,
-            partyPhone:
-              typeof data.partyPhone === 'string' ? data.partyPhone : undefined,
-            partyStateCode: String(data.partyStateCode ?? '15'),
-            partyStateName: String(data.partyStateName ?? 'Mizoram'),
-            hsnCode: String(data.hsnCode ?? ''),
-            description: String(data.description ?? ''),
-            taxableValue: Number(data.taxableValue ?? 0),
-            gstRate: cleanGstRate(data.gstRate),
-            isInterState: Boolean(data.isInterState),
-            cgst: Number(data.cgst ?? 0),
-            sgst: Number(data.sgst ?? 0),
-            igst: Number(data.igst ?? 0),
-            totalTax: Number(data.totalTax ?? 0),
-            totalAmount: Number(data.totalAmount ?? 0),
-            taxSlabs: Array.isArray(data.taxSlabs) ? data.taxSlabs : undefined,
-            lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
-            armsBuyerDetails:
-              data.armsBuyerDetails && typeof data.armsBuyerDetails === 'object'
-                ? data.armsBuyerDetails
-                : undefined,
-            notes: typeof data.notes === 'string' ? data.notes : undefined,
-            tdsApplicable:
-              typeof data.tdsApplicable === 'boolean'
-                ? data.tdsApplicable
-                : undefined,
-            source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
-            createdByUid:
-              typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
-            createdByEmail:
-              typeof data.createdByEmail === 'string'
-                ? data.createdByEmail
-                : undefined,
-            createdAt: toIsoString(data.createdAt),
-          };
-        });
+        const list: GstInvoice[] = snap.docs.map(mapDocToInvoice);
         setCloudInvoices(list);
+        if (snap.docs.length < 500) {
+          setHasMoreInvoices(false);
+          setOlderCloudInvoices([]);
+          invoiceCursorRef.current = null;
+          paginatedBeyondLiveRef.current = false;
+        } else if (!paginatedBeyondLiveRef.current) {
+          invoiceCursorRef.current = snap.docs[snap.docs.length - 1];
+          setHasMoreInvoices(true);
+        }
         invoicesLoaded = true;
         maybeFinishLoading();
       },
@@ -826,7 +917,7 @@ export function useFirestoreGstStore(
     );
 
     const unsubChallans = onSnapshot(
-      query(collection(db, 'challans'), limit(300)),
+      query(collection(db, 'challans'), limit(1000)),
       (snap) => {
         const list: GstChallanCredit[] = snap.docs.map((d) => {
           const data = d.data();
@@ -930,7 +1021,7 @@ export function useFirestoreGstStore(
     );
 
     const unsubPharmacyStock = onSnapshot(
-      query(collection(db, 'pharmacyStock'), limit(500)),
+      query(collection(db, 'pharmacyStock'), limit(1000)),
       (snap) => {
         const list: PharmacyStockItem[] = snap.docs.map((d) => {
           const data = d.data();
@@ -1383,62 +1474,34 @@ export function useFirestoreGstStore(
       return;
     }
 
+    setOlderCloudInvoices([]);
+    setHasMoreInvoices(false);
+    invoiceCursorRef.current = null;
+    paginatedBeyondLiveRef.current = false;
+
     const clientInvQuery = query(
       collection(db, 'invoices'),
       where('shopId', '==', activeClientShopId),
-      limit(100)
+      limit(500)
     );
 
     const unsub = onSnapshot(
       clientInvQuery,
       (snap) => {
-        const list: GstInvoice[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            shopId: String(data.shopId ?? ''),
-            category: data.category,
-            invoiceNo: String(data.invoiceNo ?? ''),
-            date: String(data.date ?? ''),
-            partyName: String(data.partyName ?? ''),
-            partyGstin: String(data.partyGstin ?? ''),
-            partyAddress:
-              typeof data.partyAddress === 'string' ? data.partyAddress : undefined,
-            partyPhone:
-              typeof data.partyPhone === 'string' ? data.partyPhone : undefined,
-            partyStateCode: String(data.partyStateCode ?? '15'),
-            partyStateName: String(data.partyStateName ?? 'Mizoram'),
-            hsnCode: String(data.hsnCode ?? ''),
-            description: String(data.description ?? ''),
-            taxableValue: Number(data.taxableValue ?? 0),
-            gstRate: cleanGstRate(data.gstRate),
-            isInterState: Boolean(data.isInterState),
-            cgst: Number(data.cgst ?? 0),
-            sgst: Number(data.sgst ?? 0),
-            igst: Number(data.igst ?? 0),
-            totalTax: Number(data.totalTax ?? 0),
-            totalAmount: Number(data.totalAmount ?? 0),
-            taxSlabs: Array.isArray(data.taxSlabs) ? data.taxSlabs : undefined,
-            lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined,
-            armsBuyerDetails:
-              data.armsBuyerDetails && typeof data.armsBuyerDetails === 'object'
-                ? data.armsBuyerDetails
-                : undefined,
-            notes: typeof data.notes === 'string' ? data.notes : undefined,
-            source: data.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
-            createdByUid:
-              typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
-            createdByEmail:
-              typeof data.createdByEmail === 'string'
-                ? data.createdByEmail
-                : undefined,
-            createdAt: toIsoString(data.createdAt),
-          };
-        });
+        const list: GstInvoice[] = snap.docs.map(mapDocToInvoice);
         setCloudInvoices(list);
+        if (snap.docs.length < 500) {
+          setHasMoreInvoices(false);
+          setOlderCloudInvoices([]);
+          invoiceCursorRef.current = null;
+          paginatedBeyondLiveRef.current = false;
+        } else if (!paginatedBeyondLiveRef.current) {
+          invoiceCursorRef.current = snap.docs[snap.docs.length - 1];
+          setHasMoreInvoices(true);
+        }
         setCachedClientInvoices((prev) => {
           const otherShops = prev.filter((i) => i.shopId !== activeClientShopId);
-          return [...list, ...otherShops].slice(0, 200);
+          return [...list, ...otherShops].slice(0, 500);
         });
       },
       (err) => {
@@ -1461,7 +1524,7 @@ export function useFirestoreGstStore(
     const clientStockQuery = query(
       collection(db, 'pharmacyStock'),
       where('shopId', '==', activeClientShopId),
-      limit(500)
+      limit(1000)
     );
 
     const unsub = onSnapshot(
@@ -1509,9 +1572,108 @@ export function useFirestoreGstStore(
     return cloudPharmacyStock.length > 0 ? cloudPharmacyStock : cachedClientStock;
   }, [isAdmin, cloudPharmacyStock, cachedClientStock]);
 
-  // Combined invoices view (Consultant: cloud; Client: cloud + cached + pending offline queue)
+  const loadingMoreInvoicesRef = useRef(false);
+  const loadMoreInvoices = useCallback(
+    async (maxPages = 1): Promise<number> => {
+      if (
+        loadingMoreInvoicesRef.current ||
+        !authReady ||
+        !uid ||
+        !emailVerified ||
+        !invoiceCursorRef.current
+      ) {
+        return 0;
+      }
+      if (!isAdmin && !activeClientShopId) return 0;
+
+      loadingMoreInvoicesRef.current = true;
+      setLoadingMoreInvoices(true);
+      let loadedCount = 0;
+      let cursor: QueryDocumentSnapshot<DocumentData> | null =
+        invoiceCursorRef.current;
+      let moreAvailable = true;
+
+      try {
+        for (let page = 0; page < maxPages && cursor; page++) {
+          const nextQuery: Query<DocumentData> = isAdmin
+            ? query(
+                collection(db, 'invoices'),
+                orderBy('createdAt', 'desc'),
+                startAfter(cursor),
+                limit(500)
+              )
+            : query(
+                collection(db, 'invoices'),
+                where('shopId', '==', activeClientShopId),
+                startAfter(cursor),
+                limit(500)
+              );
+
+          const snap: QuerySnapshot<DocumentData> = await getDocs(nextQuery);
+          if (snap.empty) {
+            cursor = null;
+            moreAvailable = false;
+            break;
+          }
+
+          const mapped = snap.docs.map(mapDocToInvoice);
+          loadedCount += mapped.length;
+          setOlderCloudInvoices((prev) => {
+            const seen = new Set(prev.map((i) => i.id));
+            const next = [...prev];
+            for (const inv of mapped) {
+              if (!seen.has(inv.id)) {
+                seen.add(inv.id);
+                next.push(inv);
+              }
+            }
+            return next;
+          });
+
+          paginatedBeyondLiveRef.current = true;
+          if (snap.docs.length < 500) {
+            cursor = null;
+            moreAvailable = false;
+            break;
+          }
+          cursor = snap.docs[snap.docs.length - 1];
+        }
+
+        invoiceCursorRef.current = cursor;
+        setHasMoreInvoices(moreAvailable && cursor !== null);
+      } catch (err) {
+        if (!isNetworkOrOfflineError(err)) {
+          handleFirestoreError(err, OperationType.LIST, 'invoices');
+        }
+      } finally {
+        loadingMoreInvoicesRef.current = false;
+        setLoadingMoreInvoices(false);
+      }
+
+      return loadedCount;
+    },
+    [authReady, uid, emailVerified, isAdmin, activeClientShopId]
+  );
+
+  const loadAllInvoices = useCallback(
+    () => loadMoreInvoices(25),
+    [loadMoreInvoices]
+  );
+
+  // Combined invoices view (Consultant: live + paginated older; Client: cloud + older + cached + pending offline queue)
   const invoices = useMemo<GstInvoice[]>(() => {
-    if (isAdmin) return cloudInvoices;
+    if (isAdmin) {
+      if (olderCloudInvoices.length === 0) return cloudInvoices;
+      const seen = new Set<string>();
+      const merged: GstInvoice[] = [];
+      for (const inv of [...cloudInvoices, ...olderCloudInvoices]) {
+        if (!seen.has(inv.id)) {
+          seen.add(inv.id);
+          merged.push(inv);
+        }
+      }
+      return merged;
+    }
 
     const myPending = pendingOfflineQueue
       .filter((q) => q.uid === uid)
@@ -1519,15 +1681,25 @@ export function useFirestoreGstStore(
     const seenIds = new Set<string>(myPending.map((i) => i.id));
     const merged: GstInvoice[] = [...myPending];
 
-    const baseSource = cloudInvoices.length > 0 ? cloudInvoices : cachedClientInvoices;
-    for (const inv of baseSource) {
+    const livePlusOlder =
+      cloudInvoices.length > 0
+        ? [...cloudInvoices, ...olderCloudInvoices]
+        : cachedClientInvoices;
+    for (const inv of livePlusOlder) {
       if (!seenIds.has(inv.id)) {
         seenIds.add(inv.id);
         merged.push(inv);
       }
     }
     return merged.sort((a, b) => b.date.localeCompare(a.date));
-  }, [isAdmin, cloudInvoices, cachedClientInvoices, pendingOfflineQueue, uid]);
+  }, [
+    isAdmin,
+    cloudInvoices,
+    olderCloudInvoices,
+    cachedClientInvoices,
+    pendingOfflineQueue,
+    uid,
+  ]);
 
   // Auto-sync queued offline invoices whenever online + authenticated + granted shops ready
   const syncingRef = useRef(false);
@@ -1569,6 +1741,7 @@ export function useFirestoreGstStore(
           Array.isArray(item.invoice.lineItems) &&
           item.invoice.lineItems.length > 0
         ) {
+          const isCreditNote = item.invoice.documentType === 'CREDIT_NOTE';
           const shopItems = pharmacyStock.filter(
             (s) => s.shopId === item.invoice.shopId
           );
@@ -1586,7 +1759,8 @@ export function useFirestoreGstStore(
             }
           }
           for (const { item: stk, qty } of deductions.values()) {
-            const nextQty = Math.max(0, round2(stk.stockQty - qty));
+            const delta = isCreditNote ? qty : -qty;
+            const nextQty = Math.max(0, round2(stk.stockQty + delta));
             batch.update(doc(db, 'pharmacyStock', stk.id), {
               stockQty: nextQty,
               updatedByUid: uid,
@@ -2070,6 +2244,7 @@ export function useFirestoreGstStore(
       createdAt: new Date().toISOString(),
     };
 
+    const isCreditNote = created.documentType === 'CREDIT_NOTE';
     const computeStockDeductions = () => {
       const map = new Map<string, { item: PharmacyStockItem; soldQty: number }>();
       if (
@@ -2108,9 +2283,9 @@ export function useFirestoreGstStore(
         setCachedClientStock((prev) =>
           prev.map((s) => {
             const ded = deductions.get(s.id);
-            return ded
-              ? { ...s, stockQty: Math.max(0, round2(s.stockQty - ded.soldQty)) }
-              : s;
+            if (!ded) return s;
+            const delta = isCreditNote ? ded.soldQty : -ded.soldQty;
+            return { ...s, stockQty: Math.max(0, round2(s.stockQty + delta)) };
           })
         );
       }
@@ -2131,7 +2306,8 @@ export function useFirestoreGstStore(
         const batch = writeBatch(db);
         batch.set(doc(db, 'invoices', id), docPayload);
         for (const { item: stk, soldQty } of deductions.values()) {
-          const nextQty = Math.max(0, round2(stk.stockQty - soldQty));
+          const delta = isCreditNote ? soldQty : -soldQty;
+          const nextQty = Math.max(0, round2(stk.stockQty + delta));
           batch.update(doc(db, 'pharmacyStock', stk.id), {
             stockQty: nextQty,
             updatedByUid: cleanStr(uid, 128),
@@ -2154,9 +2330,9 @@ export function useFirestoreGstStore(
           setCachedClientStock((prev) =>
             prev.map((s) => {
               const ded = deductions.get(s.id);
-              return ded
-                ? { ...s, stockQty: Math.max(0, round2(s.stockQty - ded.soldQty)) }
-                : s;
+              if (!ded) return s;
+              const delta = isCreditNote ? ded.soldQty : -ded.soldQty;
+              return { ...s, stockQty: Math.max(0, round2(s.stockQty + delta)) };
             })
           );
         }
@@ -2211,27 +2387,65 @@ export function useFirestoreGstStore(
     patch: Partial<Omit<GstInvoice, 'id' | 'createdAt'>>
   ) => {
     if (!uid || !userEmailLower) return;
-    const existingInv = cloudInvoices.find((i) => i.id === id);
+
+    // Update pending offline queue draft locally if present
+    if (!isAdmin && pendingOfflineQueue.some((q) => q.uid === uid && q.invoice.id === id)) {
+      setPendingOfflineQueue((prev) =>
+        prev.map((q) =>
+          q.uid === uid && q.invoice.id === id
+            ? {
+                ...q,
+                invoice: { ...q.invoice, ...patch, pendingOfflineSync: true },
+              }
+            : q
+        )
+      );
+      return;
+    }
+
+    const existingInv =
+      cloudInvoices.find((i) => i.id === id) ??
+      olderCloudInvoices.find((i) => i.id === id);
     if (!existingInv) return;
+
     const merged: GstInvoice = { ...existingInv, ...patch };
     const docPayload = buildInvoiceFirestoreDoc(
       merged,
       existingInv.createdByUid ?? uid,
       existingInv.createdByEmail ?? userEmailLower,
       existingInv.source ?? 'CONSULTANT',
-      false
+      false,
+      existingInv
     );
     try {
       await setDoc(doc(db, 'invoices', id), docPayload, { merge: true });
     } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+      if (!isAdmin && msg.includes('permission')) {
+        throw new Error(
+          '24-hour edit window has expired or you do not have permission to modify this invoice.'
+        );
+      }
       handleFirestoreError(err, OperationType.UPDATE, `invoices/${id}`);
     }
   };
 
   const deleteInvoice = async (id: string) => {
+    if (!isAdmin && uid && pendingOfflineQueue.some((q) => q.uid === uid && q.invoice.id === id)) {
+      setPendingOfflineQueue((prev) =>
+        prev.filter((q) => !(q.uid === uid && q.invoice.id === id))
+      );
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'invoices', id));
     } catch (err) {
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+      if (!isAdmin && msg.includes('permission')) {
+        throw new Error(
+          '24-hour delete window has expired or you do not have permission to delete this invoice.'
+        );
+      }
       handleFirestoreError(err, OperationType.DELETE, `invoices/${id}`);
     }
   };
@@ -2641,102 +2855,378 @@ export function useFirestoreGstStore(
       registrationType: normalizeRegistrationType(s.registrationType),
     }));
 
-    const ops: Array<{
-      ref: ReturnType<typeof doc>;
-      data: Record<string, unknown>;
-    }> = [];
+    type BatchWriteOp =
+      | {
+          kind: 'set';
+          ref: ReturnType<typeof doc>;
+          data: Record<string, unknown>;
+        }
+      | {
+          kind: 'update';
+          ref: ReturnType<typeof doc>;
+          data: Record<string, unknown>;
+        };
 
-    for (const shop of normalizedShops) {
-      ops.push({
-        ref: doc(db, 'shops', shop.id),
-        data: buildShopPublicDoc(shop, true),
-      });
-      ops.push({
-        ref: doc(db, 'shopSecrets', shop.id),
-        data: buildShopSecretDoc(shop),
-      });
-    }
-
-    for (const inv of backup.invoices ?? []) {
-      const id = cleanId(inv.id, 64);
-      ops.push({
-        ref: doc(db, 'invoices', id),
-        data: buildInvoiceFirestoreDoc(
-          { ...inv, id, shopId: cleanId(inv.shopId, 64) },
-          uid,
-          userEmailLower,
-          inv.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
-          true
-        ),
-      });
-    }
-
-    for (const ch of backup.challans ?? []) {
-      const id = cleanId(ch.id, 64);
-      const payload: Record<string, unknown> = {
-        id,
-        shopId: cleanId(ch.shopId, 64),
-        challanNo: cleanStr(ch.challanNo, 80) || 'CHALLAN',
-        date: normalizeDateStr(ch.date),
-        partyOrBank: cleanStr(ch.partyOrBank, 160),
-        igst: cleanNum(ch.igst),
-        cgst: cleanNum(ch.cgst),
-        sgst: cleanNum(ch.sgst),
-        totalAmount: cleanNum(ch.totalAmount),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      const cleanNotes = cleanStr(ch.notes, 400);
-      if (cleanNotes) payload.notes = cleanNotes;
-      ops.push({ ref: doc(db, 'challans', id), data: payload });
-    }
-
-    for (const rec of backup.feeRecords ?? []) {
-      const id = cleanId(rec.id, 96);
-      const payload: Record<string, unknown> = {
-        id,
-        shopId: cleanId(rec.shopId, 64),
-        month: cleanStr(rec.month, 12),
-        gstr1Status: rec.gstr1Status === 'Filed' ? 'Filed' : 'Pending',
-        gstr3bStatus: rec.gstr3bStatus === 'Filed' ? 'Filed' : 'Pending',
-        paymentStatus: rec.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid',
-        updatedAt: serverTimestamp(),
-      };
-      if (rec.portalStage) payload.portalStage = rec.portalStage;
-      if (rec.arn) payload.arn = cleanStr(rec.arn, 80);
-      if (typeof rec.feeAmount === 'number') payload.feeAmount = rec.feeAmount;
-      if (rec.paidDate) payload.paidDate = cleanStr(rec.paidDate, 20);
-      if (typeof rec.tdsCgst === 'number' && rec.tdsCgst > 0) {
-        payload.tdsCgst = Math.min(1000000000, Math.round(rec.tdsCgst * 100) / 100);
+    // Helper to check existing documents in chunks so updates preserve immutable createdAt/source fields
+    const fetchExistingDataMap = async (
+      refs: ReturnType<typeof doc>[]
+    ): Promise<Map<string, Record<string, unknown> | null>> => {
+      const result = new Map<string, Record<string, unknown> | null>();
+      for (let i = 0; i < refs.length; i += 40) {
+        const slice = refs.slice(i, i + 40);
+        const snaps = await Promise.all(slice.map((r) => getDoc(r)));
+        snaps.forEach((snap, idx) => {
+          const r = slice[idx];
+          result.set(r.path, snap.exists() ? (snap.data() as Record<string, unknown>) : null);
+        });
       }
-      if (typeof rec.tdsSgst === 'number' && rec.tdsSgst > 0) {
-        payload.tdsSgst = Math.min(1000000000, Math.round(rec.tdsSgst * 100) / 100);
-      }
-      ops.push({ ref: doc(db, 'feeRecords', id), data: payload });
-    }
+      return result;
+    };
 
-    if (backup.firmSettings) {
-      ops.push({
-        ref: doc(db, 'settings', 'firm'),
-        data: {
-          firmName: cleanStr(backup.firmSettings.firmName, 160) || 'K9 GST Desk',
-          address: cleanStr(backup.firmSettings.address, 300),
-          phone: cleanStr(backup.firmSettings.phone, 32),
-          upiId: cleanStr(backup.firmSettings.upiId, 120),
-          qrCodeDataUrl: cleanStr(backup.firmSettings.qrCodeDataUrl, 50000),
-          updatedAt: serverTimestamp(),
-        },
-      });
-    }
-
-    try {
+    const commitOps = async (ops: BatchWriteOp[]) => {
       for (let i = 0; i < ops.length; i += 400) {
         const batch = writeBatch(db);
         for (const op of ops.slice(i, i + 400)) {
-          batch.set(op.ref, op.data);
+          if (op.kind === 'update') {
+            batch.update(op.ref, op.data as UpdateData<DocumentData>);
+          } else {
+            batch.set(op.ref, op.data);
+          }
         }
         await batch.commit();
       }
+    };
+
+    try {
+      // Phase 1: Restore Shops first so existsAfter(/shops/{shopId}) rules pass for all dependents
+      const shopRefs = normalizedShops.map((s) => doc(db, 'shops', s.id));
+      const shopSecretRefs = normalizedShops.map((s) => doc(db, 'shopSecrets', s.id));
+      const existingShopMap = await fetchExistingDataMap([
+        ...shopRefs,
+        ...shopSecretRefs,
+      ]);
+
+      const phase1Ops: BatchWriteOp[] = [];
+      for (const shop of normalizedShops) {
+        const shopRef = doc(db, 'shops', shop.id);
+        const existingShop = existingShopMap.get(shopRef.path);
+        if (existingShop) {
+          const fullPublic = buildShopPublicDoc(shop, false);
+          const { id: _ignoredId, ...updatePatch } = fullPublic;
+          phase1Ops.push({ kind: 'update', ref: shopRef, data: updatePatch });
+        } else {
+          phase1Ops.push({
+            kind: 'set',
+            ref: shopRef,
+            data: buildShopPublicDoc(shop, true),
+          });
+        }
+
+        const secretRef = doc(db, 'shopSecrets', shop.id);
+        const existingSecret = existingShopMap.get(secretRef.path);
+        const secretDoc = buildShopSecretDoc(shop);
+        if (existingSecret) {
+          const { shopId: _ignoredShopId, ...secretPatch } = secretDoc;
+          phase1Ops.push({ kind: 'update', ref: secretRef, data: secretPatch });
+        } else {
+          phase1Ops.push({ kind: 'set', ref: secretRef, data: secretDoc });
+        }
+      }
+      await commitOps(phase1Ops);
+
+      // Phase 2: Restore Invoices, Challans, Fee Records, Pharmacy Stock, Grants & Settings
+      const invEntries = (backup.invoices ?? []).map((inv) => ({
+        inv,
+        id: cleanId(inv.id, 64),
+        shopId: cleanId(inv.shopId, 64),
+      }));
+      const challanEntries = (backup.challans ?? []).map((ch) => ({
+        ch,
+        id: cleanId(ch.id, 64),
+        shopId: cleanId(ch.shopId, 64),
+      }));
+      const feeEntries = (backup.feeRecords ?? []).map((rec) => ({
+        rec,
+        id: cleanId(rec.id, 96),
+        shopId: cleanId(rec.shopId, 64),
+        month: cleanStr(rec.month, 12),
+      }));
+      const stockEntries = (backup.pharmacyStock ?? []).map((stk) => ({
+        stk,
+        id: cleanId(stk.id, 128),
+        shopId: cleanId(stk.shopId, 64),
+      }));
+      const grantEntries = (backup.shopGrants ?? [])
+        .map((g) => {
+          const email = cleanStr(g.email, 80).toLowerCase();
+          const shopId = cleanId(g.shopId, 64);
+          if (!email || !email.includes('@') || email === CONSULTANT_ADMIN_EMAIL || !shopId) {
+            return null;
+          }
+          const id = buildGrantId(shopId, email);
+          if (!id || id.length > 128) return null;
+          return { g, id, shopId, email };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      const dependentRefs = [
+        ...invEntries.map((e) => doc(db, 'invoices', e.id)),
+        ...challanEntries.map((e) => doc(db, 'challans', e.id)),
+        ...feeEntries.map((e) => doc(db, 'feeRecords', e.id)),
+        ...stockEntries.map((e) => doc(db, 'pharmacyStock', e.id)),
+        ...grantEntries.map((e) => doc(db, 'shopGrants', e.id)),
+      ];
+      const existingDepMap = await fetchExistingDataMap(dependentRefs);
+
+      const phase2Ops: BatchWriteOp[] = [];
+
+      for (const { inv, id, shopId } of invEntries) {
+        const ref = doc(db, 'invoices', id);
+        const existing = existingDepMap.get(ref.path);
+        const docPayload = buildInvoiceFirestoreDoc(
+          { ...inv, id, shopId },
+          uid,
+          userEmailLower,
+          inv.source === 'CLIENT' ? 'CLIENT' : 'CONSULTANT',
+          !existing
+        );
+        if (existing) {
+          if (existing.shopId !== shopId) continue;
+          const {
+            id: _id,
+            shopId: _shopId,
+            source: _source,
+            createdByUid: _uid,
+            createdByEmail: _email,
+            createdAt: _createdAt,
+            ...updatePatch
+          } = docPayload;
+          if (!('partyAddress' in updatePatch) && 'partyAddress' in existing) {
+            updatePatch.partyAddress = deleteField();
+          }
+          if (!('partyPhone' in updatePatch) && 'partyPhone' in existing) {
+            updatePatch.partyPhone = deleteField();
+          }
+          if (!('taxSlabs' in updatePatch) && 'taxSlabs' in existing) {
+            updatePatch.taxSlabs = deleteField();
+          }
+          if (!('lineItems' in updatePatch) && 'lineItems' in existing) {
+            updatePatch.lineItems = deleteField();
+          }
+          if (!('armsBuyerDetails' in updatePatch) && 'armsBuyerDetails' in existing) {
+            updatePatch.armsBuyerDetails = deleteField();
+          }
+          if (!('notes' in updatePatch) && 'notes' in existing) {
+            updatePatch.notes = deleteField();
+          }
+          if (!('tdsApplicable' in updatePatch) && 'tdsApplicable' in existing) {
+            updatePatch.tdsApplicable = deleteField();
+          }
+          phase2Ops.push({ kind: 'update', ref, data: updatePatch });
+        } else {
+          phase2Ops.push({ kind: 'set', ref, data: docPayload });
+        }
+      }
+
+      for (const { ch, id, shopId } of challanEntries) {
+        const ref = doc(db, 'challans', id);
+        const existing = existingDepMap.get(ref.path);
+        const cleanNotes = cleanStr(ch.notes, 400);
+        if (existing) {
+          if (existing.shopId !== shopId) continue;
+          const updatePatch: Record<string, unknown> = {
+            challanNo: cleanStr(ch.challanNo, 80) || 'CHALLAN',
+            date: normalizeDateStr(ch.date),
+            partyOrBank: cleanStr(ch.partyOrBank, 160),
+            igst: cleanNum(ch.igst),
+            cgst: cleanNum(ch.cgst),
+            sgst: cleanNum(ch.sgst),
+            totalAmount: cleanNum(ch.totalAmount),
+            updatedAt: serverTimestamp(),
+          };
+          if (cleanNotes) {
+            updatePatch.notes = cleanNotes;
+          } else if ('notes' in existing) {
+            updatePatch.notes = deleteField();
+          }
+          phase2Ops.push({ kind: 'update', ref, data: updatePatch });
+        } else {
+          const payload: Record<string, unknown> = {
+            id,
+            shopId,
+            challanNo: cleanStr(ch.challanNo, 80) || 'CHALLAN',
+            date: normalizeDateStr(ch.date),
+            partyOrBank: cleanStr(ch.partyOrBank, 160),
+            igst: cleanNum(ch.igst),
+            cgst: cleanNum(ch.cgst),
+            sgst: cleanNum(ch.sgst),
+            totalAmount: cleanNum(ch.totalAmount),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (cleanNotes) payload.notes = cleanNotes;
+          phase2Ops.push({ kind: 'set', ref, data: payload });
+        }
+      }
+
+      for (const { rec, id, shopId, month } of feeEntries) {
+        const ref = doc(db, 'feeRecords', id);
+        const existing = existingDepMap.get(ref.path);
+        const coreFields: Record<string, unknown> = {
+          gstr1Status: rec.gstr1Status === 'Filed' ? 'Filed' : 'Pending',
+          gstr3bStatus: rec.gstr3bStatus === 'Filed' ? 'Filed' : 'Pending',
+          paymentStatus: rec.paymentStatus === 'Paid' ? 'Paid' : 'Unpaid',
+          updatedAt: serverTimestamp(),
+        };
+        if (
+          rec.portalStage === 'PENDING' ||
+          rec.portalStage === 'GSTR1_FILED' ||
+          rec.portalStage === 'GSTR3B_PAID_FILED'
+        ) {
+          coreFields.portalStage = rec.portalStage;
+        }
+        const cleanArn = cleanStr(rec.arn, 80);
+        if (cleanArn) coreFields.arn = cleanArn;
+        if (typeof rec.feeAmount === 'number' && Number.isFinite(rec.feeAmount) && rec.feeAmount >= 0) {
+          coreFields.feeAmount = rec.feeAmount;
+        }
+        const cleanPaidDate = cleanStr(rec.paidDate, 20);
+        if (cleanPaidDate) coreFields.paidDate = cleanPaidDate;
+        if (typeof rec.tdsCgst === 'number' && rec.tdsCgst > 0) {
+          coreFields.tdsCgst = Math.min(1000000000, Math.round(rec.tdsCgst * 100) / 100);
+        }
+        if (typeof rec.tdsSgst === 'number' && rec.tdsSgst > 0) {
+          coreFields.tdsSgst = Math.min(1000000000, Math.round(rec.tdsSgst * 100) / 100);
+        }
+
+        if (existing) {
+          if (existing.shopId !== shopId || existing.month !== month) continue;
+          const optionalKeys = ['portalStage', 'arn', 'feeAmount', 'paidDate', 'tdsCgst', 'tdsSgst'];
+          for (const key of optionalKeys) {
+            if (!(key in coreFields) && key in existing) {
+              coreFields[key] = deleteField();
+            }
+          }
+          phase2Ops.push({ kind: 'update', ref, data: coreFields });
+        } else {
+          phase2Ops.push({
+            kind: 'set',
+            ref,
+            data: { id, shopId, month, ...coreFields },
+          });
+        }
+      }
+
+      for (const { stk, id, shopId } of stockEntries) {
+        const ref = doc(db, 'pharmacyStock', id);
+        const existing = existingDepMap.get(ref.path);
+        const fields: Record<string, unknown> = {
+          itemName: cleanStr(stk.itemName, 200) || 'Medicine',
+          batchNo: cleanStr(normalizeBatchNo(stk.batchNo), 48) || 'BATCH',
+          expiryDate: cleanStr(normalizeExpiryValue(stk.expiryDate), 20),
+          hsnSac: cleanStr(stk.hsnSac, 32) || '3004',
+          gstRate: cleanGstRate(stk.gstRate),
+          unit: cleanStr(stk.unit, 24) || 'Strip',
+          rateInclGst: cleanNum(stk.rateInclGst),
+          stockQty: cleanNum(stk.stockQty),
+          updatedByUid: uid,
+          updatedAt: serverTimestamp(),
+        };
+        if (
+          typeof stk.reorderLevel === 'number' &&
+          Number.isFinite(stk.reorderLevel) &&
+          stk.reorderLevel >= 0
+        ) {
+          fields.reorderLevel = Math.min(1000000, Math.round(stk.reorderLevel));
+        }
+
+        if (existing) {
+          if (existing.shopId !== shopId) continue;
+          if (!('reorderLevel' in fields) && 'reorderLevel' in existing) {
+            fields.reorderLevel = deleteField();
+          }
+          phase2Ops.push({ kind: 'update', ref, data: fields });
+        } else {
+          phase2Ops.push({
+            kind: 'set',
+            ref,
+            data: { id, shopId, ...fields, createdAt: serverTimestamp() },
+          });
+        }
+      }
+
+      for (const { g, id, shopId, email } of grantEntries) {
+        const ref = doc(db, 'shopGrants', id);
+        const existing = existingDepMap.get(ref.path);
+        const matchedShop = normalizedShops.find((s) => s.id === shopId);
+        const cleanShopName =
+          cleanStr(g.shopName || matchedShop?.shopName, 160) || 'Client Shop';
+        if (existing) {
+          if (existing.shopId !== shopId || existing.email !== email) continue;
+          phase2Ops.push({
+            kind: 'update',
+            ref,
+            data: {
+              shopName: cleanShopName,
+              active: Boolean(g.active),
+              grantedBy: userEmailLower,
+              updatedAt: serverTimestamp(),
+            },
+          });
+        } else {
+          phase2Ops.push({
+            kind: 'set',
+            ref,
+            data: {
+              id,
+              shopId,
+              shopName: cleanShopName,
+              email,
+              active: Boolean(g.active),
+              grantedBy: userEmailLower,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+          });
+        }
+      }
+
+      if (backup.firmSettings) {
+        phase2Ops.push({
+          kind: 'set',
+          ref: doc(db, 'settings', 'firm'),
+          data: {
+            firmName: cleanStr(backup.firmSettings.firmName, 160) || 'K9 GST Desk',
+            address: cleanStr(backup.firmSettings.address, 300),
+            phone: cleanStr(backup.firmSettings.phone, 32),
+            upiId: cleanStr(backup.firmSettings.upiId, 120),
+            qrCodeDataUrl: cleanStr(backup.firmSettings.qrCodeDataUrl, 50000),
+            updatedAt: serverTimestamp(),
+          },
+        });
+      }
+
+      if (backup.gstTaxConfig) {
+        const sanitizedCfg = sanitizeGstTaxConfig(backup.gstTaxConfig);
+        phase2Ops.push({
+          kind: 'set',
+          ref: doc(db, 'settings', 'gstConfig'),
+          data: {
+            activeRates: sanitizedCfg.activeRates,
+            hsnOverrides: sanitizedCfg.hsnOverrides.map((ov) => ({
+              hsnSac: ov.hsnSac,
+              gstRate: ov.gstRate,
+              updatedAt: ov.updatedAt,
+              ...(ov.note ? { note: ov.note } : {}),
+            })),
+            updatedAt: serverTimestamp(),
+          },
+        });
+        setGstTaxConfig(sanitizedCfg);
+      }
+
+      await commitOps(phase2Ops);
+
       if (backup.activeShopId) {
         setActiveShopId(cleanId(backup.activeShopId, 64));
       } else if (normalizedShops[0]) {
@@ -2939,6 +3429,10 @@ export function useFirestoreGstStore(
     syncingOffline,
     pendingOfflineCount,
     syncOfflineInvoicesNow,
+    hasMoreInvoices,
+    loadingMoreInvoices,
+    loadMoreInvoices,
+    loadAllInvoices,
     addShop,
     updateShop,
     deleteShop,

@@ -46,13 +46,15 @@ export function getStateByCode(code: string): IndianState | undefined {
   return INDIAN_STATES.find((s) => s.code === code);
 }
 
-const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const PAN_GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const TAN_TDS_GSTIN_REGEX = /^[0-9]{2}[A-Z]{4}[0-9]{5}[A-Z]{1}[1-9A-Z]{1}[DCZ][0-9A-Z]{1}$/;
 
 export function validateGstin(raw: string): {
   valid: boolean;
   normalized: string;
   stateCode?: string;
   stateName?: string;
+  gstinType?: 'PAN' | 'GOVT_TAN';
   error?: string;
 } {
   const normalized = raw.trim().toUpperCase();
@@ -66,11 +68,14 @@ export function validateGstin(raw: string): {
       error: `GSTIN must be 15 characters (${normalized.length}/15)`,
     };
   }
-  if (!GSTIN_REGEX.test(normalized)) {
+  const isPanGstin = PAN_GSTIN_REGEX.test(normalized);
+  const isTanGstin = !isPanGstin && TAN_TDS_GSTIN_REGEX.test(normalized);
+  if (!isPanGstin && !isTanGstin) {
     return {
       valid: false,
       normalized,
-      error: 'Invalid GSTIN structure (expected e.g. 15AAACP4821M1Z7)',
+      error:
+        'Invalid GSTIN structure (expected e.g. 15AAACP4821M1Z7 or Govt DDO TAN GSTIN 15SHLD01234A1D1)',
     };
   }
   const stateCode = normalized.slice(0, 2);
@@ -87,6 +92,7 @@ export function validateGstin(raw: string): {
     normalized,
     stateCode: state.code,
     stateName: state.name,
+    gstinType: isTanGstin ? 'GOVT_TAN' : 'PAN',
   };
 }
 
