@@ -15,6 +15,7 @@ import {
   parseTaxDeskBackupText,
   PendingSaveDialogState,
 } from '../hooks/useLocalDriveBackup';
+import { useBackOverlay } from '../hooks/useMobileBackNavigation';
 import { TaxDeskBackupPayload } from '../types/gst';
 
 export interface LocalBackupController {
@@ -448,6 +449,10 @@ export function SaveBackupDialogModal({
 }) {
   const dialog = backup.pendingSaveDialog;
   const [fileName, setFileName] = useState('');
+
+  useBackOverlay('save-backup-dialog', Boolean(dialog), () =>
+    backup.cancelSaveDialog()
+  );
 
   useEffect(() => {
     if (dialog) {

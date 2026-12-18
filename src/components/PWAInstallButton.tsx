@@ -1,5 +1,6 @@
 import { MonitorDown, WifiOff, X } from 'lucide-react';
 import { useState } from 'react';
+import { useBackOverlay } from '../hooks/useMobileBackNavigation';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -13,6 +14,10 @@ export function PWAInstallButton({
 }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
+
+  useBackOverlay('pwa-install-guide', showGuideModal, () =>
+    setShowGuideModal(false)
+  );
 
   if (isInstalled) {
     return null;

@@ -1,5 +1,6 @@
 import { Download, Printer, X } from 'lucide-react';
 import { useState } from 'react';
+import { useBackOverlay } from '../hooks/useMobileBackNavigation';
 import { GstInvoice, ShopClient } from '../types/gst';
 import { exportTaxInvoicePdf } from '../utils/exports';
 import { TaxInvoiceSheet } from './TaxInvoiceSheet';
@@ -16,6 +17,8 @@ export function PrintableInvoiceModal({
   onClose,
 }: PrintableInvoiceModalProps) {
   const [paperSize, setPaperSize] = useState<'A4' | 'A5'>('A4');
+
+  useBackOverlay('printable-invoice-modal', Boolean(invoice), onClose);
 
   if (!invoice) return null;
 

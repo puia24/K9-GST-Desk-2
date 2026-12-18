@@ -1,5 +1,5 @@
 import { AlertCircle, Bell, CloudUpload, Loader2, LogOut, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { PendingApprovalScreen, SignInScreen } from './components/AuthGateView';
 import { BrandLogo } from './components/BrandLogo';
 import { ClientShopsView } from './components/ClientShopsView';
@@ -11,7 +11,7 @@ import { LedgerEntryView } from './components/LedgerEntryView';
 import { SaveBackupDialogModal } from './components/LocalBackupCard';
 import { PrintableInvoiceModal } from './components/PrintableInvoiceModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
-import { Sidebar, WorkspaceTab } from './components/Sidebar';
+import { Sidebar } from './components/Sidebar';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
 import { useAuth } from './hooks/useAuth';
 import {
@@ -23,6 +23,10 @@ import {
   useFirestoreGstStore,
 } from './hooks/useFirestoreGstStore';
 import { useLocalDriveBackup } from './hooks/useLocalDriveBackup';
+import {
+  BackNavigationProvider,
+  useMobileBackNavigation,
+} from './hooks/useMobileBackNavigation';
 import { ThemeProvider } from './hooks/useTheme';
 import { GstInvoice } from './types/gst';
 
@@ -121,10 +125,42 @@ function AppShell() {
     selectedMonth,
   });
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('home');
   const [previewInvoice, setPreviewInvoice] = useState<GstInvoice | null>(null);
   const [migratingLocal, setMigratingLocal] = useState(false);
   const [migrationNotice, setMigrationNotice] = useState('');
+  const mainScrollRef = useRef<HTMLElement | null>(null);
+
+  const handleScrollTop = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const workspaceReady =
+    authReady && Boolean(user) && (isAdmin || shops.length > 0);
+  const {
+    activeTab,
+    invoiceSubTab,
+    navigateToTab,
+    navigateInvoiceSubTab,
+    exitPromptVisible,
+    backContextValue,
+  } = useMobileBackNavigation({
+    enabled: workspaceReady,
+    rootTab: isAdmin ? 'home' : 'invoice-generator',
+    onScrollTop: handleScrollTop,
+  });
+
+  const exitPromptToast = exitPromptVisible ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="no-print pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] px-4 py-2.5 rounded-xl bg-slate-900/95 dark:bg-slate-800/95 text-white border border-slate-700 shadow-xl text-xs font-medium text-center"
+    >
+      App chhuah duh chuan Back hmet nawn rawh · Press back again to exit
+    </div>
+  ) : null;
 
   if (!authReady) {
     return (
@@ -237,75 +273,80 @@ function AppShell() {
     }
 
     return (
-      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-        <header className="no-print bg-slate-900 dark:bg-[#071224] text-white border-b border-slate-800 px-4 sm:px-6 lg:px-8 py-3">
-          <div className="w-full max-w-[1480px] mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <BrandLogo size="sm" />
-              <div className="min-w-0">
-                <div className="font-display text-base font-bold tracking-tight truncate">
-                  K9 Tax Care · Client Invoice Generator
-                </div>
-                <div className="text-[11px] text-teal-300 font-mono truncate">
-                  Billing · Returns · Tax Care · {resolvedEmail}
+      <BackNavigationProvider value={backContextValue}>
+        <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+          <header className="no-print bg-slate-900 dark:bg-[#071224] text-white border-b border-slate-800 px-4 sm:px-6 lg:px-8 py-3">
+            <div className="w-full max-w-[1480px] mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <BrandLogo size="sm" />
+                <div className="min-w-0">
+                  <div className="font-display text-base font-bold tracking-tight truncate">
+                    K9 Tax Care · Client Invoice Generator
+                  </div>
+                  <div className="text-[11px] text-teal-300 font-mono truncate">
+                    Billing · Returns · Tax Care · {resolvedEmail}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              {shops.length > 1 && (
-                <select
-                  value={activeShop?.id ?? ''}
-                  onChange={(e) => setActiveShopId(e.target.value)}
-                  className="max-w-full bg-slate-800 border border-slate-700 rounded-md px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+              <div className="flex flex-wrap items-center gap-2.5">
+                {shops.length > 1 && (
+                  <select
+                    value={activeShop?.id ?? ''}
+                    onChange={(e) => setActiveShopId(e.target.value)}
+                    className="max-w-full bg-slate-800 border border-slate-700 rounded-md px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  >
+                    {shops.map((s) => (
+                      <option key={s.id} value={s.id} className="bg-slate-900">
+                        {s.shopName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <ThemeSwitcher compact tone="dark" />
+                <PWAInstallButton compact tone="dark" />
+                <button
+                  type="button"
+                  onClick={() => void signOutUser()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 border border-slate-700 rounded-md hover:bg-slate-700 cursor-pointer"
                 >
-                  {shops.map((s) => (
-                    <option key={s.id} value={s.id} className="bg-slate-900">
-                      {s.shopName}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <ThemeSwitcher compact tone="dark" />
-              <PWAInstallButton compact tone="dark" />
-              <button
-                type="button"
-                onClick={() => void signOutUser()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 border border-slate-700 rounded-md hover:bg-slate-700 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign Out
-              </button>
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign Out
+                </button>
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
 
-        <main className="w-full max-w-[1480px] mx-auto p-4 sm:p-6 lg:px-8 lg:py-7">
-          <InvoiceGeneratorView
-            key={`${activeShop?.id ?? 'client-no-shop'}-${activeShop?.businessMode ?? 'GENERAL'}`}
-            shop={activeShop}
-            invoices={invoices}
-            pharmacyStock={pharmacyStock}
-            gstTaxConfig={gstTaxConfig}
-            onSaveToSalesLedger={addInvoice}
-            onUpdateInvoice={updateInvoice}
-            onDeleteInvoice={deleteInvoice}
-            currentUserUid={user.uid}
-            onUpsertPharmacyStock={upsertPharmacyStockItem}
-            onDeletePharmacyStock={deletePharmacyStockItem}
-            onBulkImportPharmacyStock={bulkImportPharmacyStock}
-            onGoToClients={() => {}}
-            clientMode
-            clientEmail={resolvedEmail}
-            isOnline={isOnline}
-            pendingOfflineCount={pendingOfflineCount}
-            syncingOffline={syncingOffline}
-            onSyncOfflineNow={syncOfflineInvoicesNow}
-          />
-        </main>
+          <main className="w-full max-w-[1480px] mx-auto p-4 sm:p-6 lg:px-8 lg:py-7">
+            <InvoiceGeneratorView
+              key={`${activeShop?.id ?? 'client-no-shop'}-${activeShop?.businessMode ?? 'GENERAL'}`}
+              shop={activeShop}
+              invoices={invoices}
+              pharmacyStock={pharmacyStock}
+              gstTaxConfig={gstTaxConfig}
+              activeSubTab={invoiceSubTab}
+              onSubTabChange={navigateInvoiceSubTab}
+              onSaveToSalesLedger={addInvoice}
+              onUpdateInvoice={updateInvoice}
+              onDeleteInvoice={deleteInvoice}
+              currentUserUid={user.uid}
+              onUpsertPharmacyStock={upsertPharmacyStockItem}
+              onDeletePharmacyStock={deletePharmacyStockItem}
+              onBulkImportPharmacyStock={bulkImportPharmacyStock}
+              onGoToClients={() => {}}
+              clientMode
+              clientEmail={resolvedEmail}
+              isOnline={isOnline}
+              pendingOfflineCount={pendingOfflineCount}
+              syncingOffline={syncingOffline}
+              onSyncOfflineNow={syncOfflineInvoicesNow}
+            />
+          </main>
 
-        <OfflineIndicator />
-      </div>
+          <OfflineIndicator />
+          {exitPromptToast}
+        </div>
+      </BackNavigationProvider>
     );
   }
 
@@ -316,14 +357,15 @@ function AppShell() {
   ).length;
 
   return (
+    <BackNavigationProvider value={backContextValue}>
     <div className="min-h-screen lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible w-full overflow-x-clip flex flex-col lg:flex-row bg-[#f4f6fa] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <Sidebar
         shops={shops}
         activeShop={activeShop}
         onSelectShop={(id) => setActiveShopId(id)}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onQuickAddShop={() => setActiveTab('clients')}
+        onSelectTab={navigateToTab}
+        onQuickAddShop={() => navigateToTab('clients')}
         backup={backup}
         onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
         userEmail={resolvedEmail || undefined}
@@ -332,7 +374,10 @@ function AppShell() {
         onSignOut={() => void signOutUser()}
       />
 
-      <main className="flex-1 min-w-0 w-full lg:h-screen lg:overflow-y-auto lg:overscroll-contain print:h-auto print:overflow-visible p-4 sm:p-6 lg:px-8 lg:py-7">
+      <main
+        ref={mainScrollRef}
+        className="flex-1 min-w-0 w-full lg:h-screen lg:overflow-y-auto lg:overscroll-contain print:h-auto print:overflow-visible p-4 sm:p-6 lg:px-8 lg:py-7"
+      >
         <div className="w-full max-w-[1520px] mx-auto space-y-5">
         {pendingRequestCount > 0 && activeTab !== 'clients' && (
           <div className="no-print k9-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-amber-300 dark:border-amber-700/70 bg-amber-50/90 dark:bg-amber-950/35">
@@ -348,7 +393,7 @@ function AppShell() {
             </div>
             <button
               type="button"
-              onClick={() => setActiveTab('clients')}
+              onClick={() => navigateToTab('clients')}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-md hover:bg-slate-800 dark:hover:bg-teal-500 whitespace-nowrap self-start sm:self-auto cursor-pointer"
             >
               Review Requests
@@ -400,7 +445,7 @@ function AppShell() {
             firmSettings={firmSettings}
             selectedMonth={selectedMonth}
             onChangeMonth={setSelectedMonth}
-            onNavigateTab={setActiveTab}
+            onNavigateTab={navigateToTab}
             pendingRequestCount={pendingRequestCount}
           />
         )}
@@ -417,8 +462,8 @@ function AppShell() {
               void upsertFeeRecord(shopId, month, patch)
             }
             onUpdateInvoice={(id, patch) => void updateInvoice(id, patch)}
-            onGoToEntry={() => setActiveTab('ledger')}
-            onGoToClients={() => setActiveTab('clients')}
+            onGoToEntry={() => navigateToTab('ledger')}
+            onGoToClients={() => navigateToTab('clients')}
             onPreviewInvoice={setPreviewInvoice}
             hasMoreInvoices={hasMoreInvoices}
             loadingMoreInvoices={loadingMoreInvoices}
@@ -450,7 +495,7 @@ function AppShell() {
               })
             }
             onPreviewInvoice={setPreviewInvoice}
-            onGoToClients={() => setActiveTab('clients')}
+            onGoToClients={() => navigateToTab('clients')}
             hasMoreInvoices={hasMoreInvoices}
             loadingMoreInvoices={loadingMoreInvoices}
             onLoadMoreInvoices={() => loadMoreInvoices(1)}
@@ -465,6 +510,8 @@ function AppShell() {
             invoices={invoices}
             pharmacyStock={pharmacyStock}
             gstTaxConfig={gstTaxConfig}
+            activeSubTab={invoiceSubTab}
+            onSubTabChange={navigateInvoiceSubTab}
             onSaveToSalesLedger={addInvoice}
             onUpdateInvoice={updateInvoice}
             onDeleteInvoice={deleteInvoice}
@@ -473,7 +520,7 @@ function AppShell() {
             onUpsertPharmacyStock={upsertPharmacyStockItem}
             onDeletePharmacyStock={deletePharmacyStockItem}
             onBulkImportPharmacyStock={bulkImportPharmacyStock}
-            onGoToClients={() => setActiveTab('clients')}
+            onGoToClients={() => navigateToTab('clients')}
           />
         )}
 
@@ -519,7 +566,7 @@ function AppShell() {
             onUpsertFeeRecord={(shopId, month, patch) =>
               void upsertFeeRecord(shopId, month, patch)
             }
-            onGoToClients={() => setActiveTab('clients')}
+            onGoToClients={() => navigateToTab('clients')}
           />
         )}
         </div>
@@ -536,7 +583,9 @@ function AppShell() {
       <SaveBackupDialogModal backup={backup} />
 
       <OfflineIndicator />
+      {exitPromptToast}
     </div>
+    </BackNavigationProvider>
   );
 }
 

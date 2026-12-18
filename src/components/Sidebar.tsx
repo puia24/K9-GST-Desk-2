@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useBackOverlay } from '../hooks/useMobileBackNavigation';
 import { ShopClient, TaxDeskBackupPayload } from '../types/gst';
 import { BrandLogo } from './BrandLogo';
 import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
@@ -67,6 +68,10 @@ export function Sidebar({
   onSignOut,
 }: SidebarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useBackOverlay('mobile-nav-drawer', mobileMenuOpen, () =>
+    setMobileMenuOpen(false)
+  );
 
   const activeNavItem =
     NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];

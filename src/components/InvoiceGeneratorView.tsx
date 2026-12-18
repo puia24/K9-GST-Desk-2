@@ -45,6 +45,7 @@ import {
   writeLocalSupplierOverride,
 } from '../data/supplierConfig';
 import { useFigureRounding } from '../hooks/useFigureRounding';
+import { useBackOverlay } from '../hooks/useMobileBackNavigation';
 import {
   ArmsBuyerDetails,
   DEFAULT_GST_TAX_CONFIG,
@@ -129,6 +130,8 @@ interface InvoiceGeneratorViewProps {
     }>
   ) => Promise<{ createdCount: number; restockedCount: number }>;
   onGoToClients: () => void;
+  activeSubTab?: 'BILL' | 'STOCK';
+  onSubTabChange?: (subTab: 'BILL' | 'STOCK') => void;
   clientMode?: boolean;
   clientEmail?: string;
   isOnline?: boolean;
@@ -460,6 +463,8 @@ export function InvoiceGeneratorView({
   onDeletePharmacyStock,
   onBulkImportPharmacyStock,
   onGoToClients,
+  activeSubTab: controlledSubTab,
+  onSubTabChange,
   clientMode = false,
   clientEmail = '',
   isOnline = true,
@@ -696,8 +701,28 @@ export function InvoiceGeneratorView({
   const priceSourceRef = useRef<Record<string, 'mrp' | 'rate'>>({});
 
   // Invoice Generator Sub-Tab ('BILL' | 'STOCK') & Inventory Stock Manager state
-  const [activeSubTab, setActiveSubTab] = useState<'BILL' | 'STOCK'>('BILL');
+  const [internalSubTab, setInternalSubTab] = useState<'BILL' | 'STOCK'>('BILL');
+  const activeSubTab = controlledSubTab ?? internalSubTab;
+  const setActiveSubTab = (next: 'BILL' | 'STOCK') => {
+    if (onSubTabChange) {
+      onSubTabChange(next);
+    } else {
+      setInternalSubTab(next);
+    }
+  };
   const [showPurchaseStockUpload, setShowPurchaseStockUpload] = useState(false);
+
+  useBackOverlay(
+    'purchase-stock-upload',
+    activeSubTab === 'STOCK' && showPurchaseStockUpload,
+    () => setShowPurchaseStockUpload(false)
+  );
+
+  useEffect(() => {
+    if (activeSubTab !== 'STOCK' && showPurchaseStockUpload) {
+      setShowPurchaseStockUpload(false);
+    }
+  }, [activeSubTab, showPurchaseStockUpload]);
   const [stockSearch, setStockSearch] = useState('');
   const [editingStockId, setEditingStockId] = useState<string | null>(null);
   const [stockItemName, setStockItemName] = useState('');

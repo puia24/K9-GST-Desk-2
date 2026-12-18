@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { formatINR } from '../data/indianStates';
+import { useBackOverlay } from '../hooks/useMobileBackNavigation';
 import {
   ClientMonthlyFeeRecord,
   FeePaymentStatus,
@@ -70,6 +71,10 @@ export function ConsultantBillingView({
 
   // Fee Bill Modal State
   const [billShopId, setBillShopId] = useState<string | null>(null);
+
+  useBackOverlay('fee-bill-modal', Boolean(billShopId), () =>
+    setBillShopId(null)
+  );
 
   useEffect(() => {
     const cleanUpi = firmUpiId.trim();
