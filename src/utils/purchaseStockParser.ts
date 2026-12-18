@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { auth } from '../firebase';
 import { getDefaultGstRateForHsn, matchHsnAndRateForItem } from '../data/hsnCatalog';
 import {
+  BusinessMode,
   DEFAULT_GST_RATES,
   DEFAULT_GST_TAX_CONFIG,
   GstRate,
@@ -144,7 +145,11 @@ export function normalizePurchaseExpiry(raw: unknown): string {
   return normalizeExpiryValue(text);
 }
 
-function cleanRetailUnit(rawUnit: unknown, itemName: string): string {
+function cleanRetailUnit(
+  rawUnit: unknown,
+  itemName: string,
+  businessMode: BusinessMode = 'PHARMACY'
+): string {
   const s = String(rawUnit ?? '').trim();
   if (s) {
     const lower = s.toLowerCase();
@@ -157,8 +162,12 @@ function cleanRetailUnit(rawUnit: unknown, itemName: string): string {
     if (lower.includes('sachet')) return 'Sachet';
     if (lower.includes('jar')) return 'Jar';
     if (lower.includes('pack') || lower.includes('pkt')) return 'Pack';
-    if (/^\d+\s*[x*]\s*\d+/i.test(s) || /^\d+\s*'?s$/i.test(s)) {
-      // Pack notation like "1x10" or "15's"
+    if (lower === 'nos' || lower === 'no' || lower === 'pc' || lower === 'pcs' || lower === 'piece') {
+      return 'Nos';
+    }
+    if (lower === 'kg' || lower === 'kgs') return 'Kg';
+    if (lower === 'ltr' || lower === 'l') return 'Ltr';
+    if (businessMode === 'PHARMACY' && (/^\d+\s*[x*]\s*\d+/i.test(s) || /^\d+\s*'?s$/i.test(s))) {
       const nameLower = itemName.toLowerCase();
       if (nameLower.includes('syr') || nameLower.includes('drop') || nameLower.includes('susp') || nameLower.includes('ml')) {
         return 'Bottle';
@@ -169,17 +178,21 @@ function cleanRetailUnit(rawUnit: unknown, itemName: string): string {
     }
     return s.slice(0, 24);
   }
-  const nameLower = itemName.toLowerCase();
-  if (nameLower.includes('syrup') || nameLower.includes('syr ') || nameLower.includes('drop') || nameLower.includes('susp')) {
-    return 'Bottle';
+  if (businessMode === 'PHARMACY') {
+    const nameLower = itemName.toLowerCase();
+    if (nameLower.includes('syrup') || nameLower.includes('syr ') || nameLower.includes('drop') || nameLower.includes('susp')) {
+      return 'Bottle';
+    }
+    if (nameLower.includes('inj') || nameLower.includes('vial') || nameLower.includes('ivf') || nameLower.includes('saline')) {
+      return 'Vial';
+    }
+    if (nameLower.includes('cream') || nameLower.includes('oint') || nameLower.includes('gel')) {
+      return 'Tube';
+    }
+    return 'Strip';
   }
-  if (nameLower.includes('inj') || nameLower.includes('vial') || nameLower.includes('ivf') || nameLower.includes('saline')) {
-    return 'Vial';
-  }
-  if (nameLower.includes('cream') || nameLower.includes('oint') || nameLower.includes('gel')) {
-    return 'Tube';
-  }
-  return 'Strip';
+  const matched = matchHsnAndRateForItem(itemName, [], businessMode);
+  return matched?.unit || 'Nos';
 }
 
 function normalizeHsnKey(raw: string): string {
@@ -205,7 +218,8 @@ function resolvePurchaseItemHsnAndRate(
   itemName: string,
   rawHsn: unknown,
   rawGstRate: number | null,
-  gstTaxConfig: GstTaxConfig
+  gstTaxConfig: GstTaxConfig,
+  businessMode: BusinessMode = 'PHARMACY'
 ): { hsnSac: string; gstRate: GstRate; overrideApplied?: string } {
   const activeRates =
     gstTaxConfig.activeRates.length > 0
@@ -218,9 +232,11 @@ function resolvePurchaseItemHsnAndRate(
     .replace(/[^0-9A-Za-z]/g, '')
     .slice(0, 32);
 
+  let matchedRateFromCatalog: GstRate | null = null;
   if (!hsnSac) {
-    const matched = matchHsnAndRateForItem(itemName, [], 'PHARMACY', hsnOverrides);
-    hsnSac = matched?.hsnSac || '3004';
+    const matched = matchHsnAndRateForItem(itemName, [], businessMode, hsnOverrides);
+    hsnSac = matched?.hsnSac || (businessMode === 'PHARMACY' ? '3004' : '9997');
+    if (matched) matchedRateFromCatalog = matched.gstRate;
   }
 
   const explicitOverride = findExplicitOverrideRate(hsnSac, hsnOverrides);
@@ -249,14 +265,17 @@ function resolvePurchaseItemHsnAndRate(
     };
   }
 
-  const catalogRate = getDefaultGstRateForHsn(hsnSac, hsnOverrides);
+  const catalogRate = matchedRateFromCatalog ?? getDefaultGstRateForHsn(hsnSac, hsnOverrides);
   if (catalogRate !== null) {
     return { hsnSac, gstRate: catalogRate };
   }
 
   return {
     hsnSac,
-    gstRate: activeRates.includes(5) ? 5 : activeRates.includes(12) ? 12 : (activeRates[0] ?? 5),
+    gstRate:
+      businessMode === 'PHARMACY'
+        ? (activeRates.includes(5) ? 5 : activeRates.includes(12) ? 12 : (activeRates[0] ?? 5))
+        : (activeRates.includes(18) ? 18 : activeRates.includes(5) ? 5 : (activeRates[0] ?? 18)),
   };
 }
 
@@ -300,15 +319,19 @@ export function buildRowWarning(params: {
   mrp: number;
   totalStockToAdd: number;
   overrideApplied?: string;
+  isPharmacy?: boolean;
 }): string | undefined {
+  const isPharmacy = params.isPharmacy ?? true;
   const notes: string[] = [];
-  if (!params.batchNo) notes.push('Missing Batch No.');
+  if (isPharmacy && !params.batchNo) notes.push('Missing Batch No.');
   if (!params.expiryDate) {
-    notes.push('Missing Expiry');
+    if (isPharmacy) notes.push('Missing Expiry');
   } else if (getExpiryStatus(params.expiryDate) === 'expired') {
     notes.push('Batch already expired');
   }
-  if (params.mrp <= 0) notes.push('MRP missing — enter selling rate');
+  if (params.mrp <= 0) {
+    notes.push(isPharmacy ? 'MRP missing — enter selling rate' : 'Selling rate missing');
+  }
   if (params.totalStockToAdd <= 0) notes.push('Qty is 0');
   if (params.overrideApplied) notes.push(params.overrideApplied);
   return notes.length > 0 ? notes.join(' · ') : undefined;
@@ -316,12 +339,14 @@ export function buildRowWarning(params: {
 
 export function recomputePurchaseStockPreviewRows(
   rows: PurchaseStockPreviewRow[],
-  shopStockItems: PharmacyStockItem[]
+  shopStockItems: PharmacyStockItem[],
+  isPharmacy = true
 ): PurchaseStockPreviewRow[] {
   return rows.map((row) => {
+    const effectiveBatch = row.batchNo.trim() || (isPharmacy ? '' : 'STD');
     const matched = findMatchingExistingStock(
       row.itemName,
-      row.batchNo,
+      effectiveBatch,
       shopStockItems
     );
     const totalStockToAdd = round2(
@@ -330,7 +355,6 @@ export function recomputePurchaseStockPreviewRows(
     );
     return {
       ...row,
-      totalStockToAdd,
       matchStatus: matched ? 'RESTOCK' : 'NEW',
       matchedStockId: matched?.id,
       existingQty: matched?.stockQty,
@@ -339,6 +363,7 @@ export function recomputePurchaseStockPreviewRows(
         expiryDate: row.expiryDate,
         mrp: row.mrp,
         totalStockToAdd,
+        isPharmacy,
       }),
     };
   });
@@ -379,8 +404,10 @@ function findColExactOrIncludes(
 export async function parsePurchaseSpreadsheetForStock(
   file: File,
   gstTaxConfig: GstTaxConfig = DEFAULT_GST_TAX_CONFIG,
-  shopStockItems: PharmacyStockItem[] = []
+  shopStockItems: PharmacyStockItem[] = [],
+  businessMode: BusinessMode = 'PHARMACY'
 ): Promise<PurchaseStockPreviewRow[]> {
+  const isPharmacy = businessMode === 'PHARMACY';
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
   const results: PurchaseStockPreviewRow[] = [];
@@ -535,7 +562,8 @@ export async function parsePurchaseSpreadsheetForStock(
         continue;
       }
 
-      const batchNo = batchCol >= 0 ? normalizeBatchNo(String(row[batchCol] ?? '')) : '';
+      const rawBatchNo = batchCol >= 0 ? normalizeBatchNo(String(row[batchCol] ?? '')) : '';
+      const batchNo = rawBatchNo || (isPharmacy ? '' : 'STD');
       const expiryDate = expCol >= 0 ? normalizePurchaseExpiry(row[expCol]) : '';
       const { qty, freeQty } = parseQtyAndFree(
         qtyCol >= 0 ? row[qtyCol] : 0,
@@ -544,7 +572,7 @@ export async function parsePurchaseSpreadsheetForStock(
       const mrp = mrpCol >= 0 ? Math.max(0, parseNumericVal(row[mrpCol])) : 0;
       const ptrRate = ptrCol >= 0 ? Math.max(0, parseNumericVal(row[ptrCol])) : 0;
 
-      if (qty <= 0 && freeQty <= 0 && !batchNo && mrp <= 0) {
+      if (qty <= 0 && freeQty <= 0 && !rawBatchNo && mrp <= 0) {
         continue;
       }
 
@@ -563,16 +591,17 @@ export async function parsePurchaseSpreadsheetForStock(
         itemName,
         hsnCol >= 0 ? row[hsnCol] : '',
         rawGst,
-        gstTaxConfig
+        gstTaxConfig,
+        businessMode
       );
 
-      const unit = cleanRetailUnit(unitCol >= 0 ? row[unitCol] : '', itemName);
+      const unit = cleanRetailUnit(unitCol >= 0 ? row[unitCol] : '', itemName, businessMode);
       const totalStockToAdd = round2(qty + freeQty);
       const matched = findMatchingExistingStock(itemName, batchNo, shopStockItems);
 
       results.push({
         id: `stk-imp-${Date.now()}-${r}-${Math.random().toString(36).slice(2, 6)}`,
-        selected: Boolean(itemName && batchNo && totalStockToAdd > 0),
+        selected: Boolean(itemName && (isPharmacy ? batchNo : true) && totalStockToAdd > 0),
         sourceFile: file.name,
         sourceKind: 'EXCEL_CSV',
         itemName,
@@ -596,6 +625,7 @@ export async function parsePurchaseSpreadsheetForStock(
           mrp,
           totalStockToAdd,
           overrideApplied,
+          isPharmacy,
         }),
       });
     }
@@ -603,7 +633,7 @@ export async function parsePurchaseSpreadsheetForStock(
 
   if (results.length === 0) {
     throw new Error(
-      `No medicine/stock line items found in "${file.name}". Expected columns like Item Name, Batch No, Expiry, Qty, MRP.`
+      `No stock line items found in "${file.name}". Expected columns like Item/Product Name, Qty, Rate/MRP.`
     );
   }
 
@@ -727,12 +757,15 @@ export async function extractPurchaseStockFromDocument(
     initialMime
   );
 
+  const businessMode: BusinessMode = shop.businessMode ?? 'GENERAL';
+  const isPharmacy = businessMode === 'PHARMACY';
   const requestBody = JSON.stringify({
     fileBase64,
     mimeType,
     fileName: file.name,
     shopName: shop.shopName,
     shopGstin: shop.gstin,
+    businessMode,
     preferredModel: 'auto',
   });
 
@@ -791,7 +824,7 @@ export async function extractPurchaseStockFromDocument(
   const rawItems = Array.isArray(payload.items) ? payload.items : [];
   if (rawItems.length === 0) {
     throw new Error(
-      `No medicine items could be extracted from "${file.name}". Please ensure the invoice lines are legible or try uploading the Excel/CSV export.`
+      `No stock items could be extracted from "${file.name}". Please ensure the invoice lines are legible or try uploading the Excel/CSV export.`
     );
   }
 
@@ -801,7 +834,8 @@ export async function extractPurchaseStockFromDocument(
 
   const rows: PurchaseStockPreviewRow[] = rawItems.map((raw, idx) => {
     const itemName = String(raw.itemName ?? '').trim().slice(0, 200) || `Item ${idx + 1}`;
-    const batchNo = normalizeBatchNo(raw.batchNo);
+    const rawBatchNo = normalizeBatchNo(raw.batchNo);
+    const batchNo = rawBatchNo || (isPharmacy ? '' : 'STD');
     const expiryDate = normalizePurchaseExpiry(raw.expiryDate);
     const { qty, freeQty } = parseQtyAndFree(raw.qty ?? 0, raw.freeQty ?? 0);
     const mrp = Math.max(0, round2(Number(raw.mrp) || 0));
@@ -816,16 +850,17 @@ export async function extractPurchaseStockFromDocument(
       itemName,
       raw.hsnSac ?? '',
       rawGst,
-      gstTaxConfig
+      gstTaxConfig,
+      businessMode
     );
 
-    const unit = cleanRetailUnit(raw.unit, itemName);
+    const unit = cleanRetailUnit(raw.unit, itemName, businessMode);
     const totalStockToAdd = round2(qty + freeQty);
     const matched = findMatchingExistingStock(itemName, batchNo, shopStockItems);
 
     return {
       id: `stk-ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-      selected: Boolean(itemName && batchNo && totalStockToAdd > 0),
+      selected: Boolean(itemName && (isPharmacy ? batchNo : true) && totalStockToAdd > 0),
       sourceFile: file.name,
       sourceKind: 'AI_PDF_IMAGE',
       supplierName,
@@ -852,6 +887,7 @@ export async function extractPurchaseStockFromDocument(
         mrp,
         totalStockToAdd,
         overrideApplied,
+        isPharmacy,
       }),
     };
   });

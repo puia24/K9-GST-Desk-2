@@ -1928,10 +1928,9 @@ export function useFirestoreGstStore(
     }
     const cleanShopId = cleanId(input.shopId, 64);
     const cleanItemName = cleanStr(input.itemName, 200);
-    const cleanBatch = normalizeBatchNo(input.batchNo);
+    const cleanBatch = normalizeBatchNo(input.batchNo) || 'STD';
     const cleanExpiry = cleanStr(normalizeExpiryValue(input.expiryDate), 20);
-    if (!cleanItemName) throw new Error('Medicine / item name is required.');
-    if (!cleanBatch) throw new Error('Batch No. is required.');
+    if (!cleanItemName) throw new Error('Product / item name is required.');
 
     const shopItems = pharmacyStock.filter((s) => s.shopId === cleanShopId);
     const existingById = input.id ? shopItems.find((s) => s.id === input.id) : undefined;
@@ -1955,8 +1954,8 @@ export function useFirestoreGstStore(
         : candidate;
     }
 
-    const cleanHsn = cleanStr(input.hsnSac, 32) || '3004';
-    const cleanUnit = cleanStr(input.unit, 24) || 'Strip';
+    const cleanHsn = cleanStr(input.hsnSac, 32) || '9997';
+    const cleanUnit = cleanStr(input.unit, 24) || 'Nos';
     const cleanRate = Math.min(100000000, round2(cleanNum(input.rateInclGst)));
     const cleanQty = Math.min(100000000, round2(cleanNum(input.stockQty)));
     const cleanGst = cleanGstRate(input.gstRate);
@@ -2089,15 +2088,15 @@ export function useFirestoreGstStore(
 
     for (const rawItem of items) {
       const cleanItemName = cleanStr(rawItem.itemName, 200);
-      const cleanBatch = normalizeBatchNo(rawItem.batchNo);
+      const cleanBatch = normalizeBatchNo(rawItem.batchNo) || 'STD';
       const addQty = Math.min(100000000, Math.max(0, round2(cleanNum(rawItem.addQty))));
-      if (!cleanItemName || !cleanBatch || addQty <= 0) {
+      if (!cleanItemName || addQty <= 0) {
         continue;
       }
 
       const cleanExpiry = cleanStr(normalizeExpiryValue(rawItem.expiryDate), 20);
-      const cleanHsn = cleanStr(rawItem.hsnSac, 32) || '3004';
-      const cleanUnit = cleanStr(rawItem.unit, 24) || 'Strip';
+      const cleanHsn = cleanStr(rawItem.hsnSac, 32) || '9997';
+      const cleanUnit = cleanStr(rawItem.unit, 24) || 'Nos';
       const cleanRate = Math.min(100000000, Math.max(0, round2(cleanNum(rawItem.rateInclGst))));
       const cleanGst = cleanGstRate(rawItem.gstRate);
       const cleanReorder =

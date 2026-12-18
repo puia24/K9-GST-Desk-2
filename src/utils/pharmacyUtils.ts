@@ -201,7 +201,20 @@ export function findMatchingStockItemForLine(
     if (byId) return byId;
   }
   const normBatch = normalizeBatchNo(line.batchNo);
-  if (!normBatch) return undefined;
+  const normDesc = normalizeItemNameKey(line.description);
+
+  if (!normBatch) {
+    if (!normDesc) return undefined;
+    const nameMatches = stockItems.filter(
+      (s) => normalizeItemNameKey(s.itemName) === normDesc
+    );
+    if (nameMatches.length === 0) return undefined;
+    return (
+      nameMatches.find((s) => s.stockQty > 0 && normalizeBatchNo(s.batchNo) === 'STD') ??
+      nameMatches.find((s) => s.stockQty > 0) ??
+      nameMatches[0]
+    );
+  }
 
   const batchMatches = stockItems.filter(
     (s) => normalizeBatchNo(s.batchNo) === normBatch
@@ -209,7 +222,6 @@ export function findMatchingStockItemForLine(
   if (batchMatches.length === 0) return undefined;
   if (batchMatches.length === 1) return batchMatches[0];
 
-  const normDesc = normalizeItemNameKey(line.description);
   if (!normDesc) return batchMatches[0];
 
   return (

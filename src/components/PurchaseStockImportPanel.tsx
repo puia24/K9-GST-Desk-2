@@ -75,14 +75,17 @@ export function PurchaseStockImportPanel({
   const [importNotice, setImportNotice] = useState('');
   const [savingStock, setSavingStock] = useState(false);
 
+  const isPharmacy = shop.businessMode === 'PHARMACY';
+  const businessMode = shop.businessMode ?? 'GENERAL';
+
   const activeRates =
     gstTaxConfig.activeRates.length > 0
       ? gstTaxConfig.activeRates
       : DEFAULT_GST_RATES;
 
   const syncedRows = useMemo(
-    () => recomputePurchaseStockPreviewRows(previewRows, shopStockItems),
-    [previewRows, shopStockItems]
+    () => recomputePurchaseStockPreviewRows(previewRows, shopStockItems, isPharmacy),
+    [previewRows, shopStockItems, isPharmacy]
   );
 
   const processFiles = async (fileList: FileList | File[]) => {
@@ -108,7 +111,8 @@ export function PurchaseStockImportPanel({
           const parsed = await parsePurchaseSpreadsheetForStock(
             file,
             gstTaxConfig,
-            shopStockItems
+            shopStockItems,
+            businessMode
           );
           extractedRows.push(...parsed);
         } else if (
@@ -204,9 +208,10 @@ export function PurchaseStockImportPanel({
         next.totalStockToAdd = round2(
           (next.qty + next.freeQty) * Math.max(1, next.packMultiplier)
         );
+        const effectiveBatch = next.batchNo.trim() || (isPharmacy ? '' : 'STD');
         const matched = findMatchingExistingStock(
           next.itemName,
-          next.batchNo,
+          effectiveBatch,
           shopStockItems
         );
         next.matchStatus = matched ? 'RESTOCK' : 'NEW';
@@ -217,6 +222,7 @@ export function PurchaseStockImportPanel({
           expiryDate: next.expiryDate,
           mrp: next.mrp,
           totalStockToAdd: next.totalStockToAdd,
+          isPharmacy,
         });
         return next;
       })
@@ -233,10 +239,10 @@ export function PurchaseStockImportPanel({
         (r) =>
           r.selected &&
           r.itemName.trim().length > 0 &&
-          r.batchNo.trim().length > 0 &&
+          (isPharmacy ? r.batchNo.trim().length > 0 : true) &&
           r.totalStockToAdd > 0
       ),
-    [syncedRows]
+    [syncedRows, isPharmacy]
   );
 
   const summaryStats = useMemo(() => {
@@ -264,7 +270,9 @@ export function PurchaseStockImportPanel({
   const handleConfirmImport = async () => {
     if (selectedValidRows.length === 0) {
       setUploadError(
-        'Select at least one valid row with Medicine Name, Batch No., and Qty > 0.'
+        isPharmacy
+          ? 'Select at least one valid row with Medicine Name, Batch No., and Qty > 0.'
+          : 'Select at least one valid row with Product Name and Qty > 0.'
       );
       return;
     }
@@ -276,11 +284,11 @@ export function PurchaseStockImportPanel({
     try {
       const payload = selectedValidRows.map((r) => ({
         itemName: r.itemName.trim(),
-        batchNo: r.batchNo.trim(),
+        batchNo: r.batchNo.trim() || (isPharmacy ? '' : 'STD'),
         expiryDate: r.expiryDate.trim(),
-        hsnSac: r.hsnSac.trim() || '3004',
+        hsnSac: r.hsnSac.trim() || (isPharmacy ? '3004' : '9997'),
         gstRate: r.gstRate,
-        unit: r.unit.trim() || 'Strip',
+        unit: r.unit.trim() || (isPharmacy ? 'Strip' : 'Nos'),
         rateInclGst: r.mrp,
         addQty: r.totalStockToAdd,
       }));
@@ -289,7 +297,7 @@ export function PurchaseStockImportPanel({
       const importedIds = new Set(selectedValidRows.map((r) => r.id));
       setPreviewRows((prev) => prev.filter((r) => !importedIds.has(r.id)));
       setImportNotice(
-        `Stock updated: ${res.createdCount} new batch(es) added, ${res.restockedCount} existing batch(es) restocked.`
+        `Stock updated: ${res.createdCount} new item(s) added, ${res.restockedCount} existing item(s) restocked.`
       );
       onImportedSuccess?.(res);
     } catch (err: unknown) {
@@ -480,13 +488,13 @@ export function PurchaseStockImportPanel({
                     Status
                   </th>
                   <th className="px-2 py-2 text-left font-semibold min-w-[180px]">
-                    Medicine / Item Name *
+                    {isPharmacy ? 'Medicine / Item Name *' : 'Product / Item Name *'}
                   </th>
                   <th className="px-2 py-2 text-left font-semibold min-w-[105px]">
-                    Batch No. *
+                    {isPharmacy ? 'Batch No. *' : 'SKU / Batch'}
                   </th>
                   <th className="px-2 py-2 text-left font-semibold min-w-[92px]">
-                    Expiry
+                    {isPharmacy ? 'Expiry' : 'Expiry (Opt)'}
                   </th>
                   <th className="px-2 py-2 text-left font-semibold min-w-[125px]">
                     HSN / GST %
@@ -507,14 +515,14 @@ export function PurchaseStockImportPanel({
                     Stock +Qty
                   </th>
                   <th className="px-2 py-2 text-right font-semibold min-w-[105px]">
-                    Selling MRP (₹)
+                    {isPharmacy ? 'Selling MRP (₹)' : 'Selling Rate (₹)'}
                   </th>
                   <th className="px-2 py-2 text-center w-8">Del</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {syncedRows.map((row) => {
-                  const missingBatch = !row.batchNo.trim();
+                  const missingBatch = isPharmacy && !row.batchNo.trim();
                   const missingMrp = row.mrp <= 0;
                   return (
                     <tr
@@ -576,7 +584,7 @@ export function PurchaseStockImportPanel({
                           type="text"
                           maxLength={48}
                           value={row.batchNo}
-                          placeholder="Required"
+                          placeholder={isPharmacy ? 'Required' : 'STD (auto)'}
                           onChange={(e) =>
                             updatePreviewRow(row.id, {
                               batchNo: e.target.value,
