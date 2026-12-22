@@ -1,6 +1,14 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { amountToGrandTotalWords, formatNumberIN } from '../data/indianStates';
+import {
+  amountToGrandTotalWords,
+  formatExactNumberIN,
+  formatGrandTotalNumberIN,
+  formatNumberIN,
+  getActiveFigureRoundMode,
+  getFigureRoundRuleLabel,
+  getGrandTotalRoundOff,
+} from '../data/indianStates';
 import { CashMemoRecord } from '../types/cashMemo';
 
 function formatDisplayDate(isoDate: string): string {
@@ -154,6 +162,36 @@ export function exportCashMemoPdf(
     (sum, item) => sum + item.rate * item.quantity,
     0
   );
+  const roundMode = getActiveFigureRoundMode();
+  const { roundOffDiff } = getGrandTotalRoundOff(grandTotal, roundMode);
+  const isRoundedTotal = roundMode !== 'exact';
+  const roundRuleLabel = getFigureRoundRuleLabel(roundMode);
+  const formattedRoundDiff = `${roundOffDiff >= 0 ? '+' : '-'}Rs. ${formatExactNumberIN(Math.abs(roundOffDiff))}`;
+
+  const footerRows: string[][] = [];
+  if (isRoundedTotal && roundOffDiff !== 0) {
+    footerRows.push([
+      '',
+      'Sub Total',
+      '',
+      '',
+      `Rs. ${formatExactNumberIN(grandTotal)}`,
+    ]);
+    footerRows.push([
+      '',
+      `Round Off (${roundRuleLabel})`,
+      '',
+      '',
+      formattedRoundDiff,
+    ]);
+  }
+  footerRows.push([
+    '',
+    'TOTAL',
+    '',
+    '',
+    `Rs. ${formatGrandTotalNumberIN(grandTotal)}`,
+  ]);
 
   const slW = isA5 ? 12 : 16;
   const rateW = isA5 ? 24 : 30;
@@ -166,7 +204,7 @@ export function exportCashMemoPdf(
     margin: { left: marginX, right: marginX },
     head: [['Sl. No.', 'Particulars / Items', 'Rate', 'Qnty', 'Total Amount']],
     body: tableRows,
-    foot: [['', 'TOTAL', '', '', `Rs. ${formatNumberIN(grandTotal)}`]],
+    foot: footerRows,
     theme: 'grid',
     styles: {
       font: 'helvetica',

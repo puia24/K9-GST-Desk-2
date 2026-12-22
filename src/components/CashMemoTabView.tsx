@@ -10,7 +10,17 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { amountToGrandTotalWords, formatINR, formatNumberIN } from '../data/indianStates';
+import {
+  amountToGrandTotalWords,
+  formatExactINR,
+  formatExactNumberIN,
+  formatGrandTotalINR,
+  formatGrandTotalNumberIN,
+  formatNumberIN,
+  getFigureRoundRuleLabel,
+  getGrandTotalRoundOff,
+} from '../data/indianStates';
+import { useFigureRounding } from '../hooks/useFigureRounding';
 import {
   CashMemoCustomerDetails,
   CashMemoDealerDetails,
@@ -18,6 +28,7 @@ import {
   CashMemoRecord,
 } from '../types/cashMemo';
 import { exportCashMemoPdf } from '../utils/cashMemoExport';
+import { FigureRoundOffControl } from './FigureRoundOffControl';
 
 const STORAGE_MEMOS_KEY = 'k9_cash_memos_v1';
 const STORAGE_LAST_DEALER_KEY = 'k9_cash_memo_dealer_v1';
@@ -113,6 +124,7 @@ function suggestNextMemoNo(memos: CashMemoRecord[]): string {
 }
 
 export function CashMemoTabView() {
+  const { roundMode } = useFigureRounding();
   const [savedMemos, setSavedMemos] = useState<CashMemoRecord[]>(() =>
     readStoredMemos()
   );
@@ -372,6 +384,13 @@ export function CashMemoTabView() {
   }, [savedMemos, searchQuery]);
 
   const isA5 = paperSize === 'A5';
+  const { roundOffDiff } = getGrandTotalRoundOff(
+    currentMemoRecord.totalAmount,
+    roundMode
+  );
+  const isRoundedTotal = roundMode !== 'exact';
+  const roundRuleLabel = getFigureRoundRuleLabel(roundMode);
+  const formattedRoundDiff = `${roundOffDiff >= 0 ? '+' : '-'}₹${formatExactNumberIN(Math.abs(roundOffDiff))}`;
 
   return (
     <div className="space-y-6">
@@ -415,6 +434,8 @@ export function CashMemoTabView() {
             <Save className="w-3.5 h-3.5" />
             {editingMemoId ? 'Update Memo' : 'Save Memo'}
           </button>
+
+          <FigureRoundOffControl id="cash-memo-round-off-select" />
 
           <div className="inline-flex items-center rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 p-0.5 text-xs shrink-0">
             <button
@@ -844,6 +865,28 @@ export function CashMemoTabView() {
               })}
             </tbody>
             <tfoot>
+              {isRoundedTotal && roundOffDiff !== 0 && (
+                <>
+                  <tr className="bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+                    <td colSpan={4} className="py-2 px-3 text-right font-medium">
+                      Sub Total
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums">
+                      {formatExactINR(totalAmount)}
+                    </td>
+                    <td />
+                  </tr>
+                  <tr className="bg-slate-50/70 dark:bg-slate-800/40 text-xs text-teal-800 dark:text-teal-300">
+                    <td colSpan={4} className="py-1.5 px-3 text-right font-medium">
+                      Round Off ({roundRuleLabel})
+                    </td>
+                    <td className="py-1.5 px-3 text-right font-mono tabular-nums font-semibold">
+                      {formattedRoundDiff}
+                    </td>
+                    <td />
+                  </tr>
+                </>
+              )}
               <tr className="bg-slate-50 dark:bg-slate-800/70 border-t border-slate-300 dark:border-slate-700">
                 <td
                   colSpan={4}
@@ -852,7 +895,7 @@ export function CashMemoTabView() {
                   Total Amount
                 </td>
                 <td className="py-3 px-3 text-right text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                  {formatINR(totalAmount)}
+                  {formatGrandTotalINR(totalAmount)}
                 </td>
                 <td />
               </tr>
@@ -1016,6 +1059,32 @@ export function CashMemoTabView() {
               )}
             </tbody>
             <tfoot>
+              {isRoundedTotal && roundOffDiff !== 0 && (
+                <>
+                  <tr className="bg-slate-50 text-slate-700 text-xs">
+                    <td
+                      colSpan={4}
+                      className="border border-slate-300 py-1.5 px-2.5 text-right font-medium"
+                    >
+                      Sub Total
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2.5 text-right font-mono tabular-nums">
+                      ₹{formatExactNumberIN(currentMemoRecord.totalAmount)}
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-50 text-slate-700 text-xs">
+                    <td
+                      colSpan={4}
+                      className="border border-slate-300 py-1.5 px-2.5 text-right font-medium"
+                    >
+                      Round Off ({roundRuleLabel})
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2.5 text-right font-mono tabular-nums">
+                      {formattedRoundDiff}
+                    </td>
+                  </tr>
+                </>
+              )}
               <tr className="bg-slate-100 font-bold text-slate-900">
                 <td
                   colSpan={4}
@@ -1024,7 +1093,7 @@ export function CashMemoTabView() {
                   Total
                 </td>
                 <td className="border border-slate-400 py-2 px-2.5 text-right font-mono tabular-nums">
-                  ₹{formatNumberIN(currentMemoRecord.totalAmount)}
+                  ₹{formatGrandTotalNumberIN(currentMemoRecord.totalAmount)}
                 </td>
               </tr>
             </tfoot>
@@ -1143,7 +1212,7 @@ export function CashMemoTabView() {
                         {memo.customer.name || 'Cash Customer'}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                        {formatINR(memo.totalAmount)}
+                        {formatGrandTotalINR(memo.totalAmount)}
                       </td>
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
