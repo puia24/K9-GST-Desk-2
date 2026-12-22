@@ -14,6 +14,7 @@ interface ExtractPurchaseStockBody {
   fileName?: string;
   shopName?: string;
   shopGstin?: string;
+  businessMode?: 'GENERAL' | 'ARMS_DEALER' | 'PHARMACY';
   preferredModel?: PreferredPurchaseAiModel;
 }
 
@@ -318,21 +319,29 @@ export default async function handler(
       },
     });
 
+    const isPharmacyBill = !body.businessMode || body.businessMode === 'PHARMACY';
+
     const prompt = [
-      `Extract ALL medicine / product line items from this wholesale pharmacy purchase invoice ("${fileName}") for inventory stock entry.`,
+      isPharmacyBill
+        ? `Extract ALL medicine / product line items from this wholesale pharmacy purchase invoice ("${fileName}") for inventory stock entry.`
+        : `Extract ALL product / retail line items from this wholesale or distributor purchase invoice ("${fileName}") for inventory stock entry.`,
       body.shopName
-        ? `Receiving Pharmacy / Buyer Shop: ${body.shopName}${body.shopGstin ? ` (GSTIN: ${body.shopGstin})` : ''}.`
+        ? `Receiving Shop: ${body.shopName}${body.shopGstin ? ` (GSTIN: ${body.shopGstin})` : ''}.`
         : '',
       '',
       'CRITICAL EXTRACTION RULES:',
       '1. MULTI-PAGE PDF: Inspect EVERY page from Page 1 through the last page and extract every product line item across all pages. Ignore subtotal / Carried Forward / Brought Forward / HSN Tax Summary / Grand Total rows.',
-      '2. MRP vs PTR (WHOLESALE RATE): Indian pharma wholesaler bills print BOTH "MRP" (printed retail price incl. GST) and "PTR / Rate / P.Rate" (wholesale trade rate before GST).',
-      '   - Put the MRP column value into `mrp`. NEVER put PTR/wholesale rate into `mrp`! If MRP is completely missing on the bill, set `mrp: 0`.',
+      '2. MRP vs PTR (WHOLESALE RATE): Indian wholesaler bills often print BOTH "MRP" (printed retail price incl. GST) and "PTR / Rate / P.Rate" (wholesale trade rate before GST).',
+      '   - Put the MRP / selling rate value into `mrp`. NEVER put PTR/wholesale rate into `mrp`! If MRP is completely missing on the bill, set `mrp: 0`.',
       '   - Put the wholesale PTR / Rate column value into `ptrRate`.',
       '3. QTY + FREE / SCHEME: If quantity is printed as "10+1" or "20 + 2", or if there is a separate "Free" / "Sch" column, set `qty` to the billed qty (e.g. 10) and `freeQty` to the bonus qty (e.g. 1).',
-      '4. BATCH NO & EXPIRY: Extract `batchNo` cleanly in uppercase with no internal spaces. Normalize `expiryDate` strictly to `YYYY-MM` (e.g. "08/27" or "08/2027" or "Aug-27" -> "2027-08").',
+      isPharmacyBill
+        ? '4. BATCH NO & EXPIRY: Extract `batchNo` cleanly in uppercase with no internal spaces. Normalize `expiryDate` strictly to `YYYY-MM` (e.g. "08/27" or "08/2027" or "Aug-27" -> "2027-08").'
+        : '4. SKU / BATCH & EXPIRY: Extract SKU / Lot / Batch code into `batchNo` in uppercase if printed (otherwise leave `batchNo: ""`). Normalize `expiryDate` to `YYYY-MM` if printed (otherwise `""`).',
       '5. GST %: Return the TOTAL GST percentage per item (e.g. if bill shows CGST 2.5% + SGST 2.5% -> 5; CGST 6% + SGST 6% -> 12; 18% -> 18).',
-      '6. UNIT: Return a clean retail unit such as "Strip", "Bottle", "Vial", "Tube", "Box", "Sachet", "Jar", or "Nos" (if only pack size like 10s/1x15 is shown, default tablets/capsules to "Strip", syrups/drops to "Bottle", injections to "Vial", ointments to "Tube").',
+      isPharmacyBill
+        ? '6. UNIT: Return a clean retail unit such as "Strip", "Bottle", "Vial", "Tube", "Box", "Sachet", "Jar", or "Nos" (if only pack size like 10s/1x15 is shown, default tablets/capsules to "Strip", syrups/drops to "Bottle", injections to "Vial", ointments to "Tube").'
+        : '6. UNIT: Return a clean retail unit such as "Nos", "Pack", "Box", "Kg", "Ltr", "Bottle", "Jar", "Carton", or "Set".',
     ]
       .filter(Boolean)
       .join('\n');
@@ -350,8 +359,9 @@ export default async function handler(
         ],
       },
       config: {
-        systemInstruction:
-          'You are a precision Indian pharmacy purchase bill and stock extractor. Read all pages of the wholesale pharmaceutical invoice (Marg, Medeil, Tally, or scanned GST bills), separate MRP from PTR/wholesale rate accurately, normalize Batch No and Expiry Date (YYYY-MM), split Qty and Free Qty, and return strictly valid JSON matching the schema.',
+        systemInstruction: isPharmacyBill
+          ? 'You are a precision Indian pharmacy purchase bill and stock extractor. Read all pages of the wholesale pharmaceutical invoice (Marg, Medeil, Tally, or scanned GST bills), separate MRP from PTR/wholesale rate accurately, normalize Batch No and Expiry Date (YYYY-MM), split Qty and Free Qty, and return strictly valid JSON matching the schema.'
+          : 'You are a precision Indian retail & wholesale GST purchase bill extractor. Read all pages of the supplier invoice (Tally, Busy, Marg, or scanned GST bills), separate MRP from wholesale rate accurately, extract optional SKU/Batch & Expiry Date (YYYY-MM), split Qty and Free Qty, and return strictly valid JSON matching the schema.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,

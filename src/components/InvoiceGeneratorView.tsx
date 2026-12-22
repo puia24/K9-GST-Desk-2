@@ -8,6 +8,7 @@ import {
   Edit3,
   FilePlus2,
   FileSpreadsheet,
+  FileText,
   Lock,
   Package,
   Plus,
@@ -79,6 +80,7 @@ import {
   normalizeExpiryValue,
   normalizeItemNameKey,
 } from '../utils/pharmacyUtils';
+import { CashMemoTabView } from './CashMemoTabView';
 import { FigureRoundOffControl } from './FigureRoundOffControl';
 import { PurchaseStockImportPanel } from './PurchaseStockImportPanel';
 import { TaxInvoiceSheet } from './TaxInvoiceSheet';
@@ -130,8 +132,8 @@ interface InvoiceGeneratorViewProps {
     }>
   ) => Promise<{ createdCount: number; restockedCount: number }>;
   onGoToClients: () => void;
-  activeSubTab?: 'BILL' | 'STOCK';
-  onSubTabChange?: (subTab: 'BILL' | 'STOCK') => void;
+  activeSubTab?: 'BILL' | 'STOCK' | 'CASH_MEMO';
+  onSubTabChange?: (subTab: 'BILL' | 'STOCK' | 'CASH_MEMO') => void;
   clientMode?: boolean;
   clientEmail?: string;
   isOnline?: boolean;
@@ -700,10 +702,10 @@ export function InvoiceGeneratorView({
   >({});
   const priceSourceRef = useRef<Record<string, 'mrp' | 'rate'>>({});
 
-  // Invoice Generator Sub-Tab ('BILL' | 'STOCK') & Inventory Stock Manager state
-  const [internalSubTab, setInternalSubTab] = useState<'BILL' | 'STOCK'>('BILL');
+  // Invoice Generator Sub-Tab ('BILL' | 'STOCK' | 'CASH_MEMO') & Inventory Stock Manager state
+  const [internalSubTab, setInternalSubTab] = useState<'BILL' | 'STOCK' | 'CASH_MEMO'>('BILL');
   const activeSubTab = controlledSubTab ?? internalSubTab;
-  const setActiveSubTab = (next: 'BILL' | 'STOCK') => {
+  const setActiveSubTab = (next: 'BILL' | 'STOCK' | 'CASH_MEMO') => {
     if (onSubTabChange) {
       onSubTabChange(next);
     } else {
@@ -1543,20 +1545,72 @@ export function InvoiceGeneratorView({
 
   if (!shop) {
     return (
-      <div className="k9-surface p-10 text-center max-w-xl mx-auto mt-10">
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          No Client Shop Selected
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
-          Select or create a client shop to generate printable GST Tax Invoices.
-        </p>
-        <button
-          type="button"
-          onClick={onGoToClients}
-          className="mt-5 px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-teal-600 rounded-lg hover:bg-slate-800 dark:hover:bg-teal-500 cursor-pointer"
-        >
-          Manage Client Shops
-        </button>
+      <div className="space-y-6">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Invoice Generator Views"
+            className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/80 dark:bg-slate-800/90 border border-slate-300/70 dark:border-slate-700"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab !== 'CASH_MEMO'}
+              onClick={() => setActiveSubTab('BILL')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeSubTab !== 'CASH_MEMO'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <ReceiptText className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+              <span>Bill / Invoice</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'CASH_MEMO'}
+              onClick={() => setActiveSubTab('CASH_MEMO')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeSubTab === 'CASH_MEMO'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400 shrink-0" />
+              <span>Cash Memo</span>
+            </button>
+          </div>
+        </div>
+
+        {activeSubTab === 'CASH_MEMO' ? (
+          <CashMemoTabView />
+        ) : (
+          <div className="k9-surface p-10 text-center max-w-xl mx-auto mt-6">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              No Client Shop Selected
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
+              Select or create a client shop to generate printable GST Tax Invoices, or open the Cash Memo tab to create a plain memo directly.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('CASH_MEMO')}
+                className="px-4 py-2 text-sm font-medium text-white bg-teal-700 rounded-lg hover:bg-teal-800 cursor-pointer"
+              >
+                Open Cash Memo
+              </button>
+              <button
+                type="button"
+                onClick={onGoToClients}
+                className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                Manage Client Shops
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1831,7 +1885,13 @@ export function InvoiceGeneratorView({
   return (
     <div className="space-y-6">
       {/* Top Toolbar */}
-      <div className="no-print flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+      <div
+        className={
+          activeSubTab === 'CASH_MEMO'
+            ? 'hidden'
+            : 'no-print flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800'
+        }
+      >
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {isComposition
@@ -2055,11 +2115,27 @@ export function InvoiceGeneratorView({
               {pharmacyStockMetrics.totalBatches}
             </span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'CASH_MEMO'}
+            onClick={() => setActiveSubTab('CASH_MEMO')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeSubTab === 'CASH_MEMO'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400 shrink-0" />
+            <span>Cash Memo</span>
+          </button>
         </div>
 
-        {(pharmacyStockMetrics.totalBatches > 0 ||
-          pharmacyStockMetrics.lowStockCount > 0 ||
-          pharmacyStockMetrics.expiringOrExpiredCount > 0) && (
+        {activeSubTab !== 'CASH_MEMO' &&
+          (pharmacyStockMetrics.totalBatches > 0 ||
+            pharmacyStockMetrics.lowStockCount > 0 ||
+            pharmacyStockMetrics.expiringOrExpiredCount > 0) && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="font-mono tabular-nums">
               {pharmacyStockMetrics.totalBatches}{' '}
@@ -2099,7 +2175,10 @@ export function InvoiceGeneratorView({
         )}
       </div>
 
-      {clientMode && (
+      {/* Dedicated Plain Cash Memo Tab (No Client Shop / GSTIN required) */}
+      {activeSubTab === 'CASH_MEMO' && <CashMemoTabView />}
+
+      {clientMode && activeSubTab !== 'CASH_MEMO' && (
         <div className="no-print k9-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-start sm:items-center gap-2.5 text-xs">
             {!isOnline ? (

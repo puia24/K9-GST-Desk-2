@@ -10,7 +10,7 @@ import {
 } from 'react';
 import type { WorkspaceTab } from '../components/Sidebar';
 
-export type InvoiceGeneratorSubTab = 'BILL' | 'STOCK';
+export type InvoiceGeneratorSubTab = 'BILL' | 'STOCK' | 'CASH_MEMO';
 
 export interface K9NavState {
   tab: WorkspaceTab;
@@ -46,7 +46,12 @@ function readK9Nav(state: unknown): K9NavState | undefined {
   if (typeof candidate.tab !== 'string') return undefined;
   return {
     tab: candidate.tab as WorkspaceTab,
-    invoiceSubTab: candidate.invoiceSubTab === 'STOCK' ? 'STOCK' : 'BILL',
+    invoiceSubTab:
+      candidate.invoiceSubTab === 'STOCK'
+        ? 'STOCK'
+        : candidate.invoiceSubTab === 'CASH_MEMO'
+          ? 'CASH_MEMO'
+          : 'BILL',
     root: Boolean(candidate.root),
     armed: Boolean(candidate.armed),
     overlayId:
