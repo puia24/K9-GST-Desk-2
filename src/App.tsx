@@ -1,18 +1,22 @@
-import { AlertCircle, Bell, CloudUpload, Loader2, LogOut, RefreshCw } from 'lucide-react';
+import { AlertCircle, Bell, CloudUpload, Loader2, LogOut, RefreshCw, Truck } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { PendingApprovalScreen, SignInScreen } from './components/AuthGateView';
 import { BrandLogo } from './components/BrandLogo';
+import { CashMemoTabView } from './components/CashMemoTabView';
 import { ClientShopsView } from './components/ClientShopsView';
 import { ConsultantBillingView } from './components/ConsultantBillingView';
 import { DashboardReturnsView } from './components/DashboardReturnsView';
+import { EwayBillTabView } from './components/EwayBillTabView';
 import { HomeOverviewView } from './components/HomeOverviewView';
 import { InvoiceGeneratorView } from './components/InvoiceGeneratorView';
 import { LedgerEntryView } from './components/LedgerEntryView';
 import { SaveBackupDialogModal } from './components/LocalBackupCard';
 import { PrintableInvoiceModal } from './components/PrintableInvoiceModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
+import { VoucherTabView } from './components/VoucherTabView';
 import { useAuth } from './hooks/useAuth';
 import {
   FigureRoundingProvider,
@@ -366,12 +370,7 @@ function AppShell() {
         activeTab={activeTab}
         onSelectTab={navigateToTab}
         onQuickAddShop={() => navigateToTab('clients')}
-        backup={backup}
-        onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
-        userEmail={resolvedEmail || undefined}
-        isOnline={isOnline}
         pendingRequestCount={pendingRequestCount}
-        onSignOut={() => void signOutUser()}
       />
 
       <main
@@ -524,6 +523,36 @@ function AppShell() {
           />
         )}
 
+        {activeTab === 'eway-bill' &&
+          (activeShop ? (
+            <EwayBillTabView
+              key={activeShop.id}
+              shop={activeShop}
+              invoices={invoices.filter((inv) => inv.shopId === activeShop.id)}
+            />
+          ) : (
+            <div className="k9-surface p-10 text-center max-w-xl mx-auto mt-6">
+              <Truck className="w-8 h-8 mx-auto text-teal-700 dark:text-teal-400" />
+              <h2 className="mt-3 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                No Client Shop Selected
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
+                Select or create a client shop first to prepare E-Way Bill JSON files from its saved Sales and Purchase invoices.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateToTab('clients')}
+                className="mt-5 px-4 py-2 text-sm font-medium text-white bg-teal-700 rounded-lg hover:bg-teal-800 cursor-pointer"
+              >
+                Manage Client Shops
+              </button>
+            </div>
+          ))}
+
+        {activeTab === 'cash-memo' && <CashMemoTabView />}
+
+        {activeTab === 'voucher' && <VoucherTabView />}
+
         {activeTab === 'clients' && (
           <ClientShopsView
             shops={shops}
@@ -567,6 +596,17 @@ function AppShell() {
               void upsertFeeRecord(shopId, month, patch)
             }
             onGoToClients={() => navigateToTab('clients')}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsView
+            shopCount={shops.length}
+            isOnline={isOnline}
+            userEmail={resolvedEmail || undefined}
+            backup={backup}
+            onRestoreBackup={(payload) => void restoreBackupPayload(payload)}
+            onSignOut={() => void signOutUser()}
           />
         )}
         </div>

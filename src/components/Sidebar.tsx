@@ -1,33 +1,35 @@
 import {
   Building2,
   ChevronDown,
-  Cloud,
+  ClipboardList,
   FileSpreadsheet,
   FileText,
   Home,
   LayoutDashboard,
-  LogOut,
   Menu,
   Plus,
   ReceiptText,
+  Settings,
+  Truck,
   Wallet,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useBackOverlay } from '../hooks/useMobileBackNavigation';
-import { ShopClient, TaxDeskBackupPayload } from '../types/gst';
+import { ShopClient } from '../types/gst';
 import { BrandLogo } from './BrandLogo';
-import { LocalBackupCard, LocalBackupController } from './LocalBackupCard';
-import { PWAInstallButton } from './PWAInstallButton';
-import { ThemeSwitcher } from './ThemeSwitcher';
 
 export type WorkspaceTab =
   | 'home'
   | 'dashboard'
   | 'ledger'
   | 'invoice-generator'
+  | 'eway-bill'
+  | 'cash-memo'
+  | 'voucher'
   | 'clients'
-  | 'consultant-billing';
+  | 'consultant-billing'
+  | 'settings';
 
 interface SidebarProps {
   shops: ShopClient[];
@@ -36,12 +38,7 @@ interface SidebarProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   onQuickAddShop: () => void;
-  backup: LocalBackupController;
-  onRestoreBackup: (payload: TaxDeskBackupPayload) => void;
-  userEmail?: string;
-  isOnline?: boolean;
   pendingRequestCount?: number;
-  onSignOut?: () => void;
 }
 
 const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -49,8 +46,12 @@ const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof LayoutDashboard
   { id: 'dashboard', label: 'GST Return Dashboard', icon: LayoutDashboard },
   { id: 'ledger', label: 'Purchase & Sales', icon: FileSpreadsheet },
   { id: 'invoice-generator', label: 'Invoice Generator', icon: ReceiptText },
+  { id: 'eway-bill', label: 'E-Way Bill', icon: Truck },
+  { id: 'cash-memo', label: 'Cash Memo', icon: FileText },
+  { id: 'voucher', label: 'Voucher', icon: ClipboardList },
   { id: 'clients', label: 'Client Shops', icon: Building2 },
   { id: 'consultant-billing', label: 'Consultant Fee Tracker', icon: Wallet },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export function Sidebar({
@@ -60,12 +61,7 @@ export function Sidebar({
   activeTab,
   onSelectTab,
   onQuickAddShop,
-  backup,
-  onRestoreBackup,
-  userEmail,
-  isOnline = true,
   pendingRequestCount = 0,
-  onSignOut,
 }: SidebarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -197,56 +193,6 @@ export function Sidebar({
     </nav>
   );
 
-  const renderFooter = () => (
-    <div className="px-4 py-3 border-t border-slate-800/90 text-xs text-slate-400 space-y-2.5 shrink-0">
-      <div className="space-y-1">
-        <div className="text-[11px] font-medium text-slate-400 px-0.5">
-          Appearance
-        </div>
-        <ThemeSwitcher tone="dark" className="w-full" />
-      </div>
-      <LocalBackupCard
-        backup={backup}
-        onRestoreBackup={onRestoreBackup}
-        variant="compact"
-        tone="dark"
-      />
-      <PWAInstallButton tone="dark" />
-      <div className="space-y-1.5 px-0.5">
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 text-slate-200 font-medium">
-            <FileText className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-            <span>
-              {shops.length} {shops.length === 1 ? 'Client' : 'Clients'}
-            </span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-slate-400">
-            <Cloud className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-            <span>{isOnline ? 'Cloud Sync' : 'Offline'}</span>
-          </span>
-        </div>
-        {userEmail && (
-          <div className="pt-2 border-t border-slate-800/90 flex items-center justify-between gap-2">
-            <span className="truncate text-[11px] font-mono text-slate-300">
-              {userEmail}
-            </span>
-            {onSignOut && (
-              <button
-                type="button"
-                onClick={onSignOut}
-                title="Sign Out"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-200 hover:text-white px-2.5 min-h-[32px] rounded bg-slate-800 hover:bg-slate-700 shrink-0 cursor-pointer"
-              >
-                <LogOut className="w-3 h-3" />
-                Out
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
   return (
     <>
       {/* Mobile Compact Header Bar */}
@@ -327,39 +273,37 @@ export function Sidebar({
               {renderShopSwitcher('mobile-active-shop-select')}
               {renderNavButtons()}
             </div>
-
-            {renderFooter()}
           </aside>
         </div>
       )}
 
-      {/* Desktop Sidebar — fixed to viewport height, non-scrolling */}
-      <aside className="no-print hidden lg:flex lg:w-[17.5rem] xl:w-[18.5rem] lg:h-screen lg:max-h-screen lg:shrink-0 lg:overflow-hidden bg-slate-900 dark:bg-[#071224] text-slate-100 border-r border-slate-800 flex-col justify-between select-none">
-        <div className="min-h-0 flex-1 flex flex-col">
-          <div className="px-4 py-3.5 border-b border-slate-800/90 flex items-center justify-between gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleSelectTab('home')}
-              className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-            >
-              <BrandLogo size="sm" />
-              <div className="min-w-0">
-                <div className="font-display text-base font-bold tracking-tight text-white leading-tight truncate">
-                  K9 Tax Care
-                </div>
-                <div className="text-[11px] font-medium text-teal-300/90 tracking-wide truncate">
-                  Billing · Returns · Tax Care
-                </div>
+      {/* Desktop Sidebar — fixed to viewport height */}
+      <aside className="no-print hidden lg:flex lg:w-[17.5rem] xl:w-[18.5rem] lg:h-screen lg:max-h-screen lg:shrink-0 lg:overflow-hidden bg-slate-900 dark:bg-[#071224] text-slate-100 border-r border-slate-800 flex-col select-none">
+        <div className="px-4 py-3.5 border-b border-slate-800/90 flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => handleSelectTab('home')}
+            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+          >
+            <BrandLogo size="sm" />
+            <div className="min-w-0">
+              <div className="font-display text-base font-bold tracking-tight text-white leading-tight truncate">
+                K9 Tax Care
               </div>
-            </button>
-            <PWAInstallButton compact tone="dark" />
-          </div>
-
-          {renderShopSwitcher('desktop-active-shop-select')}
-          {renderNavButtons()}
+              <div className="text-[11px] font-medium text-teal-300/90 tracking-wide truncate">
+                Billing · Returns · Tax Care
+              </div>
+            </div>
+          </button>
         </div>
 
-        {renderFooter()}
+        <div className="shrink-0">
+          {renderShopSwitcher('desktop-active-shop-select')}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {renderNavButtons()}
+        </div>
       </aside>
     </>
   );
