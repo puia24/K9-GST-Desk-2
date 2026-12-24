@@ -800,7 +800,17 @@ export async function extractPurchaseStockFromDocument(
       body: requestBody,
     });
 
-    payload = (await response.json().catch(() => ({}))) as typeof payload;
+    const rawBody = await response.text().catch(() => '');
+    try {
+      payload = rawBody ? (JSON.parse(rawBody) as typeof payload) : {};
+    } catch {
+      const cleaned = rawBody
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 220);
+      payload = cleaned ? { error: cleaned } : {};
+    }
     const isTransient =
       response.status === 502 || response.status === 503 || response.status === 504;
     if (response.ok || !isTransient) {

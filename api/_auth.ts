@@ -3,16 +3,22 @@ import { getAuth } from 'firebase-admin/auth';
 import fs from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 interface FirebaseAppletConfig {
   projectId?: string;
 }
 
 function resolveFirebaseProjectId(): string {
-  const candidates = [
+  const candidates: string[] = [
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'firebase-applet-config.json'),
   ];
+  try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    candidates.push(path.resolve(currentDir, '..', 'firebase-applet-config.json'));
+  } catch {
+    // Ignore if import.meta.url is unavailable in a bundled runtime
+  }
 
   for (const configPath of candidates) {
     try {

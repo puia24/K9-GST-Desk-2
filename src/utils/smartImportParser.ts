@@ -1064,11 +1064,23 @@ export async function extractDocumentWithGemini(
       body: requestBody,
     });
 
-    payload = (await response.json().catch(() => ({}))) as {
-      extracted?: GeminiExtractedPayload;
-      entries?: GeminiExtractedPayload[];
-      error?: string;
-    };
+    const rawBody = await response.text().catch(() => '');
+    try {
+      payload = rawBody
+        ? (JSON.parse(rawBody) as {
+            extracted?: GeminiExtractedPayload;
+            entries?: GeminiExtractedPayload[];
+            error?: string;
+          })
+        : {};
+    } catch {
+      const cleaned = rawBody
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 220);
+      payload = cleaned ? { error: cleaned } : {};
+    }
 
     const isTransientStatus =
       response.status === 502 || response.status === 503 || response.status === 504;
@@ -1084,7 +1096,7 @@ export async function extractDocumentWithGemini(
       : [];
 
   const status = response?.status ?? 500;
-  if (!response?.ok || rawEntries.length === 0) {
+  if (!response?.ok) {
     if (status === 413) {
       throw new Error(
         `"${file.name}" is too large (HTTP 413). Please upload a PDF under 3 MB or a smaller image.`
@@ -1096,6 +1108,12 @@ export async function extractDocumentWithGemini(
       );
     }
     throw new Error(extractReadableApiError(payload.error, status, file.name));
+  }
+
+  if (rawEntries.length === 0) {
+    throw new Error(
+      `No GST invoice or PMT-06 challan was found in "${file.name}". Please upload a Sales bill, Purchase bill, or PMT-06 challan (not a GST Registration Certificate).`
+    );
   }
 
   return rawEntries.map((ext, idx) => {
