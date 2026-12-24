@@ -1,12 +1,27 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedFirebaseCerts: Record<string, string> | null = null;
+let cachedFirebaseCertsExpiry = 0;
+
 function resolveFirebaseProjectId(): string {
+  const envPid = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+  if (envPid && envPid !== 'remixed-project-id') {
+    return envPid;
+  }
+
   const candidates: string[] = [
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
   ];
@@ -31,24 +46,30 @@ function resolveFirebaseProjectId(): string {
     }
   }
 
-  const envPid = (
-    process.env.FIREBASE_PROJECT_ID ||
-    process.env.GOOGLE_CLOUD_PROJECT ||
-    ''
-  ).trim();
-  if (envPid && envPid !== 'remixed-project-id') {
-    return envPid;
-  }
-
   return '';
 }
 
-function getFirebaseAdminApp(): App | null {
-  const projectId = resolveFirebaseProjectId();
-  if (!projectId) {
-    return null;
+async function getFirebasePublicCerts(
+  forceRefresh = false
+): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && cachedFirebaseCerts && now < cachedFirebaseCertsExpiry) {
+    return cachedFirebaseCerts;
   }
-  return getApps().length ? getApp() : initializeApp({ projectId });
+
+  const response = await fetch(FIREBASE_CERTS_URL);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch Firebase public certificates (HTTP ${response.status}).`);
+  }
+
+  const certs = (await response.json()) as Record<string, string>;
+  const cacheControl = response.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
+
+  cachedFirebaseCerts = certs;
+  cachedFirebaseCertsExpiry = now + maxAgeSec * 1000;
+  return certs;
 }
 
 type VerifyCallerResult =
@@ -72,28 +93,89 @@ async function verifyFirebaseCaller(
     };
   }
 
-  const adminApp = getFirebaseAdminApp();
-  if (!adminApp) {
+  const projectId = resolveFirebaseProjectId();
+  if (!projectId) {
     return {
       ok: false,
       status: 500,
-      error: 'Firebase authentication is not configured on the server.',
+      error:
+        'Firebase authentication is not configured on the server. Add FIREBASE_PROJECT_ID in Vercel Environment Variables and redeploy.',
     };
   }
 
   try {
-    const decoded = await getAuth(adminApp).verifyIdToken(idToken);
-    const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
-    if (decoded.email_verified !== true || !email) {
+    const parts = idToken.split('.');
+    if (parts.length !== 3) {
+      throw new Error('Malformed token');
+    }
+    const [headerB64, payloadB64, sigB64] = parts;
+    const header = JSON.parse(
+      Buffer.from(headerB64, 'base64url').toString('utf8')
+    ) as { alg?: unknown; kid?: unknown };
+    const payload = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8')
+    ) as {
+      aud?: unknown;
+      iss?: unknown;
+      sub?: unknown;
+      exp?: unknown;
+      iat?: unknown;
+      auth_time?: unknown;
+      email?: unknown;
+      email_verified?: unknown;
+    };
+
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+      throw new Error('Invalid token header');
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      payload.aud !== projectId ||
+      payload.iss !== `https://securetoken.google.com/${projectId}` ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub ||
+      payload.sub.length > 128 ||
+      typeof payload.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      typeof payload.iat !== 'number' ||
+      payload.iat > nowSec + 300 ||
+      (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300)
+    ) {
+      throw new Error('Invalid or expired token claims');
+    }
+
+    let certs = await getFirebasePublicCerts(false);
+    let certPem = certs[header.kid];
+    if (!certPem) {
+      certs = await getFirebasePublicCerts(true);
+      certPem = certs[header.kid];
+    }
+    if (!certPem) {
+      throw new Error('Unknown signing key');
+    }
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const isValidSig = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+    if (!isValidSig) {
+      throw new Error('Invalid signature');
+    }
+
+    const email =
+      typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    if (payload.email_verified !== true || !email) {
       return {
         ok: false,
         status: 403,
         error: 'A verified Google email account is required to use AI document scanning.',
       };
     }
+
     return {
       ok: true,
-      uid: decoded.uid,
+      uid: payload.sub,
       email,
     };
   } catch {
